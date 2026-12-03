@@ -37,12 +37,21 @@ pub struct Options {
 }
 
 /// A note as shown: parsed, its ink shaped once, its pictures uploaded once.
+/// A translucent stroke's coverage: the pixel size it was built at, its texture and where it goes.
+type CovTex = (f32, egui::TextureHandle, Rect);
+
 struct Shown {
     path: PathBuf,
     stamp: Option<(SystemTime, u64)>,
     note: Note,
     /// Per page, per item: the ink's centreline and widths (None for non-ink items).
-    ink: Vec<Vec<Option<ink::Ribbon>>>,
+    ink: std::sync::Arc<Vec<Vec<Option<ink::Ribbon>>>>,
+    /// Per page, per item: drawn translucent (its coverage image) rather than as a mesh.
+    translucent: std::sync::Arc<Vec<Vec<bool>>>,
+    /// The pixel size shapes were last asked for, and the first build generation of this note
+    /// (shapes from older generations belong to a note shown before).
+    ink_px: f32,
+    first_gen: u64,
     /// Per page, per item: the ink's bounding box `[x0, y0, x1, y1]` in content px, so strokes
     /// outside the visible area are skipped while drawing.
     ink_bounds: Vec<Vec<[f32; 4]>>,
@@ -50,6 +59,14 @@ struct Shown {
     /// stroke is first drawn, and again when the zoom or the screen's scale changes.
     aa: Vec<Vec<Option<(f32, ink::AaMesh)>>>,
     textures: HashMap<String, Option<egui::TextureHandle>>,
+    /// Identifies this note's PDF to the render thread (changes when the file does).
+    pdf_key: u64,
+    /// Per note page: the PDF page rendered so far (its pixel width) and the width asked for.
+    pdf_tex: HashMap<usize, (usize, egui::TextureHandle)>,
+    pdf_asked: HashMap<usize, usize>,
+    /// Translucent strokes' coverage textures, by (page, item): the pixel size they were built for,
+    /// the texture and the content area it covers.
+    cov: HashMap<(usize, usize), Option<CovTex>>,
 }
 
 pub struct App {
@@ -78,6 +95,13 @@ pub struct App {
     dialog: Option<(Receiver<Picked>, bool)>,
     /// The built-in folder browser, while it is open.
     browser: Option<Browser>,
+    /// Renders PDF pages off the UI thread.
+    pdf: crate::pdfwork::PdfWorker,
+    /// Builds stroke shapes off the UI thread.
+    ink_worker: crate::inkwork::InkWorker,
+    ink_gen: u64,
+    /// Touchpad pinches, where the window system reports them (see pinch.rs).
+    pinch: Option<(std::sync::mpsc::Receiver<crate::pinch::PinchEvent>, crate::pinch::Pinch)>,
 }
 
 /// What the system file dialog picked (none: cancelled or unavailable), and how long it was open.
@@ -144,6 +168,16 @@ impl App {
             recent: Recent::default_file().map(|f| Recent::load(&f)).unwrap_or_default(),
             dialog: None,
             browser: None,
+            pdf: crate::pdfwork::PdfWorker::start(cc.egui_ctx.clone()),
+            ink_worker: {
+                let c = cc.egui_ctx.clone();
+                crate::inkwork::InkWorker::start(move || c.request_repaint())
+            },
+            ink_gen: 0,
+            pinch: {
+                let c = cc.egui_ctx.clone();
+                crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
+            },
         };
         if o.chosen {
             app.show_root(&cc.egui_ctx, o.open);
@@ -259,6 +293,12 @@ impl App {
                     .iter()
                     .map(|p| p.items.iter().map(|it| if let Item::Stroke(s) = it { Some(ink::ribbon(s)) } else { None }).collect())
                     .collect::<Vec<Vec<Option<ink::Ribbon>>>>();
+                let translucent = std::sync::Arc::new(
+                    note.pages
+                        .iter()
+                        .map(|p| p.items.iter().map(|it| matches!(it, Item::Stroke(s) if s.highlighter_alpha.unwrap_or(1.0) * s.rgba[3] as f64 / 255.0 < 0.999)).collect())
+                        .collect::<Vec<Vec<bool>>>(),
+                );
                 let ink_bounds = ink
                     .iter()
                     .map(|p| {
@@ -273,7 +313,10 @@ impl App {
                     })
                     .collect();
                 let aa = ink.iter().map(|p| p.iter().map(|_| None).collect()).collect();
-                self.open = Some(Shown { path: path.to_path_buf(), stamp: st, note, ink, ink_bounds, aa, textures: HashMap::new() });
+                let pdf_key = note.pdf.as_ref().map_or(0, |b| pdf_key(path, b));
+                self.ink_gen += 1;
+                let ink = std::sync::Arc::new(ink);
+                self.open = Some(Shown { path: path.to_path_buf(), stamp: st, note, ink, translucent, ink_px: 0.0, first_gen: self.ink_gen, ink_bounds, aa, textures: HashMap::new(), pdf_key, pdf_tex: HashMap::new(), pdf_asked: HashMap::new(), cov: HashMap::new() });
                 self.status.clear();
                 self.retry_at = None;
             }
@@ -319,8 +362,9 @@ fn first_with_notes(f: &Folder) -> Option<&Folder> {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
+        let frame_start = Instant::now();
         if self.changed.swap(false, Ordering::SeqCst) {
             self.refresh(ctx);
         }
@@ -387,6 +431,11 @@ impl eframe::App for App {
         self.canvas(ui);
         self.browser_window(ctx);
         self.screenshot(ctx);
+        if debug() {
+            let t = ctx.input(|i| i.time);
+            let last_cpu = frame.info().cpu_usage.unwrap_or(0.0) * 1000.0;
+            eprintln!("onecoat: frame t={t:.3} ui={:.2}ms prev_cpu={last_cpu:.2}ms y={:.1} zoom={:.3}", frame_start.elapsed().as_secs_f64() * 1000.0, self.view.offset[1], self.view.zoom);
+        }
     }
 }
 
@@ -506,7 +555,8 @@ impl App {
     fn pages(&mut self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
         let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
-        egui::Panel::left("pages").default_size(220.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xf8, 0xf7, 0xf6))).show(root, |ui| {
+        egui::Panel::left("pages").default_size(220.0 + 96.0) // one inch (96 points) wider than before
+           .frame(egui::Frame::new().fill(Color32::from_rgb(0xf8, 0xf7, 0xf6))).show(root, |ui| {
             ui.add_space(8.0);
             ui.label(egui::RichText::new("   Pages").strong().size(15.0));
             ui.add_space(4.0);
@@ -546,8 +596,8 @@ impl App {
             let s = BASE * z;
             let ppp = ui.ctx().pixels_per_point();
             let (header, margin, gap) = (96.0 * z, 40.0 * z, PAGE_GAP * z);
-            let cw = shown.note.pages.iter().map(|p| p.width as f32).fold(0.0, f32::max) * s + 2.0 * margin;
-            let ch = header + shown.note.pages.iter().map(|p| p.height as f32 * s + gap).sum::<f32>() + 40.0 * z;
+            let cw = shown.note.pages.iter().map(|p| (p.width + p.insets[0] + p.insets[2]) as f32).fold(0.0, f32::max) * s + 2.0 * margin;
+            let ch = header + shown.note.pages.iter().map(|p| (p.height + p.insets[1] + p.insets[3]) as f32 * s + gap).sum::<f32>() + 40.0 * z;
             let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
             let area = resp.rect;
             self.canvas_rect = area;
@@ -562,6 +612,13 @@ impl App {
                     if zd != 1.0 {
                         view.zoom_at(zd, pointer);
                     }
+                    if let Some((rx, pinch)) = &mut self.pinch {
+                        for e in rx.try_iter() {
+                            if let Some(f) = pinch.feed(e) {
+                                view.zoom_at(f, pointer);
+                            }
+                        }
+                    }
                     let wheels: Vec<(egui::MouseWheelUnit, Vec2, egui::Modifiers)> = ui.input(|i| {
                         i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { unit, delta, modifiers, .. } => Some((*unit, *delta, *modifiers)), _ => None }).collect()
                     });
@@ -575,10 +632,16 @@ impl App {
                             amt = [amt[1], 0.0];
                         }
                         match unit {
-                            egui::MouseWheelUnit::Line => view.scroll_lines(amt),
+                            egui::MouseWheelUnit::Line => view.scroll_lines_at(amt, now),
                             egui::MouseWheelUnit::Point => view.scroll_points(amt, now),
                             egui::MouseWheelUnit::Page => view.page(amt[1]),
                         }
+                    }
+                }
+                if let Some((rx, pinch)) = &mut self.pinch {
+                    // A pinch over the side panels follows along but does not zoom the page.
+                    for e in rx.try_iter() {
+                        let _ = pinch.feed(e);
                     }
                 }
                 if resp.dragged_by(egui::PointerButton::Primary) || resp.dragged_by(egui::PointerButton::Middle) {
@@ -626,17 +689,93 @@ impl App {
             {
                 let clip = area;
                 let mut y = origin.y + header;
+                // Stroke shapes: ask for them when the note or the zoom step changes, nearest pages
+                // first; collect what the worker has finished.
+                let px = quarter_octave(1.0 / (s * ppp));
+                if shown.ink_px != px {
+                    shown.ink_px = px;
+                    self.ink_gen += 1;
+                    let mut tops = Vec::with_capacity(shown.note.pages.len());
+                    let mut yy = origin.y + header;
+                    for p in &shown.note.pages {
+                        let h = (p.height + p.insets[1] + p.insets[3]) as f32 * s;
+                        tops.push((yy + h / 2.0 - area.center().y).abs());
+                        yy += h + gap;
+                    }
+                    let mut pages: Vec<usize> = (0..shown.note.pages.len()).collect();
+                    pages.sort_by(|a, b| tops[*a].total_cmp(&tops[*b]));
+                    let order = pages.into_iter().flat_map(|p| (0..shown.ink[p].len()).map(move |i| (p, i))).filter(|(p, i)| shown.ink[*p][*i].is_some()).collect();
+                    self.ink_worker.submit(crate::inkwork::Job { gen: self.ink_gen, px, ribbons: shown.ink.clone(), translucent: shown.translucent.clone(), order });
+                }
+                for d in self.ink_worker.finished() {
+                    if d.gen < shown.first_gen || d.page >= shown.aa.len() || d.item >= shown.aa[d.page].len() {
+                        continue; // made for a note shown before
+                    }
+                    match d.built {
+                        crate::inkwork::Built::Mesh(m) => shown.aa[d.page][d.item] = Some((d.px, m)),
+                        crate::inkwork::Built::Coverage(c) => {
+                            let pixels: Vec<Color32> = c.alpha.iter().map(|&a| Color32::from_rgba_premultiplied(a, a, a, a)).collect();
+                            let tex = ui.ctx().load_texture(format!("ink-{}-{}", d.page, d.item), egui::ColorImage::new([c.width, c.height], pixels), egui::TextureOptions::LINEAR);
+                            let area = Rect::from_min_size(Pos2::new(c.x0, c.y0), Vec2::new(c.width as f32 * c.px, c.height as f32 * c.px));
+                            shown.cov.insert((d.page, d.item), Some((d.px, tex, area)));
+                        }
+                    }
+                }
+                // PDF pages done since the last frame become textures.
+                for done in self.pdf.finished() {
+                    if done.key == shown.pdf_key {
+                        let ci = egui::ColorImage::from_rgba_premultiplied([done.width, done.height], &done.rgba);
+                        let tex = ui.ctx().load_texture(format!("pdf-{}-{}", done.key, done.page), ci, egui::TextureOptions::LINEAR);
+                        shown.pdf_tex.insert(done.page, (done.width, tex));
+                    }
+                }
                 for (pi, page) in shown.note.pages.iter().enumerate() {
-                    let rect = Rect::from_min_size(Pos2::new(origin.x, y), Vec2::new(page.width as f32 * s, page.height as f32 * s));
-                    y += rect.height() + gap;
-                    if !rect.intersects(clip) {
+                    // The paper (the page and its margins) and, inside it, the page's own content box,
+                    // where its content and its PDF page are (PageMargins.kt: margins add paper outside).
+                    let [ml, mt, mr, mb] = page.insets.map(|v| v as f32);
+                    let paper = Rect::from_min_size(Pos2::new(origin.x, y), Vec2::new((page.width as f32 + ml + mr) * s, (page.height as f32 + mt + mb) * s));
+                    let rect = Rect::from_min_size(paper.min + Vec2::new(ml * s, mt * s), Vec2::new(page.width as f32 * s, page.height as f32 * s));
+                    y += paper.height() + gap;
+                    if !paper.intersects(clip) {
                         continue;
                     }
-                    painter.rect_filled(rect.translate(Vec2::new(2.0, 3.0)), 2.0, Color32::from_black_alpha(30));
-                    painter.rect_filled(rect, 0.0, page.style.page_color.map(color).unwrap_or(Color32::WHITE));
-                    ruling(&painter, rect, s, &page.style, clip);
+                    painter.rect_filled(paper.translate(Vec2::new(2.0, 3.0)), 2.0, Color32::from_black_alpha(30));
+                    painter.rect_filled(paper, 0.0, page.style.page_color.map(color).unwrap_or(Color32::WHITE));
+                    ruling(&painter, paper, s, &page.style, clip);
+                    if let (Some(pdf_page), Some(bytes)) = (page.pdf_page, &shown.note.pdf) {
+                        let (sw, sh) = page.source_size();
+                        // Pixel width wanted: the page as shown, in quarter-octave steps so small zoom
+                        // changes reuse the render, and at most ~16 megapixels.
+                        let want = (sw as f32 * s * ppp).max(16.0);
+                        let step = 2f32.powf((want.log2() * 4.0).round() / 4.0);
+                        let cap = (16_000_000.0 * sw as f32 / sh as f32).sqrt();
+                        let wpx = step.min(cap).round() as usize;
+                        let hpx = ((wpx as f64) * sh / sw).round().max(1.0) as usize;
+                        if shown.pdf_tex.get(&pi).map(|t| t.0) != Some(wpx) && shown.pdf_asked.get(&pi) != Some(&wpx) {
+                            shown.pdf_asked.insert(pi, wpx);
+                            self.pdf.ask(crate::pdfwork::Job { key: shown.pdf_key, bytes: bytes.clone(), note_page: pi, pdf_page, turn: page.pdf_turn, width: wpx, height: hpx });
+                        }
+                        match shown.pdf_tex.get(&pi) {
+                            Some((_, tex)) => {
+                                // Cut where room was inserted: each band of the source shown pushed apart.
+                                for bx in crate::pdf::bands(&page.rooms, sw, true) {
+                                    for by in crate::pdf::bands(&page.rooms, sh, false) {
+                                        let uv = Rect::from_min_max(Pos2::new((bx.from / sw) as f32, (by.from / sh) as f32), Pos2::new((bx.to / sw) as f32, (by.to / sh) as f32));
+                                        let r = Rect::from_min_max(
+                                            rect.min + Vec2::new(((bx.from + bx.shift) as f32) * s, ((by.from + by.shift) as f32) * s),
+                                            rect.min + Vec2::new(((bx.to + bx.shift) as f32) * s, ((by.to + by.shift) as f32) * s),
+                                        );
+                                        painter.with_clip_rect(paper.intersect(clip)).image(tex.id(), r, uv, Color32::WHITE);
+                                    }
+                                }
+                            }
+                            None => {
+                                painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Rendering PDF page…", FontId::proportional(14.0), Color32::from_gray(150));
+                            }
+                        }
+                    }
                     let at = |p: [f64; 2]| Pos2::new(rect.min.x + p[0] as f32 * s, rect.min.y + p[1] as f32 * s);
-                    let page_painter = painter.with_clip_rect(rect.intersect(clip));
+                    let page_painter = painter.with_clip_rect(paper.intersect(clip));
                     for (ii, item) in page.items.iter().enumerate() {
                         match item {
                             Item::Stroke(st) => {
@@ -646,22 +785,35 @@ impl App {
                                     continue; // off screen: nothing to draw
                                 }
                                 let Some(rib) = &shown.ink[pi][ii] else { continue };
-                                // Content px per physical screen pixel: the soft edge is one real pixel.
-                                let px = 1.0 / (s * ppp);
-                                let slot = &mut shown.aa[pi][ii];
-                                if slot.as_ref().is_none_or(|(built, _)| (built - px).abs() > px * 1e-3) {
-                                    *slot = Some((px, ink::aa_mesh(rib, px)));
-                                }
-                                let aa = &slot.as_ref().unwrap().1;
                                 let alpha = st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0;
-                                let mut mesh = Mesh::default();
-                                mesh.reserve_vertices(aa.pos.len());
-                                for (p, cov) in aa.pos.iter().zip(&aa.cov) {
-                                    let a = (alpha * cov * 255.0).round().clamp(0.0, 255.0) as u8;
-                                    mesh.colored_vertex(Pos2::new(rect.min.x + p[0] * s, rect.min.y + p[1] * s), Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], a));
+                                let to_screen = |p: [f32; 2]| Pos2::new(rect.min.x + p[0] * s, rect.min.y + p[1] * s);
+                                if shown.translucent[pi][ii] {
+                                    // Translucent ink: its union coverage drawn once, so a stroke
+                                    // crossing itself stays one even layer.
+                                    if let Some(Some((_, tex, area))) = shown.cov.get(&(pi, ii)) {
+                                        let tint = Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], (alpha * 255.0).round() as u8);
+                                        page_painter.image(tex.id(), Rect::from_min_max(to_screen([area.min.x, area.min.y]), to_screen([area.max.x, area.max.y])), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+                                        continue;
+                                    }
+                                } else if let Some((_, aa)) = &shown.aa[pi][ii] {
+                                    let mut mesh = Mesh::default();
+                                    mesh.reserve_vertices(aa.pos.len());
+                                    for (p, cov) in aa.pos.iter().zip(&aa.cov) {
+                                        let a = (alpha * cov * 255.0).round().clamp(0.0, 255.0) as u8;
+                                        mesh.colored_vertex(to_screen(*p), Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], a));
+                                    }
+                                    mesh.indices.extend_from_slice(&aa.idx);
+                                    page_painter.add(Shape::mesh(mesh));
+                                    continue;
                                 }
-                                mesh.indices.extend_from_slice(&aa.idx);
-                                page_painter.add(Shape::mesh(mesh));
+                                // Not built yet (it is on its way): a plain line of the average width.
+                                let w = rib.half.iter().sum::<f32>() / rib.half.len().max(1) as f32 * 2.0 * s;
+                                let c = Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], (alpha * 255.0).round() as u8);
+                                if rib.centre.len() == 1 {
+                                    page_painter.circle_filled(to_screen(rib.centre[0]), w / 2.0, c);
+                                } else {
+                                    page_painter.add(Shape::line(rib.centre.iter().map(|p| to_screen(*p)).collect(), Stroke::new(w.max(0.5), c)));
+                                }
                             }
                             Item::Text(t) => {
                                 let size = (t.point_size * 150.0 / 72.0) as f32 * s;
@@ -871,4 +1023,21 @@ fn ruling(p: &egui::Painter, page: Rect, s: f32, style: &crate::note::Style, cli
             y += step;
         }
     }
+}
+
+/// A cheap fingerprint of a note's PDF: its path, length and a sample of its bytes.
+fn pdf_key(path: &Path, bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut h);
+    bytes.len().hash(&mut h);
+    for chunk in bytes.chunks(4096).step_by(16) {
+        chunk[..chunk.len().min(64)].hash(&mut h);
+    }
+    h.finish().max(1)
+}
+
+/// [v] rounded to the nearest quarter octave (steps of 2^(1/4) ≈ 19 %).
+fn quarter_octave(v: f32) -> f32 {
+    if v.is_finite() && v > 0.0 { 2f32.powf((v.log2() * 4.0).round() / 4.0) } else { 1.0 }
 }

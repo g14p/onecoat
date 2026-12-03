@@ -11,8 +11,12 @@
 //! [note] reads a file, [ink] shapes strokes, [library] lists folders, [watch] notices changes.
 
 pub mod ink;
+pub mod inkwork;
 pub mod library;
 pub mod note;
+pub mod pdf;
+pub mod pdfwork;
+pub mod pinch;
 pub mod watch;
 pub mod app;
 pub mod browse;

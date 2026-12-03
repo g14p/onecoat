@@ -115,10 +115,22 @@ pub enum Item {
     Unknown(String),
 }
 
+/// Room the Insert space tool opened: [size] px from [at] down the page (or across, [sideways]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Room {
+    pub at: f64,
+    pub size: f64,
+    pub sideways: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
     pub width: f64,
     pub height: f64,
+    pub pdf_page: Option<usize>,
+    pub pdf_turn: u8,
+    pub rooms: Vec<Room>,
+    pub insets: [f64; 4],
     pub style: Style,
     pub items: Vec<Item>,
 }
@@ -129,10 +141,19 @@ pub struct Note {
     pub pages: Vec<Page>,
     /// ZIP entries other than the manifest, by name.
     pub assets: HashMap<String, Vec<u8>>,
+    pub pdf: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 const A4: (f64, f64) = (210.0 / 25.4 * 150.0, 297.0 / 25.4 * 150.0);
 const LEGACY_GREEN: Rgba = [0, 230, 118, 255];
+
+impl Page {
+    /// The page as it was before any room was inserted: the size its PDF page fills.
+    pub fn source_size(&self) -> (f64, f64) {
+        let total = |sideways: bool| self.rooms.iter().filter(|r| r.sideways == sideways).map(|r| r.size).sum::<f64>();
+        ((self.width - total(true)).max(1.0), (self.height - total(false)).max(1.0))
+    }
+}
 
 impl Note {
     pub fn open(path: impl AsRef<Path>) -> Result<Note, String> {
@@ -172,12 +193,19 @@ impl Note {
                 (w, h) = pages.last().map_or(A4, |l| (l.width, l.height));
             }
             let items = p.get("items").and_then(Value::as_array).map(|v| v.iter().map(item).collect()).unwrap_or_default();
-            pages.push(Page { width: w, height: h, style: style(p.get("style"), doc_style), items });
+            let pdf_page = p.get("pdf_page").and_then(Value::as_f64).filter(|v| *v >= 0.0 && v.fract() == 0.0).map(|v| v as usize);
+            let pdf_turn = if pdf_page.is_some() { (f(p.get("pdf_turn")).unwrap_or(0.0) as i64).rem_euclid(4) as u8 } else { 0 };
+            let rooms = rooms(p.get("rooms"), w, h);
+            let mut page = Page { width: w, height: h, pdf_page, pdf_turn, rooms, insets: [0.0; 4], style: style(p.get("style"), doc_style), items };
+            page.insets = insets(p.get("margins"), m.get("margins"), page.source_size());
+            pages.push(page);
         }
         if pages.is_empty() {
-            pages.push(Page { width: A4.0, height: A4.1, style: style(None, doc_style), items: vec![] });
+            pages.push(Page { width: A4.0, height: A4.1, pdf_page: None, pdf_turn: 0, rooms: vec![], insets: [0.0; 4], style: style(None, doc_style), items: vec![] });
         }
-        Ok(Note { created: m.get("created").and_then(Value::as_str).map(String::from), pages, assets })
+        // The PDF only counts when the manifest says the note has one (a stray file is ignored).
+        let pdf = if m.get("has_pdf").and_then(Value::as_bool) == Some(true) { assets.remove("assets/source.pdf").map(std::sync::Arc::new) } else { None };
+        Ok(Note { created: m.get("created").and_then(Value::as_str).map(String::from), pages, assets, pdf })
     }
 }
 
@@ -334,4 +362,45 @@ fn shape(v: &Value) -> Shape {
         _ => (vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true),
     };
     Shape { outline, closed, stroke, width, fill: if closed { fill } else { None } }
+}
+
+/// A page's inserted room, the broken entries dropped and the rest kept in order, apart and leaving
+/// the page some size of its own (DocumentCodec.roomsWithin).
+fn rooms(v: Option<&Value>, w: f64, h: f64) -> Vec<Room> {
+    let mut all: Vec<Room> = v
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|r| {
+                    let (at, size) = (f(r.get("at"))?, f(r.get("size"))?);
+                    (size > 0.0).then_some(Room { at, size, sideways: b(r.get("sideways")).unwrap_or(false) })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for sideways in [false, true] {
+        let room = if sideways { w } else { h };
+        let (mut total, mut end) = (0.0, f64::NEG_INFINITY);
+        all.sort_by(|a, b| a.at.total_cmp(&b.at));
+        for r in all.iter().filter(|r| r.sideways == sideways) {
+            if r.at <= end || total + r.size >= room {
+                continue;
+            }
+            out.push(*r);
+            total += r.size;
+            end = r.at + r.size;
+        }
+    }
+    out
+}
+
+/// Margins as content px [left, top, right, bottom]: each edge the page's own value, else the
+/// note's, as a fraction (0..1) of the source width or height (PageMargins.kt, Page.insets).
+fn insets(page: Option<&Value>, doc: Option<&Value>, (sw, sh): (f64, f64)) -> [f64; 4] {
+    let edge = |k: &str, of: f64| {
+        let v = page.and_then(|p| p.get(k)).filter(|v| !v.is_null()).or_else(|| doc.and_then(|d| d.get(k)).filter(|v| !v.is_null()));
+        f(v).unwrap_or(0.0).clamp(0.0, 1.0) * of
+    };
+    [edge("left", sw), edge("top", sh), edge("right", sw), edge("bottom", sh)]
 }

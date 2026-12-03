@@ -51,3 +51,45 @@ write("preserve.xnote", preserve, [("assets/unknown-thing.bin", b"\x00\x01\x02",
 notnote = dict(basic, format="something-else")
 write("not-a-note.xnote", notnote)
 print("fixtures written")
+
+# --- a note that annotates a PDF (pdf.xnote) ---
+def pdf_bytes():
+    """A two-page PDF built by hand: page 1 (300 x 400 pt) has a black square at PDF (50,250)-(150,350)
+    (top-left area once y is flipped) and a line of Helvetica text; page 2 (300 x 400 pt) is red."""
+    objs = []
+    def add(s): objs.append(s); return len(objs)
+    c1 = b"0 0 0 rg 50 250 100 100 re f BT /F1 24 Tf 60 100 Td (Hello PDF) Tj ET"
+    c2 = b"1 0 0 rg 0 0 300 400 re f"
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    s1 = add(b"<< /Length %d >>\nstream\n" % len(c1) + c1 + b"\nendstream")
+    s2 = add(b"<< /Length %d >>\nstream\n" % len(c2) + c2 + b"\nendstream")
+    pages_id = len(objs) + 3
+    p1 = add(b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 300 400] /Contents %d 0 R /Resources << /Font << /F1 %d 0 R >> >> >>" % (pages_id, s1, font))
+    p2 = add(b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 300 400] /Contents %d 0 R >>" % (pages_id, s2))
+    assert add(b"<< /Type /Pages /Kids [%d 0 R %d 0 R] /Count 2 >>" % (p1, p2)) == pages_id
+    cat = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_id)
+    out = bytearray(b"%PDF-1.4\n")
+    offs = []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for o in offs:
+        out += b"%010d 00000 n \n" % o
+    out += b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, cat, xref)
+    return bytes(out)
+
+PW, PH = 300 * 150 / 72, 400 * 150 / 72   # 625 x 833.33 content px
+pdfnote = {"format": "xnote", "version": 1, "writer": 67, "dpi": 150, "has_pdf": True, "bookmarks": [],
+           "margins": {"left": 0.1},
+           "pages": [
+               {"width": PW, "height": PH, "pdf_page": 0,
+                "items": [stroke([[100, 100, 0.5], [300, 200, 0.5]], [0, 0, 255, 255])]},
+               {"width": PW, "height": PH + 100, "pdf_page": 1, "pdf_turn": 1,
+                "margins": {"right": 0.5, "left": 0}, "rooms": [{"at": 200, "size": 100}], "items": []},
+               {"width": PW, "height": PH, "pdf_page": None, "items": []}]}
+with open("source.pdf", "wb") as f:
+    f.write(pdf_bytes())
+write("pdf.xnote", pdfnote, [("assets/source.pdf", pdf_bytes(), zipfile.ZIP_STORED)])
+print("pdf fixtures written")

@@ -29,13 +29,30 @@ trigger a rebuild.
 It needs OpenGL. Any NixOS desktop has it (`hardware.graphics.enable`, which
 display managers turn on). Both Wayland and X11 work.
 
+## What it shows
+
+* **Ink:** pen, pencil, calligraphy and taper strokes, shaped like the xnotes app shapes them,
+  with smooth edges at any zoom. A highlighter stroke is one even layer: where a stroke crosses
+  itself it doesn't get darker, but two highlighter strokes on top of each other do.
+* **PDFs:** notes made on a PDF show its pages under the ink. The pages are rendered by
+  [hayro](https://github.com/LaurenzV/hayro), in pure Rust. The viewer follows the page's turn,
+  the space inserted into it and its margins, and re-renders sharply when you zoom.
+* **Shapes, text boxes, images, tape** and the page ruling (lines, grid, dots).
+
+Large notes stay smooth: ink and PDF pages are prepared in the background, the pages
+nearest the screen first.
+
 ## Moving around
 
 Moving around works like in the xnotes app:
-* **Mouse wheel:** each notch glides.
+* **Mouse wheel:** each notch glides, and quick notches in a row speed up.
 * **Touchpad:** two-finger scrolling follows your fingers and keeps gliding after they lift.
 * **Drag:** with the left or middle button, and a flick keeps it moving.
-* **Zoom:** Ctrl+wheel, a pinch, or Ctrl + / Ctrl − / Ctrl 0 zoom around the pointer.
+* **Zoom:** a touchpad pinch, Ctrl+wheel, or Ctrl + / Ctrl − / Ctrl 0 zoom around the pointer.
+  winit doesn't report pinches on Linux, so the viewer listens for them itself: on Wayland
+  through the compositor's pointer-gestures protocol (GNOME, KDE, Sway, Hyprland), and on X11
+  through XInput 2.4 (X.Org 21.1 or newer). If neither is there, it says so on the terminal,
+  and Ctrl+scroll still zooms.
 * **Keys:** Page Up/Down, Space, Home/End and the arrow keys.
 
 ## Opening folders

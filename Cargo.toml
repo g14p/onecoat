@@ -1,6 +1,6 @@
 [package]
 name = "onecoat-viewer"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "A native viewer for xnotes .xnote files that refreshes itself when the folder changes"
 license = "GPL-3.0-or-later"
@@ -20,6 +20,16 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 notify = "9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+hayro = "0.9"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+raw-window-handle = "0.6"
+
+# Touchpad pinch zoom, which winit does not report on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+x11rb = { version = "0.13", features = ["xinput"] }
 
 [profile.release]
 lto = "thin"

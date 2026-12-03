@@ -294,3 +294,99 @@ pub fn aa_mesh(r: &Ribbon, px: f32) -> AaMesh {
     }
     m
 }
+
+/// The ink of one stroke as a coverage image: how much of each pixel the stroke covers, 0..255,
+/// over a grid of [px]-sized pixels starting at content position ([x0], [y0]). Every place the
+/// stroke covers is covered once, however often it crosses itself, so translucent ink (the
+/// highlighter) blended with it is one even layer, as in the xnotes app.
+#[derive(Debug, Clone)]
+pub struct Coverage {
+    pub x0: f32,
+    pub y0: f32,
+    pub px: f32,
+    pub width: usize,
+    pub height: usize,
+    pub alpha: Vec<u8>,
+}
+
+/// Longest side of a coverage image; finer than that the pixels get coarser instead.
+const MAX_COVERAGE_SIDE: f32 = 8192.0;
+
+/// [r] rasterized, anti-aliased, at [px] content px per pixel. None for an empty stroke.
+pub fn coverage(r: &Ribbon, px: f32) -> Option<Coverage> {
+    let n = r.centre.len();
+    if n == 0 {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (c, h) in r.centre.iter().zip(&r.half) {
+        x0 = x0.min(c[0] - h);
+        y0 = y0.min(c[1] - h);
+        x1 = x1.max(c[0] + h);
+        y1 = y1.max(c[1] + h);
+    }
+    let px = if px.is_finite() && px > 0.0 { px } else { 1.0 };
+    let px = px.max((x1 - x0).max(y1 - y0) / (MAX_COVERAGE_SIDE - 4.0));
+    // One pixel of room around the ink for its soft edge.
+    let (x0, y0) = (x0 - px, y0 - px);
+    let width = (((x1 + px - x0) / px).ceil() as usize).max(1);
+    let height = (((y1 + px - y0) / px).ceil() as usize).max(1);
+    let mut pixmap = tiny_skia::Pixmap::new(width as u32, height as u32)?;
+    let to_px = |p: [f32; 2]| ((p[0] - x0) / px, (p[1] - y0) / px);
+
+    // The union of the swept brush: a quad per segment and a disc at every sample, each a separate
+    // closed polygon wound the same way, so a non-zero fill covers every place exactly once.
+    let mut pb = tiny_skia::PathBuilder::new();
+    let mut poly = |pts: &[[f32; 2]]| {
+        let area: f32 = pts.iter().zip(pts.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
+        let mut ordered: Vec<[f32; 2]> = pts.to_vec();
+        if area < 0.0 {
+            ordered.reverse();
+        }
+        let (x, y) = to_px(ordered[0]);
+        pb.move_to(x, y);
+        for p in &ordered[1..] {
+            let (x, y) = to_px(*p);
+            pb.line_to(x, y);
+        }
+        pb.close();
+    };
+    for (c, &h) in r.centre.iter().zip(&r.half) {
+        if h <= 0.0 {
+            continue;
+        }
+        let segs = ((h / px) * 2.0).ceil().clamp(8.0, 64.0) as usize;
+        let disc: Vec<[f32; 2]> = (0..segs)
+            .map(|k| {
+                let a = k as f32 / segs as f32 * std::f32::consts::TAU;
+                [c[0] + h * a.cos(), c[1] + h * a.sin()]
+            })
+            .collect();
+        poly(&disc);
+    }
+    let mut last = [1.0f32, 0.0];
+    let rails: Vec<([f32; 2], [f32; 2])> = (0..n)
+        .map(|i| {
+            let (a, z) = (i.saturating_sub(1), (i + 1).min(n - 1));
+            let (dx, dy) = (r.centre[z][0] - r.centre[a][0], r.centre[z][1] - r.centre[a][1]);
+            let len = dx.hypot(dy);
+            let t = if len < 1e-6 { last } else { [dx / len, dy / len] };
+            last = t;
+            let (c, h) = (r.centre[i], r.half[i]);
+            ([c[0] - t[1] * h, c[1] + t[0] * h], [c[0] + t[1] * h, c[1] - t[0] * h])
+        })
+        .collect();
+    for i in 0..n.saturating_sub(1) {
+        let (l0, r0) = rails[i];
+        let (l1, r1) = rails[i + 1];
+        poly(&[l0, l1, r1, r0]);
+    }
+    if let Some(path) = pb.finish() {
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(255, 255, 255, 255);
+        paint.anti_alias = true;
+        pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+    }
+    let alpha = pixmap.data().chunks_exact(4).map(|p| p[3]).collect();
+    Some(Coverage { x0, y0, px, width, height, alpha })
+}

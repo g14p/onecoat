@@ -137,3 +137,47 @@ fn page_keys_move_by_most_of_a_screen() {
     run(&mut v, 2.0, 0.6);
     assert_eq!(v.offset[1], 0.0);
 }
+
+#[test]
+fn quick_wheel_notches_accelerate() {
+    // Ten notches in quick succession go further than ten slow ones.
+    let mut quick = View::new();
+    let mut t = 0.0;
+    quick.step(t, CONTENT, VIEWPORT);
+    for _ in 0..10 {
+        t += 0.03;
+        quick.scroll_lines_at([0.0, 1.0], t);
+        quick.step(t, CONTENT, VIEWPORT);
+    }
+    run(&mut quick, t, 1.0);
+    let mut slow = View::new();
+    let mut t = 0.0;
+    slow.step(t, CONTENT, VIEWPORT);
+    for _ in 0..10 {
+        t += 0.5;
+        slow.scroll_lines_at([0.0, 1.0], t);
+        t = run(&mut slow, t, 0.45);
+    }
+    assert!((slow.offset[1] - 10.0 * slow.line_step()).abs() < 2.0, "slow notches: exactly one step each: {}", slow.offset[1]);
+    assert!(quick.offset[1] > slow.offset[1] * 1.5, "quick {} vs slow {}", quick.offset[1], slow.offset[1]);
+    assert!(quick.offset[1] < slow.offset[1] * 3.5, "but not wildly: {}", quick.offset[1]);
+}
+
+#[test]
+fn a_fling_glides_like_on_the_phone() {
+    // A 1000 points/s flick travels about half a second's worth before stopping.
+    let mut v = View::new();
+    v.offset = [0.0, 2000.0];
+    let mut t = 0.0;
+    v.step(t, CONTENT, VIEWPORT);
+    for _ in 0..6 {
+        t += 1.0 / 60.0;
+        v.drag([0.0, -1000.0 / 60.0], t);
+        v.step(t, CONTENT, VIEWPORT);
+    }
+    let start = v.offset[1];
+    v.release(t);
+    run(&mut v, t, 5.0);
+    let glide = v.offset[1] - start;
+    assert!(glide > 400.0 && glide < 700.0, "glide {glide}");
+}

@@ -9,11 +9,15 @@
 use std::collections::VecDeque;
 
 /// One wheel notch, in points.
-const LINE: f32 = 120.0;
+const LINE: f32 = 140.0;
+/// Wheel notches closer together than this build up speed, like scrolling on a laptop.
+const ACCEL_WINDOW: f64 = 0.12;
+const ACCEL_STEP: f32 = 0.15;
+const ACCEL_MAX: f32 = 2.5;
 /// How quickly a wheel step or a key glides to its target (time constant, seconds).
 const EASE: f64 = 0.06;
 /// How quickly a fling slows down (time constant, seconds): it travels speed × this far.
-const FRICTION: f64 = 0.35;
+const FRICTION: f64 = 0.5;
 /// Below this speed (points/s) a fling has stopped.
 const STOP: f32 = 5.0;
 /// Touchpads report no lift-off: this long without an event means the fingers are up.
@@ -33,6 +37,8 @@ pub struct View {
     samples: VecDeque<(f64, [f32; 2])>,
     touch_last: Option<f64>,
     last: Option<f64>,
+    /// The last wheel notch and how many quick ones came before it.
+    notch: Option<(f64, u32)>,
     max: [f32; 2],
     viewport: [f32; 2],
 }
@@ -45,7 +51,7 @@ impl Default for View {
 
 impl View {
     pub fn new() -> View {
-        View { offset: [0.0; 2], zoom: 1.0, target: None, vel: [0.0; 2], samples: VecDeque::new(), touch_last: None, last: None, max: [f32::MAX; 2], viewport: [0.0; 2] }
+        View { offset: [0.0; 2], zoom: 1.0, target: None, vel: [0.0; 2], samples: VecDeque::new(), touch_last: None, last: None, notch: None, max: [f32::MAX; 2], viewport: [0.0; 2] }
     }
 
     /// How far one wheel notch scrolls.
@@ -83,6 +89,17 @@ impl View {
         self.vel = [0.0; 2];
         let base = self.target.unwrap_or(self.offset);
         self.target = Some([base[0] + lines[0] * LINE, base[1] + lines[1] * LINE]);
+    }
+
+    /// Mouse wheel notches at time [now]: quick successions scroll further (up to 2.5× a notch).
+    pub fn scroll_lines_at(&mut self, lines: [f32; 2], now: f64) {
+        let streak = match self.notch {
+            Some((t, n)) if now - t < ACCEL_WINDOW => n + 1,
+            _ => 0,
+        };
+        self.notch = Some((now, streak));
+        let f = (1.0 + ACCEL_STEP * streak as f32).min(ACCEL_MAX);
+        self.scroll_lines([lines[0] * f, lines[1] * f]);
     }
 
     /// Touchpad scrolling in points; positive scrolls down / right. Follows 1:1, then coasts.
