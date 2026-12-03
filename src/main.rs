@@ -11,11 +11,13 @@ Copyright (C) 2026 the OneCoat authors. GPL-3.0-or-later: free software, no warr
 USAGE
   onecoat-viewer [OPTIONS] [FOLDER | FILE.xnote]
 
-  With no path: $ONECOAT_DIR, else the current folder.
+  With no path: $ONECOAT_DIR, else the folder opened last time, else the current folder.
+  File → Open folder (Ctrl+O) switches folders while it runs.
 
 OPTIONS
   --poll SECONDS     how often to look for changes without an event (default 1)
   --no-events        poll only (for network or FUSE mounts that send no change events)
+  --browse           start with the folder browser open (File → Browse folders…)
   --screenshot FILE  save the window as PNG after it has drawn, then quit (for testing)
   --screenshot-delay SECONDS   wait this long before that screenshot (default 0)
   -h, --help         this help
@@ -24,7 +26,8 @@ OPTIONS
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
-    let (mut target, mut mode, mut poll, mut screenshot, mut delay) = (None, Mode::EventsAndPolling, DEFAULT_POLL, None, Duration::ZERO);
+    let (mut target, mut mode, mut poll, mut screenshot, mut delay, mut browse) = (None, Mode::EventsAndPolling, DEFAULT_POLL, None, Duration::ZERO, false);
+    let mut chosen = true;
     while let Some(a) = args.next() {
         match a.as_str() {
             "-h" | "--help" => {
@@ -36,6 +39,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             "--no-events" => mode = Mode::PollingOnly,
+            "--browse" => browse = true,
             "--poll" => match args.next().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0) {
                 Some(v) => poll = Duration::from_secs_f64(v),
                 None => return usage("--poll needs a number of seconds"),
@@ -53,7 +57,15 @@ fn main() -> ExitCode {
             _ => return usage("give one folder or file"),
         }
     }
-    let target = target.or_else(|| std::env::var_os("ONECOAT_DIR").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
+    // No path: $ONECOAT_DIR, else the folder opened last time, else the current folder.
+    let target = target
+        .or_else(|| std::env::var_os("ONECOAT_DIR").map(PathBuf::from))
+        .or_else(|| onecoat_viewer::recent::Recent::default_file().and_then(|f| onecoat_viewer::recent::Recent::load(&f).last_existing()))
+        .unwrap_or_else(|| {
+            browse = true; // nothing to show yet: start by choosing a folder
+            chosen = false;
+            std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+        });
     let target = match target.canonicalize() {
         Ok(t) => t,
         Err(e) => {
@@ -66,7 +78,7 @@ fn main() -> ExitCode {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1360.0, 860.0]).with_min_inner_size([640.0, 400.0]).with_title("OneCoat Viewer").with_app_id("onecoat-viewer"),
         ..Default::default()
     };
-    let o = Options { root, open, mode, poll, screenshot, screenshot_delay: delay };
+    let o = Options { root, open, mode, poll, screenshot, screenshot_delay: delay, browse, chosen };
     match eframe::run_native("OneCoat Viewer", options, Box::new(move |cc| Ok(Box::new(App::new(cc, o))))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

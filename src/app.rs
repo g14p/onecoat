@@ -2,7 +2,9 @@
 //! The window: folders and pages on the left, the open note on the right, refreshed whenever the
 //! folder changes on disk.
 
+use crate::browse::{self, Entry};
 use crate::ink;
+use crate::recent::Recent;
 use crate::library::{scan, Folder};
 use crate::note::{Item, Note, Pattern, Rgba};
 use crate::watch::{Mode, Watch};
@@ -10,6 +12,7 @@ use eframe::egui::{self, Color32, CornerRadius, FontId, Mesh, Pos2, Rect, Sense,
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -25,6 +28,11 @@ pub struct Options {
     pub poll: Duration,
     pub screenshot: Option<PathBuf>,
     pub screenshot_delay: Duration,
+    /// Start with the built-in folder browser open.
+    pub browse: bool,
+    /// False when [root] is only where browsing starts: nothing is scanned, watched or
+    /// remembered until a folder is chosen.
+    pub chosen: bool,
 }
 
 /// A note as shown: parsed, its ink shaped once, its pictures uploaded once.
@@ -45,12 +53,33 @@ pub struct App {
     selected: Option<PathBuf>,
     zoom: f32,
     changed: Arc<AtomicBool>,
-    watch: Watch,
+    /// None until a folder is open.
+    watch: Option<Watch>,
     status: String,
     refreshed: String,
     retry_at: Option<Instant>,
     screenshot: Option<(PathBuf, u32)>,
     screenshot_at: Instant,
+    mode: Mode,
+    poll: Duration,
+    recent: Recent,
+    /// The system folder dialog, while it is open on its own thread.
+    dialog: Option<Receiver<Option<PathBuf>>>,
+    /// The built-in folder browser, while it is open.
+    browser: Option<Browser>,
+}
+
+/// The built-in folder browser's state.
+struct Browser {
+    dir: PathBuf,
+    dirs: Vec<Entry>,
+    notes: usize,
+}
+
+impl Browser {
+    fn at(dir: PathBuf) -> Browser {
+        Browser { dirs: browse::list_dirs(&dir), notes: browse::notes_here(&dir), dir }
+    }
 }
 
 fn stamp(p: &Path) -> Option<(SystemTime, u64)> {
@@ -71,22 +100,11 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, o: Options) -> App {
         cc.egui_ctx.set_visuals(egui::Visuals::light());
         let changed = Arc::new(AtomicBool::new(false));
-        let flag = changed.clone();
-        let ctx = cc.egui_ctx.clone();
-        let watch = Watch::start(&o.root, o.mode, o.poll, move || {
-            flag.store(true, Ordering::SeqCst);
-            ctx.request_repaint();
-        });
-        let lib = scan(&o.root);
-        let folder = o
-            .open
-            .as_ref()
-            .and_then(|p| p.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| first_with_notes(&lib).unwrap_or(&lib).path.clone());
+        let watch = o.chosen.then(|| Self::watcher(&cc.egui_ctx, &o.root, o.mode, o.poll, &changed));
         let mut app = App {
-            root: o.root,
-            lib,
-            folder,
+            lib: if o.chosen { scan(&o.root) } else { Folder { name: String::new(), path: o.root.clone(), color: None, notes: vec![], children: vec![] } },
+            folder: o.root.clone(),
+            root: o.root.clone(),
             open: None,
             selected: None,
             zoom: 1.0,
@@ -97,12 +115,76 @@ impl App {
             screenshot: o.screenshot.map(|p| (p, 0)),
             screenshot_at: Instant::now() + o.screenshot_delay,
             watch,
+            mode: o.mode,
+            poll: o.poll,
+            recent: Recent::default_file().map(|f| Recent::load(&f)).unwrap_or_default(),
+            dialog: None,
+            browser: None,
         };
-        let first = o.open.or_else(|| app.lib.find(&app.folder).and_then(|f| f.notes.first()).map(|n| n.path.clone()));
-        if let Some(p) = first {
-            app.select(&cc.egui_ctx, p);
+        if o.chosen {
+            app.show_root(&cc.egui_ctx, o.open);
+        }
+        if o.browse {
+            app.browser = Some(Browser::at(app.root.clone()));
         }
         app
+    }
+
+    fn watcher(ctx: &egui::Context, root: &Path, mode: Mode, poll: Duration, changed: &Arc<AtomicBool>) -> Watch {
+        let (flag, ctx) = (changed.clone(), ctx.clone());
+        Watch::start(root, mode, poll, move || {
+            flag.store(true, Ordering::SeqCst);
+            ctx.request_repaint();
+        })
+    }
+
+    /// File → Open folder: view [dir] from now on, watching it for changes.
+    fn open_folder(&mut self, ctx: &egui::Context, dir: PathBuf) {
+        let dir = dir.canonicalize().unwrap_or(dir);
+        if !dir.is_dir() {
+            self.status = format!("{} is not a folder", dir.display());
+            return;
+        }
+        self.watch = Some(Self::watcher(ctx, &dir, self.mode, self.poll, &self.changed));
+        self.root = dir.clone();
+        self.lib = scan(&dir);
+        self.open = None;
+        self.selected = None;
+        self.status.clear();
+        self.refreshed = clock();
+        self.show_root(ctx, None);
+    }
+
+    /// Pick the folder and note to show in a freshly opened root, and remember the root.
+    fn show_root(&mut self, ctx: &egui::Context, open: Option<PathBuf>) {
+        self.folder = open
+            .as_ref()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| first_with_notes(&self.lib).unwrap_or(&self.lib).path.clone());
+        let first = open.or_else(|| self.lib.find(&self.folder).and_then(|f| f.notes.first()).map(|n| n.path.clone()));
+        if let Some(p) = first {
+            self.select(ctx, p);
+        }
+        self.recent.add(self.root.clone());
+        if let Some(f) = Recent::default_file() {
+            let _ = self.recent.save(&f); // a read-only home just means no recent list
+        }
+    }
+
+    /// The desktop's own folder dialog (xdg-desktop-portal), on a thread so the window keeps
+    /// drawing. Without a session bus there is no portal to ask: use the built-in browser.
+    fn ask_for_folder(&mut self) {
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
+            self.browser = Some(Browser::at(self.root.clone()));
+            return;
+        }
+        let (tx, rx) = channel();
+        let start = self.root.clone();
+        std::thread::spawn(move || {
+            let picked = rfd::FileDialog::new().set_title("Open folder (view mode)").set_directory(start).pick_folder();
+            let _ = tx.send(picked);
+        });
+        self.dialog = Some(rx);
     }
 
     fn select(&mut self, ctx: &egui::Context, path: PathBuf) {
@@ -182,10 +264,27 @@ impl eframe::App for App {
                 ctx.request_repaint_after(t - Instant::now());
             }
         }
+        if let Some(rx) = &self.dialog {
+            match rx.try_recv() {
+                Ok(Some(dir)) => {
+                    self.dialog = None;
+                    self.open_folder(ctx, dir);
+                }
+                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.dialog = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
+            self.ask_for_folder();
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         self.top_bar(ui);
         self.folders(ui);
         self.pages(ui);
         self.canvas(ui);
+        self.browser_window(ctx);
         self.screenshot(ctx);
     }
 }
@@ -196,13 +295,51 @@ impl App {
         egui::Panel::top("top").exact_size(40.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xf3, 0xf2, 0xf1)).inner_margin(egui::Margin::symmetric(12, 6))).show(root, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(egui::RichText::new("OneCoat Viewer").strong().color(ACCENT).size(15.0));
+                ui.add_space(6.0);
+                ui.menu_button("File", |ui| {
+                    if ui.button("Open folder (view mode)…    Ctrl+O").clicked() {
+                        ui.close();
+                        self.ask_for_folder();
+                    }
+                    if ui.button("Browse folders…").on_hover_text("The built-in folder browser (works without a desktop file dialog, e.g. in Docker)").clicked() {
+                        ui.close();
+                        self.browser = Some(Browser::at(self.root.clone()));
+                    }
+                    let recent: Vec<PathBuf> = self.recent.folders.iter().filter(|f| f.is_dir() && **f != self.root).cloned().collect();
+                    ui.add_enabled_ui(!recent.is_empty(), |ui| {
+                        ui.menu_button("Open recent", |ui| {
+                            for f in recent {
+                                if ui.button(f.display().to_string()).clicked() {
+                                    ui.close();
+                                    self.open_folder(ctx, f);
+                                }
+                            }
+                        });
+                    });
+                    ui.separator();
+                    if ui.button("Quit    Ctrl+Q").clicked() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(" View mode ").background_color(Color32::from_rgb(0xf1, 0xe6, 0xf7)).color(ACCENT).size(12.0))
+                    .on_hover_text("Read-only: notes are shown, never changed");
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(self.root.display().to_string()).color(Color32::from_gray(96)));
+                if self.watch.is_some() {
+                    ui.label(egui::RichText::new(self.root.display().to_string()).color(Color32::from_gray(96)));
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let live = if self.watch.events { "Live" } else { "Live (polling)" };
-                    ui.label(egui::RichText::new(format!("{live} · updated {}", self.refreshed)).color(Color32::from_rgb(16, 124, 16)));
-                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 4.0, Color32::from_rgb(16, 160, 16));
+                    match &self.watch {
+                        Some(w) => {
+                            let live = if w.events { "Live" } else { "Live (polling)" };
+                            ui.label(egui::RichText::new(format!("{live} · updated {}", self.refreshed)).color(Color32::from_rgb(16, 124, 16)));
+                            let (dot, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                            ui.painter().circle_filled(dot.center(), 4.0, Color32::from_rgb(16, 160, 16));
+                        }
+                        None => {
+                            ui.label(egui::RichText::new("No folder open").color(Color32::from_gray(110)));
+                        }
+                    }
                     ui.add_space(16.0);
                     if ui.button("+").on_hover_text("Zoom in (Ctrl +)").clicked() {
                         self.zoom = (self.zoom * 1.1).min(4.0);
@@ -299,7 +436,7 @@ impl App {
                 ui.label(egui::RichText::new(format!("  {status}")).color(Color32::from_rgb(0xa4, 0x26, 0x2c)));
             }
             let Some(shown) = self.open.as_mut() else {
-                ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.lib.count() == 0 { "No .xnote files in this folder yet.\nThis view updates as soon as one arrives." } else { "Pick a page on the left." }).size(16.0).color(Color32::from_gray(90))));
+                ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Choose a folder with your notes: File → Open folder (view mode), or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this folder yet.\nThis view updates as soon as one arrives." } else { "Pick a page on the left." }).size(16.0).color(Color32::from_gray(90))));
                 return;
             };
             let s = BASE * self.zoom;
@@ -391,6 +528,71 @@ impl App {
                 }
             });
         });
+    }
+
+    /// The built-in folder browser: places, the current folder's subfolders with their note
+    /// counts, and Open.
+    fn browser_window(&mut self, ctx: &egui::Context) {
+        let Some(b) = self.browser.as_mut() else { return };
+        let mut go: Option<PathBuf> = None;
+        let mut open: Option<PathBuf> = None;
+        let mut cancel = false;
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let places = browse::places(home.as_deref(), &[PathBuf::from("/notes")]);
+        let r = egui::Modal::new(egui::Id::unique("open-folder")).show(ctx, |ui| {
+            ui.set_width(560.0);
+            ui.set_max_width(560.0);
+            ui.heading("Open folder (view mode)");
+            ui.horizontal_wrapped(|ui| {
+                for (label, path) in &places {
+                    if ui.selectable_label(b.dir == *path, label).clicked() {
+                        go = Some(path.clone());
+                    }
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(b.dir.parent().is_some(), egui::Button::new("Up")).clicked() {
+                    go = b.dir.parent().map(Path::to_path_buf);
+                }
+                ui.add(egui::Label::new(egui::RichText::new(b.dir.display().to_string()).monospace()).truncate()).on_hover_text(b.dir.display().to_string());
+            });
+            egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, false]).show(ui, |ui| {
+                if b.dirs.is_empty() {
+                    ui.label(egui::RichText::new("No subfolders").color(Color32::from_gray(120)));
+                }
+                for e in &b.dirs {
+                    let label = if e.notes > 0 { format!("{}    {} note{}", e.name, e.notes, if e.notes == 1 { "" } else { "s" }) } else { e.name.clone() };
+                    let text = egui::RichText::new(label).color(if e.notes > 0 { Color32::BLACK } else { Color32::from_gray(90) });
+                    let resp = ui.selectable_label(false, text);
+                    if resp.clicked() {
+                        go = Some(e.path.clone());
+                    }
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(format!("{} note{} directly in this folder (subfolders are included when opened)", b.notes, if b.notes == 1 { "" } else { "s" }));
+            });
+            ui.horizontal(|ui| {
+                if ui.button(egui::RichText::new("Open this folder").strong()).clicked() {
+                    open = Some(b.dir.clone());
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if let Some(d) = go {
+            *b = Browser::at(d);
+        }
+        if r.should_close() || cancel {
+            self.browser = None;
+        }
+        if let Some(d) = open {
+            self.browser = None;
+            self.open_folder(ctx, d);
+        }
     }
 
     /// `--screenshot FILE`: after a few frames, save the window to FILE and quit (for testing).

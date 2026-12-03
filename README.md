@@ -26,6 +26,23 @@ To install it, run `nix profile install .`, or add the flake's
 It needs OpenGL. Any NixOS desktop has it (`hardware.graphics.enable`, which
 display managers turn on). Both Wayland and X11 work.
 
+## Opening folders
+
+**File → Open folder (view mode)…** (Ctrl+O) opens your desktop's own folder dialog.
+Pick any folder with `.xnote` files in it (or in its subfolders) and the window
+switches to it and watches it from then on. View mode is read-only.
+
+* **File → Browse folders…** is a built-in browser. It offers Home, your cloud
+  folders (Nextcloud, Dropbox, …) and `/`, and shows how many notes each folder holds.
+  It works everywhere, and it is what *Open folder* uses when no desktop dialog is
+  available (no xdg-desktop-portal, or inside Docker).
+* **File → Open recent** lists the last eight folders. Started without a path, the
+  viewer reopens the last folder. On the very first start it opens the browser.
+  The list lives in `~/.config/onecoat/viewer.json`.
+
+The desktop dialog comes from xdg-desktop-portal, which GNOME, KDE and most NixOS
+desktops run (`xdg.portal.enable`).
+
 ## Run it with Docker Compose
 
 ```bash
@@ -45,6 +62,7 @@ The window opens on your desktop and the notes folder is mounted read-only.
 onecoat-viewer [OPTIONS] [FOLDER | FILE.xnote]     (no path: $ONECOAT_DIR, else the current folder)
   --poll SECONDS     look for changes this often even without an event (default 1)
   --no-events        poll only
+  --browse           start with the folder browser open
 ```
 
 **How it notices changes.** It listens for file-system events (inotify) and also
@@ -78,6 +96,7 @@ cargo run -- ../sample-notes
 | `src/ink.rs` | stroke samples → ribbon → triangles |
 | `src/library.rs` | folder tree, colours, change fingerprint |
 | `src/watch.rs` | file events + polling → refresh |
+| `src/browse.rs`, `src/recent.rs` | the built-in folder browser and the recent folders list |
 | `src/app.rs` | the egui window |
 
 The format is described in `../docs/xnote-format/`. The earlier, larger OneCoat

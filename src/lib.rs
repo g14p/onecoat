@@ -15,3 +15,5 @@ pub mod library;
 pub mod note;
 pub mod watch;
 pub mod app;
+pub mod browse;
+pub mod recent;
