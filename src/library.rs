@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The folder tree: every folder that holds notes (at any depth), its colour from the xnotes
+//! `.xnote/colors.json` sidecar, and the notes in it. Hidden folders are skipped.
+
+use serde_json::Value;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteRef {
+    /// The file name without `.xnote`.
+    pub title: String,
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Folder {
+    pub name: String,
+    pub path: PathBuf,
+    pub color: Option<[u8; 4]>,
+    pub notes: Vec<NoteRef>,
+    pub children: Vec<Folder>,
+}
+
+impl Folder {
+    /// Notes in this folder and below.
+    pub fn count(&self) -> usize {
+        self.notes.len() + self.children.iter().map(Folder::count).sum::<usize>()
+    }
+
+    /// The folder at [path], here or below.
+    pub fn find(&self, path: &Path) -> Option<&Folder> {
+        if self.path == path {
+            return Some(self);
+        }
+        self.children.iter().find_map(|c| c.find(path))
+    }
+}
+
+pub fn is_note(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("xnote"))
+}
+
+fn hidden(p: &Path) -> bool {
+    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.'))
+}
+
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
+    v.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default());
+    v
+}
+
+/// The colours a folder's sidecar gives its children, by name. xnotes writes `#rrggbb`;
+/// `#aarrggbb` (alpha first, Android's form) is read too.
+fn colors(dir: &Path) -> HashMap<String, [u8; 4]> {
+    let text = std::fs::read_to_string(dir.join(".xnote").join("colors.json")).unwrap_or_default();
+    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let mut out = HashMap::new();
+    if let Some(m) = v.get("colors").and_then(Value::as_object) {
+        for (k, c) in m {
+            if let Some(c) = c.as_str().and_then(parse_hex) {
+                out.insert(k.clone(), c);
+            }
+        }
+    }
+    out
+}
+
+fn parse_hex(s: &str) -> Option<[u8; 4]> {
+    let h = s.strip_prefix('#')?;
+    let b = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
+    match h.len() {
+        6 => Some([b(0)?, b(2)?, b(4)?, 255]),
+        8 => Some([b(2)?, b(4)?, b(6)?, b(0)?]),
+        _ => None,
+    }
+}
+
+/// The tree under [root]. Folders with no notes anywhere below are left out (the root stays).
+pub fn scan(root: &Path) -> Folder {
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
+    scan_dir(root, name, None)
+}
+
+fn scan_dir(dir: &Path, name: String, color: Option<[u8; 4]>) -> Folder {
+    let cols = colors(dir);
+    let mut notes = Vec::new();
+    let mut children = Vec::new();
+    for p in entries(dir) {
+        if hidden(&p) {
+            continue;
+        }
+        if p.is_dir() {
+            let n = p.file_name().unwrap().to_string_lossy().into_owned();
+            let c = cols.get(&n).copied();
+            let f = scan_dir(&p, n, c);
+            if f.count() > 0 {
+                children.push(f);
+            }
+        } else if is_note(&p) {
+            let stem = p.file_name().unwrap().to_string_lossy();
+            let title = stem[..stem.len() - ".xnote".len()].to_string();
+            notes.push(NoteRef { title, path: p });
+        }
+    }
+    Folder { name, path: dir.to_path_buf(), color, notes, children }
+}
+
+/// A cheap summary of every note and colour file under [root] (path, size, modified time). It
+/// changes when one is added, removed or rewritten; polling compares it.
+pub fn fingerprint(root: &Path) -> u64 {
+    let mut h = DefaultHasher::new();
+    walk(root, &mut |p: &Path| {
+        let interesting = is_note(p) || p.file_name().is_some_and(|n| n == "colors.json");
+        if interesting {
+            if let Ok(m) = std::fs::metadata(p) {
+                p.hash(&mut h);
+                m.len().hash(&mut h);
+                m.modified().ok().hash(&mut h);
+            }
+        }
+    });
+    h.finish()
+}
+
+fn walk(dir: &Path, f: &mut dyn FnMut(&Path)) {
+    for p in entries(dir) {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if p.is_dir() {
+            // Hidden folders are skipped, except the xnotes sidecar that holds colors.json.
+            if !name.starts_with('.') || name == ".xnote" {
+                walk(&p, f);
+            }
+        } else {
+            f(&p);
+        }
+    }
+}

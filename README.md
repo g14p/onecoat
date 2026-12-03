@@ -1,0 +1,91 @@
+# OneCoat Viewer
+
+The first piece of OneCoat: a native viewer for xnotes `.xnote` files, written
+entirely in Rust. It is its own app, not a browser page. Editing and the rest of
+OneCoat come later. Point it
+at a folder (for example your Nextcloud or other cloud folder) and it shows every
+note in it. When a file is added, changed or removed (the phone syncs a page, say),
+the window **updates by itself** within about a second. You can watch strokes appear while
+another app edits a note.
+
+Read-only: it never writes to your notes.
+
+## Run it on NixOS
+
+```bash
+cd onecoat-viewer
+nix run . -- ~/Nextcloud/Notes          # a folder
+nix run . -- ~/Nextcloud/Notes/Uni/Lecture\ 3.xnote   # or one note
+```
+
+The first run builds it and runs its tests, which takes a few minutes. Flakes must
+be enabled (`nix.settings.experimental-features = [ "nix-command" "flakes" ];`).
+To install it, run `nix profile install .`, or add the flake's
+`packages.<system>.default` to `environment.systemPackages`.
+
+It needs OpenGL. Any NixOS desktop has it (`hardware.graphics.enable`, which
+display managers turn on). Both Wayland and X11 work.
+
+## Run it with Docker Compose
+
+```bash
+cd onecoat-viewer
+xhost +SI:localuser:$(id -un)            # once per login: let your user's containers use the display
+env UID=$(id -u) GID=$(id -g) NOTES_DIR=~/Nextcloud/Notes docker compose up --build
+```
+
+The window opens on your desktop and the notes folder is mounted read-only.
+* **Wayland:** if `WAYLAND_DISPLAY` is set, the container connects to Wayland natively; otherwise it uses X11/XWayland.
+* **No network:** the container has no network access.
+* **GPU:** for GPU rendering, uncomment `devices: /dev/dri` in `docker-compose.yml`. Without it, Mesa renders in software, which is plenty for a viewer.
+
+## Options
+
+```
+onecoat-viewer [OPTIONS] [FOLDER | FILE.xnote]     (no path: $ONECOAT_DIR, else the current folder)
+  --poll SECONDS     look for changes this often even without an event (default 1)
+  --no-events        poll only
+```
+
+**How it notices changes.** It listens for file-system events (inotify) and also
+checks the folder every second, because some cloud mounts never send events (rclone, sshfs
+and other FUSE drives). Either way it compares a fingerprint of all notes (name,
+size and time), so a sync client writing many files gives one refresh. A note that
+is only half-downloaded keeps the old picture on screen until it is complete.
+
+## What it shows
+
+* Folders that contain notes, at any depth, with the colours set in xnotes. Pages are listed by file name.
+* Ink, drawn with the xnotes stroke engine's maths: pressure curve, smoothing, held ends and the calligraphy nib. Pen, highlighter and calligraphy all show.
+* Text boxes, shapes (the shape types that xnotes stores only as `points` draw as their outline), images, tape, and page rulings (lines, dots, grid) with page colours.
+* **Not yet:**
+  * PDF backgrounds (annotated PDFs show the ink only)
+  * typed text from `flow.xml`
+  * audio
+  * neon and dashed ink styles (shown as plain ink)
+  * the speed and taper pens' fine width rules
+
+## Development
+
+```bash
+cargo test            # reader, ink, folder tree, change watching
+cargo run -- ../sample-notes
+```
+
+| File | What |
+|---|---|
+| `src/note.rs` | reads `.xnote` (ZIP + manifest.json), forgiving like the xnotes reader |
+| `src/ink.rs` | stroke samples → ribbon → triangles |
+| `src/library.rs` | folder tree, colours, change fingerprint |
+| `src/watch.rs` | file events + polling → refresh |
+| `src/app.rs` | the egui window |
+
+The format is described in `../docs/xnote-format/`. The earlier, larger OneCoat
+project (editor, Electron UI, specs) is kept in git under the tag `onecoat-0.2.0`
+and the `onecoat` branch.
+
+## License
+
+GPL-3.0-or-later. See `LICENSE`. The libraries it uses (egui, winit, notify, zip,
+image, serde_json) are MIT/Apache-2.0, which is compatible with the GPL. The file
+format notes in `../docs/xnote-format/` describe the MIT-licensed xnotes app.
