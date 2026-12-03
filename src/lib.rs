@@ -17,3 +17,4 @@ pub mod watch;
 pub mod app;
 pub mod browse;
 pub mod recent;
+pub mod view;

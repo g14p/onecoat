@@ -20,15 +20,29 @@ nix run . -- ~/Nextcloud/Notes/Uni/Lecture\ 3.xnote   # or one note
 
 The first run builds it and runs its tests, which takes a few minutes. Flakes must
 be enabled (`nix.settings.experimental-features = [ "nix-command" "flakes" ];`).
-To install it, run `nix profile install .`, or add the flake's
-`packages.<system>.default` to `environment.systemPackages`.
+To install it, run `nix profile install .`. It then runs as `onecoat-viewer` and
+appears in your app menu as **OneCoat Viewer**. Or add the flake's
+`packages.<system>.default` to `environment.systemPackages`. `nix run .` only
+compiles again when the source changes: a `cargo build` or an edited README doesn't
+trigger a rebuild.
 
 It needs OpenGL. Any NixOS desktop has it (`hardware.graphics.enable`, which
 display managers turn on). Both Wayland and X11 work.
 
+## Moving around
+
+Moving around works like in the xnotes app:
+* **Mouse wheel:** each notch glides.
+* **Touchpad:** two-finger scrolling follows your fingers and keeps gliding after they lift.
+* **Drag:** with the left or middle button, and a flick keeps it moving.
+* **Zoom:** Ctrl+wheel, a pinch, or Ctrl + / Ctrl − / Ctrl 0 zoom around the pointer.
+* **Keys:** Page Up/Down, Space, Home/End and the arrow keys.
+
 ## Opening folders
 
-**File → Open folder (view mode)…** (Ctrl+O) opens your desktop's own folder dialog.
+**File → Open folder (view mode)…** (Ctrl+O) opens your desktop's own folder dialog,
+and **File → Open note (view mode)…** (Ctrl+Shift+O) opens a single `.xnote`. You can
+also drop a folder or a note onto the window.
 Pick any folder with `.xnote` files in it (or in its subfolders) and the window
 switches to it and watches it from then on. View mode is read-only.
 
@@ -40,8 +54,16 @@ switches to it and watches it from then on. View mode is read-only.
   viewer reopens the last folder. On the very first start it opens the browser.
   The list lives in `~/.config/onecoat/viewer.json`.
 
-The desktop dialog comes from xdg-desktop-portal, which GNOME, KDE and most NixOS
-desktops run (`xdg.portal.enable`).
+The desktop dialog comes from xdg-desktop-portal. If your desktop has no file
+chooser for it (common with Sway or Hyprland), Ctrl+O opens the built-in browser and
+says why. For the native dialog on NixOS, add a file chooser:
+
+```nix
+xdg.portal = { enable = true; extraPortals = [ pkgs.xdg-desktop-portal-gtk ]; };
+```
+
+If something does nothing, run with `ONECOAT_DEBUG=1` to print what the viewer
+receives (keys, wheel, file dialog) to the terminal.
 
 ## Run it with Docker Compose
 

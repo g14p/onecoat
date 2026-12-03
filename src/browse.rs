@@ -68,3 +68,17 @@ pub fn places(home: Option<&Path>, extra: &[PathBuf]) -> Vec<(String, PathBuf)> 
     out.push(("/".to_string(), PathBuf::from("/")));
     out
 }
+
+/// The notes directly in [dir], by title (file name without `.xnote`), sorted case-insensitively.
+pub fn list_notes(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = children(dir)
+        .into_iter()
+        .filter(|p| p.is_file() && is_note(p))
+        .map(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            (name[..name.len() - ".xnote".len()].to_string(), p)
+        })
+        .collect();
+    out.sort_by_key(|(t, _)| t.to_lowercase());
+    out
+}

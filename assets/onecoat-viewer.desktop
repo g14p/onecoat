@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OneCoat Viewer
+GenericName=Note Viewer
+Comment=View xnotes handwritten notes; updates live when the folder changes
+Exec=onecoat-viewer %f
+Icon=onecoat-viewer
+Terminal=false
+Categories=Office;Viewer;Graphics;
+Keywords=xnotes;notes;handwriting;ink;OneCoat;
+StartupWMClass=onecoat-viewer

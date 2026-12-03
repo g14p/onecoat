@@ -184,3 +184,113 @@ pub fn mesh(r: &Ribbon) -> Vec<[f32; 2]> {
     half_disc(&mut out, r.centre[n - 1], r.half[n - 1], tangents[n - 1], 1.0);
     out
 }
+
+/// Ink as an anti-aliased mesh: per vertex a position (content px) and a coverage 0..1 that
+/// multiplies the ink's alpha. [px] is how many content px one screen pixel spans at the zoom it
+/// is drawn at.
+#[derive(Debug, Clone, Default)]
+pub struct AaMesh {
+    pub pos: Vec<[f32; 2]>,
+    pub cov: Vec<f32>,
+    pub idx: Vec<u32>,
+}
+
+impl AaMesh {
+    fn vertex(&mut self, p: [f32; 2], c: f32) -> u32 {
+        self.pos.push(p);
+        self.cov.push(c);
+        (self.pos.len() - 1) as u32
+    }
+
+    fn tri(&mut self, a: u32, b: u32, c: u32) {
+        self.idx.extend_from_slice(&[a, b, c]);
+    }
+
+    fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) {
+        // a-b on one side, c-d on the other, in matching order
+        self.tri(a, b, c);
+        self.tri(b, d, c);
+    }
+}
+
+/// The solid core and the outer edge of the soft border at half width [h], and the coverage of the
+/// core. The border is one screen pixel wide, centred on the true edge, so the ink keeps its width.
+/// Ink thinner than a pixel is drawn one pixel wide at its true strength (coverage = width), the
+/// way hairlines are drawn, so it fades rather than breaking into dots.
+fn profile(h: f32, px: f32) -> (f32, f32, f32) {
+    if h >= px / 2.0 {
+        (h - px / 2.0, h + px / 2.0, 1.0)
+    } else {
+        (0.0, px, (2.0 * h / px).clamp(0.0, 1.0))
+    }
+}
+
+/// A round end: an arc of [steps] from [from] radians to [to], around [c], with a core fan and a
+/// soft ring. [axes] are the unit vectors the angle is measured against (cos → first, sin → second).
+#[allow(clippy::too_many_arguments)]
+fn round(m: &mut AaMesh, c: [f32; 2], axes: ([f32; 2], [f32; 2]), from: f32, to: f32, inner: f32, outer: f32, a: f32, px: f32) {
+    let steps = ((outer / px) * 1.5).ceil().clamp(6.0, 48.0) as usize;
+    let centre = m.vertex(c, a);
+    let at = |th: f32, r: f32| {
+        let (cs, sn) = (th.cos(), th.sin());
+        [c[0] + r * (axes.0[0] * cs + axes.1[0] * sn), c[1] + r * (axes.0[1] * cs + axes.1[1] * sn)]
+    };
+    let (mut pi, mut po) = (m.vertex(at(from, inner), a), m.vertex(at(from, outer), 0.0));
+    for k in 1..=steps {
+        let th = from + (to - from) * k as f32 / steps as f32;
+        let (ni, no) = (m.vertex(at(th, inner), a), m.vertex(at(th, outer), 0.0));
+        m.tri(centre, pi, ni);
+        m.quad(pi, po, ni, no);
+        (pi, po) = (ni, no);
+    }
+}
+
+/// [r] as an anti-aliased mesh for drawing where one screen pixel spans [px] content px.
+pub fn aa_mesh(r: &Ribbon, px: f32) -> AaMesh {
+    let n = r.centre.len();
+    let px = if px.is_finite() && px > 0.0 { px } else { 1.0 };
+    let mut m = AaMesh::default();
+    if n == 0 {
+        return m;
+    }
+    if n == 1 {
+        let (inner, outer, a) = profile(r.half[0], px);
+        round(&mut m, r.centre[0], ([1.0, 0.0], [0.0, 1.0]), 0.0, std::f32::consts::TAU, inner, outer, a, px);
+        return m;
+    }
+    // Per point: the outer-left, inner-left, inner-right and outer-right vertices along the normal.
+    let mut last = [1.0f32, 0.0];
+    let mut tangents = Vec::with_capacity(n);
+    let first = m.pos.len() as u32;
+    for i in 0..n {
+        let (a, z) = (i.saturating_sub(1), (i + 1).min(n - 1));
+        let (dx, dy) = (r.centre[z][0] - r.centre[a][0], r.centre[z][1] - r.centre[a][1]);
+        let len = dx.hypot(dy);
+        let t = if len < 1e-6 { last } else { [dx / len, dy / len] };
+        last = t;
+        tangents.push(t);
+        let nrm = [-t[1], t[0]];
+        let c = r.centre[i];
+        let (inner, outer, cov) = profile(r.half[i], px);
+        let off = |d: f32| [c[0] + nrm[0] * d, c[1] + nrm[1] * d];
+        m.vertex(off(outer), 0.0);
+        m.vertex(off(inner), cov);
+        m.vertex(off(-inner), cov);
+        m.vertex(off(-outer), 0.0);
+    }
+    for i in 0..n as u32 - 1 {
+        let (a, b) = (first + 4 * i, first + 4 * (i + 1));
+        m.quad(a, a + 1, b, b + 1); // left soft edge
+        m.quad(a + 1, a + 2, b + 1, b + 2); // solid core
+        m.quad(a + 2, a + 3, b + 2, b + 3); // right soft edge
+    }
+    // Round ends, from the left rail round the back (start) or the front (end) to the right rail.
+    for (i, outward) in [(0usize, -1.0f32), (n - 1, 1.0)] {
+        let t = tangents[i];
+        let nrm = [-t[1], t[0]];
+        let (inner, outer, a) = profile(r.half[i], px);
+        let back = [outward * t[0], outward * t[1]];
+        round(&mut m, r.centre[i], (nrm, back), 0.0, std::f32::consts::PI, inner, outer, a, px);
+    }
+    m
+}

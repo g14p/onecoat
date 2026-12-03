@@ -17,11 +17,20 @@
       packages = forAll (pkgs: rec {
         onecoat-viewer = pkgs.rustPlatform.buildRustPackage {
           pname = "onecoat-viewer";
-          version = "0.3.1";
-          src = pkgs.lib.cleanSource ./.;
+          version = "0.4.0";
+          # Only what the build reads: a cargo build (target/), a README edit or a flake.lock change
+          # leaves this the same, so `nix run .` reuses the finished build instead of compiling again.
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./tests ./assets ];
+          };
           cargoLock.lockFile = ./Cargo.lock;
           nativeBuildInputs = [ pkgs.makeWrapper ];
           # The tests (reader, ink, folder tree, watcher) run during the build.
+          postInstall = ''
+            install -Dm644 assets/onecoat-viewer.desktop $out/share/applications/onecoat-viewer.desktop
+            install -Dm644 assets/onecoat-viewer.svg $out/share/icons/hicolor/scalable/apps/onecoat-viewer.svg
+          '';
           postFixup = ''
             wrapProgram $out/bin/onecoat-viewer \
               --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)}

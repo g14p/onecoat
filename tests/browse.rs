@@ -84,3 +84,17 @@ fn recent_folders_survive_a_restart() {
     gone.add(d.join("deleted-folder"));
     assert_eq!(gone.last_existing(), None, "folders that are gone are skipped");
 }
+
+#[test]
+fn single_notes_are_listed_for_opening() {
+    use onecoat_viewer::browse::list_notes;
+    let d = tmp("notes");
+    touch(&d.join("b lecture.xnote"));
+    touch(&d.join("A first.XNOTE"));
+    touch(&d.join(".hidden.xnote"));
+    touch(&d.join("readme.txt"));
+    touch(&d.join("sub/deeper.xnote"));
+    let n = list_notes(&d);
+    assert_eq!(n.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["A first", "b lecture"]);
+    assert_eq!(n[0].1, d.join("A first.XNOTE"));
+}

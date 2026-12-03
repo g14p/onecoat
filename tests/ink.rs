@@ -109,3 +109,79 @@ fn end_caps_do_not_overlap_the_ribbon() {
     }
     assert!(caps >= 8, "both ends are rounded");
 }
+
+// --- anti-aliasing: a soft one-pixel edge, and hairlines drawn faint instead of broken ---
+
+use onecoat_viewer::ink::aa_mesh;
+
+/// The coverage the anti-aliased mesh gives across the stroke at its middle point, sampled along
+/// the normal: how much ink a screen pixel there would get.
+fn coverage_across(m: &onecoat_viewer::ink::AaMesh, at: [f32; 2], offset: f32) -> f32 {
+    let p = [at[0], at[1] + offset];
+    let mut best: f32 = 0.0;
+    for t in m.idx.chunks(3) {
+        let (a, b, c) = (m.pos[t[0] as usize], m.pos[t[1] as usize], m.pos[t[2] as usize]);
+        let d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+        if d.abs() < 1e-12 {
+            continue;
+        }
+        let l1 = ((b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1])) / d;
+        let l2 = ((c[1] - a[1]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[1])) / d;
+        let l3 = 1.0 - l1 - l2;
+        if l1 >= -1e-4 && l2 >= -1e-4 && l3 >= -1e-4 {
+            best = best.max(l1 * m.cov[t[0] as usize] + l2 * m.cov[t[1] as usize] + l3 * m.cov[t[2] as usize]);
+        }
+    }
+    best
+}
+
+fn line(half: f32) -> onecoat_viewer::ink::Ribbon {
+    onecoat_viewer::ink::Ribbon { centre: (0..=20).map(|i| [i as f32 * 5.0, 0.0]).collect(), half: vec![half; 21] }
+}
+
+#[test]
+fn aa_mesh_is_well_formed() {
+    for half in [0.05f32, 0.3, 0.5, 2.0, 20.0] {
+        let m = aa_mesh(&line(half), 1.0);
+        assert_eq!(m.idx.len() % 3, 0);
+        assert_eq!(m.pos.len(), m.cov.len());
+        assert!(m.idx.iter().all(|i| (*i as usize) < m.pos.len()));
+        assert!(m.pos.iter().all(|p| p[0].is_finite() && p[1].is_finite()));
+        assert!(m.cov.iter().all(|c| (0.0..=1.0).contains(c)));
+    }
+    assert!(aa_mesh(&onecoat_viewer::ink::Ribbon { centre: vec![], half: vec![] }, 1.0).idx.is_empty());
+    let dot = aa_mesh(&onecoat_viewer::ink::Ribbon { centre: vec![[3.0, 4.0]], half: vec![2.0] }, 1.0);
+    assert!(coverage_across(&dot, [3.0, 4.0], 0.0) > 0.99, "a dot is solid in the middle");
+    assert!(coverage_across(&dot, [3.0, 4.0], 2.6) < 0.01, "and fades out within a pixel of its edge");
+}
+
+#[test]
+fn thick_ink_is_solid_with_a_one_pixel_soft_edge() {
+    // Half width 4 px at 1 screen px per content px.
+    let m = aa_mesh(&line(4.0), 1.0);
+    let mid = [50.0, 0.0];
+    assert!(coverage_across(&m, mid, 0.0) > 0.99);
+    assert!(coverage_across(&m, mid, 3.4) > 0.99, "solid up to half a pixel inside the edge");
+    let edge = coverage_across(&m, mid, 4.0);
+    assert!((edge - 0.5).abs() < 0.05, "half covered right at the edge: {edge}");
+    assert!(coverage_across(&m, mid, 4.6) < 0.01, "nothing half a pixel outside");
+}
+
+#[test]
+fn hairlines_are_faint_but_unbroken() {
+    // 0.1 px wide on screen: a 1 px band at a tenth of the strength, all along the stroke.
+    let m = aa_mesh(&line(0.05), 1.0);
+    for x in [2.5f32, 12.5, 37.5, 62.5, 97.5] {
+        let c = coverage_across(&m, [x, 0.0], 0.0);
+        assert!((c - 0.1).abs() < 0.02, "coverage {c} at x={x}: ink must not break up");
+    }
+    assert!(coverage_across(&m, [50.0, 0.0], 0.5) > 0.04, "the band is a full pixel wide");
+}
+
+#[test]
+fn the_soft_edge_is_one_screen_pixel_at_any_zoom() {
+    // Zoomed out to a quarter: one screen pixel is four content px.
+    let m = aa_mesh(&line(8.0), 4.0);
+    assert!(coverage_across(&m, [50.0, 0.0], 5.9) > 0.99);
+    assert!(coverage_across(&m, [50.0, 0.0], 10.1) < 0.01);
+}

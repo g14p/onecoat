@@ -5,6 +5,7 @@
 use crate::browse::{self, Entry};
 use crate::ink;
 use crate::recent::Recent;
+use crate::view::View;
 use crate::library::{scan, Folder};
 use crate::note::{Item, Note, Pattern, Rgba};
 use crate::watch::{Mode, Watch};
@@ -40,11 +41,14 @@ struct Shown {
     path: PathBuf,
     stamp: Option<(SystemTime, u64)>,
     note: Note,
-    /// Per page, per item: the ink triangles in content px (empty for non-ink items).
-    ink: Vec<Vec<Vec<[f32; 2]>>>,
+    /// Per page, per item: the ink's centreline and widths (None for non-ink items).
+    ink: Vec<Vec<Option<ink::Ribbon>>>,
     /// Per page, per item: the ink's bounding box `[x0, y0, x1, y1]` in content px, so strokes
     /// outside the visible area are skipped while drawing.
     ink_bounds: Vec<Vec<[f32; 4]>>,
+    /// Per page, per item: the anti-aliased mesh and the pixel size it was built for. Built when a
+    /// stroke is first drawn, and again when the zoom or the screen's scale changes.
+    aa: Vec<Vec<Option<(f32, ink::AaMesh)>>>,
     textures: HashMap<String, Option<egui::TextureHandle>>,
 }
 
@@ -54,7 +58,10 @@ pub struct App {
     folder: PathBuf,
     open: Option<Shown>,
     selected: Option<PathBuf>,
-    zoom: f32,
+    /// Scroll position, zoom and their motion.
+    view: View,
+    /// Where the page view was last drawn, for zooming about its centre from the buttons.
+    canvas_rect: Rect,
     changed: Arc<AtomicBool>,
     /// None until a folder is open.
     watch: Option<Watch>,
@@ -66,23 +73,35 @@ pub struct App {
     mode: Mode,
     poll: Duration,
     recent: Recent,
-    /// The system folder dialog, while it is open on its own thread.
-    dialog: Option<Receiver<Option<PathBuf>>>,
+    /// The system file dialog while it is open on its own thread: what it picked, how long it was
+    /// open, and whether a note (rather than a folder) was asked for.
+    dialog: Option<(Receiver<Picked>, bool)>,
     /// The built-in folder browser, while it is open.
     browser: Option<Browser>,
 }
+
+/// What the system file dialog picked (none: cancelled or unavailable), and how long it was open.
+type Picked = (Option<PathBuf>, Duration);
 
 /// The built-in folder browser's state.
 struct Browser {
     dir: PathBuf,
     dirs: Vec<Entry>,
     notes: usize,
+    /// The notes in [dir], each openable on its own.
+    files: Vec<(String, PathBuf)>,
 }
 
 impl Browser {
     fn at(dir: PathBuf) -> Browser {
-        Browser { dirs: browse::list_dirs(&dir), notes: browse::notes_here(&dir), dir }
+        Browser { dirs: browse::list_dirs(&dir), notes: browse::notes_here(&dir), files: browse::list_notes(&dir), dir }
     }
+}
+
+/// `ONECOAT_DEBUG=1`: print input and file-dialog events to stderr, for bug reports.
+fn debug() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("ONECOAT_DEBUG").is_some_and(|v| !v.is_empty() && v != "0"))
 }
 
 fn stamp(p: &Path) -> Option<(SystemTime, u64)> {
@@ -102,6 +121,7 @@ fn color(c: Rgba) -> Color32 {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, o: Options) -> App {
         cc.egui_ctx.set_visuals(egui::Visuals::light());
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let changed = Arc::new(AtomicBool::new(false));
         let watch = o.chosen.then(|| Self::watcher(&cc.egui_ctx, &o.root, o.mode, o.poll, &changed));
         let mut app = App {
@@ -110,7 +130,8 @@ impl App {
             root: o.root.clone(),
             open: None,
             selected: None,
-            zoom: 1.0,
+            view: View::new(),
+            canvas_rect: Rect::NOTHING,
             changed,
             status: String::new(),
             refreshed: clock(),
@@ -143,6 +164,19 @@ impl App {
 
     /// File → Open folder: view [dir] from now on, watching it for changes.
     fn open_folder(&mut self, ctx: &egui::Context, dir: PathBuf) {
+        self.open_folder_at(ctx, dir, None);
+    }
+
+    /// Open the folder a single note is in, showing that note.
+    fn open_note(&mut self, ctx: &egui::Context, note: PathBuf) {
+        let note = note.canonicalize().unwrap_or(note);
+        match note.parent() {
+            Some(dir) => self.open_folder_at(ctx, dir.to_path_buf(), Some(note.clone())),
+            None => self.status = format!("{} is not in a folder", note.display()),
+        }
+    }
+
+    fn open_folder_at(&mut self, ctx: &egui::Context, dir: PathBuf, note: Option<PathBuf>) {
         let dir = dir.canonicalize().unwrap_or(dir);
         if !dir.is_dir() {
             self.status = format!("{} is not a folder", dir.display());
@@ -155,7 +189,8 @@ impl App {
         self.selected = None;
         self.status.clear();
         self.refreshed = clock();
-        self.show_root(ctx, None);
+        self.view.reset();
+        self.show_root(ctx, note);
     }
 
     /// Pick the folder and note to show in a freshly opened root, and remember the root.
@@ -174,23 +209,41 @@ impl App {
         }
     }
 
-    /// The desktop's own folder dialog (xdg-desktop-portal), on a thread so the window keeps
-    /// drawing. Without a session bus there is no portal to ask: use the built-in browser.
-    fn ask_for_folder(&mut self) {
+    /// The desktop's own file dialog (xdg-desktop-portal), on a thread so the window keeps drawing.
+    /// [note]: pick one .xnote file rather than a folder. Without a session bus there is no portal
+    /// to ask, so the built-in browser opens instead; a dialog that comes back empty at once (the
+    /// portal has no file chooser) is answered the same way, see [App::ui].
+    fn ask(&mut self, note: bool) {
         if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
             self.browser = Some(Browser::at(self.root.clone()));
             return;
         }
+        if debug() {
+            eprintln!("onecoat: asking the desktop for a {} (DBUS_SESSION_BUS_ADDRESS is set)", if note { "note" } else { "folder" });
+        }
         let (tx, rx) = channel();
         let start = self.root.clone();
         std::thread::spawn(move || {
-            let picked = rfd::FileDialog::new().set_title("Open folder (view mode)").set_directory(start).pick_folder();
-            let _ = tx.send(picked);
+            let t = Instant::now();
+            let d = rfd::FileDialog::new().set_directory(start);
+            let picked = if note {
+                d.set_title("Open note (view mode)").add_filter("xnotes note", &["xnote", "XNOTE"]).pick_file()
+            } else {
+                d.set_title("Open folder (view mode)").pick_folder()
+            };
+            if debug() {
+                eprintln!("onecoat: file dialog returned {picked:?} after {:?}", t.elapsed());
+            }
+            let _ = tx.send((picked, t.elapsed()));
         });
-        self.dialog = Some(rx);
+        self.status = "Waiting for the file dialog…".into();
+        self.dialog = Some((rx, note));
     }
 
     fn select(&mut self, ctx: &egui::Context, path: PathBuf) {
+        if self.selected.as_ref() != Some(&path) {
+            self.view.reset();
+        }
         self.selected = Some(path.clone());
         self.load(ctx, &path);
     }
@@ -204,17 +257,23 @@ impl App {
                 let ink = note
                     .pages
                     .iter()
-                    .map(|p| p.items.iter().map(|it| if let Item::Stroke(s) = it { ink::mesh(&ink::ribbon(s)) } else { vec![] }).collect())
-                    .collect::<Vec<Vec<Vec<[f32; 2]>>>>();
+                    .map(|p| p.items.iter().map(|it| if let Item::Stroke(s) = it { Some(ink::ribbon(s)) } else { None }).collect())
+                    .collect::<Vec<Vec<Option<ink::Ribbon>>>>();
                 let ink_bounds = ink
                     .iter()
                     .map(|p| {
                         p.iter()
-                            .map(|t| t.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, v| [b[0].min(v[0]), b[1].min(v[1]), b[2].max(v[0]), b[3].max(v[1])]))
+                            .map(|r| match r {
+                                Some(r) => r.centre.iter().zip(&r.half).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (c, h)| {
+                                    [b[0].min(c[0] - h), b[1].min(c[1] - h), b[2].max(c[0] + h), b[3].max(c[1] + h)]
+                                }),
+                                None => [0.0; 4],
+                            })
                             .collect()
                     })
                     .collect();
-                self.open = Some(Shown { path: path.to_path_buf(), stamp: st, note, ink, ink_bounds, textures: HashMap::new() });
+                let aa = ink.iter().map(|p| p.iter().map(|_| None).collect()).collect();
+                self.open = Some(Shown { path: path.to_path_buf(), stamp: st, note, ink, ink_bounds, aa, textures: HashMap::new() });
                 self.status.clear();
                 self.retry_at = None;
             }
@@ -275,18 +334,49 @@ impl eframe::App for App {
                 ctx.request_repaint_after(t - Instant::now());
             }
         }
-        if let Some(rx) = &self.dialog {
+        if let Some((rx, note)) = &self.dialog {
+            let note = *note;
             match rx.try_recv() {
-                Ok(Some(dir)) => {
+                Ok((Some(p), _)) => {
                     self.dialog = None;
-                    self.open_folder(ctx, dir);
+                    self.status.clear();
+                    if note { self.open_note(ctx, p) } else { self.open_folder(ctx, p) }
                 }
-                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.dialog = None,
+                // Back empty almost at once: nobody was asked (the desktop's portal has no file
+                // chooser, as on many Sway/Hyprland setups). Use the built-in browser.
+                Ok((None, took)) if took < Duration::from_millis(700) => {
+                    self.dialog = None;
+                    self.status = "The desktop file dialog is not available (xdg-desktop-portal has no file chooser here), so the built-in browser opened.".into();
+                    self.browser = Some(Browser::at(self.root.clone()));
+                }
+                Ok((None, _)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.dialog = None; // cancelled
+                    self.status.clear();
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
             }
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
-            self.ask_for_folder();
+        if debug() {
+            ctx.input(|i| {
+                for e in &i.events {
+                    match e {
+                        egui::Event::Key { key, pressed: true, modifiers, .. } => eprintln!("onecoat: key {key:?} {modifiers:?}"),
+                        egui::Event::MouseWheel { unit, delta, modifiers, .. } => eprintln!("onecoat: wheel {unit:?} {delta:?} {modifiers:?}"),
+                        _ => {}
+                    }
+                }
+            });
+        }
+        // Ctrl+Shift+O first: Ctrl+O would match it too.
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::O)) {
+            self.ask(true);
+        } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
+            self.ask(false);
+        }
+        // A folder or a note dropped onto the window opens.
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+        if let Some(p) = dropped.into_iter().next() {
+            if p.is_dir() { self.open_folder(ctx, p) } else if crate::library::is_note(&p) { self.open_note(ctx, p) } else { self.status = format!("{} is not a folder or an .xnote file", p.display()) }
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -310,9 +400,13 @@ impl App {
                 ui.menu_button("File", |ui| {
                     if ui.button("Open folder (view mode)…    Ctrl+O").clicked() {
                         ui.close();
-                        self.ask_for_folder();
+                        self.ask(false);
                     }
-                    if ui.button("Browse folders…").on_hover_text("The built-in folder browser (works without a desktop file dialog, e.g. in Docker)").clicked() {
+                    if ui.button("Open note (view mode)…    Ctrl+Shift+O").clicked() {
+                        ui.close();
+                        self.ask(true);
+                    }
+                    if ui.button("Browse folders and notes…").on_hover_text("The built-in browser (works without a desktop file dialog, e.g. in Docker)").clicked() {
                         ui.close();
                         self.browser = Some(Browser::at(self.root.clone()));
                     }
@@ -352,22 +446,19 @@ impl App {
                         }
                     }
                     ui.add_space(16.0);
-                    if ui.button("+").on_hover_text("Zoom in (Ctrl +)").clicked() {
-                        self.zoom = (self.zoom * 1.1).min(4.0);
+                    let mid = [self.canvas_rect.width() / 2.0, self.canvas_rect.height() / 2.0];
+                    if ui.button("+").on_hover_text("Zoom in (Ctrl +, Ctrl+wheel, pinch)").clicked() {
+                        self.view.zoom_at(1.25, mid);
                     }
-                    if ui.button(format!("{:.0} %", self.zoom * 100.0)).on_hover_text("Back to 100 %").clicked() {
-                        self.zoom = 1.0;
+                    if ui.button(format!("{:.0} %", self.view.zoom * 100.0)).on_hover_text("Back to 100 % (Ctrl 0)").clicked() {
+                        self.view.zoom_at(1.0 / self.view.zoom, mid);
                     }
                     if ui.button("−").on_hover_text("Zoom out (Ctrl −)").clicked() {
-                        self.zoom = (self.zoom / 1.1).max(0.2);
+                        self.view.zoom_at(0.8, mid);
                     }
                 });
             });
         });
-        let z = ctx.input(|i| i.zoom_delta());
-        if z != 1.0 {
-            self.zoom = (self.zoom * z).clamp(0.2, 4.0);
-        }
     }
 
     fn folders(&mut self, root: &mut egui::Ui) {
@@ -450,25 +541,94 @@ impl App {
                 ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Choose a folder with your notes: File → Open folder (view mode), or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this folder yet.\nThis view updates as soon as one arrives." } else { "Pick a page on the left." }).size(16.0).color(Color32::from_gray(90))));
                 return;
             };
-            let s = BASE * self.zoom;
-            let header = 96.0;
-            let w = shown.note.pages.iter().map(|p| p.width as f32).fold(0.0, f32::max) * s + 80.0;
-            let h = header + shown.note.pages.iter().map(|p| p.height as f32 * s + PAGE_GAP).sum::<f32>() + 40.0;
-            egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-                let (resp, painter) = ui.allocate_painter(Vec2::new(w.max(ui.available_width()), h), Sense::hover());
-                let origin = resp.rect.min + Vec2::new(40.0, 0.0);
-                // Title and date, the way OneNote heads a page.
-                let title = shown.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                painter.text(origin + Vec2::new(0.0, 22.0), egui::Align2::LEFT_TOP, title, FontId::proportional(26.0), Color32::from_gray(40));
-                painter.line_segment([origin + Vec2::new(0.0, 60.0), origin + Vec2::new(420.0, 60.0)], Stroke::new(1.0, Color32::from_gray(190)));
-                if let Some(c) = &shown.note.created {
-                    painter.text(origin + Vec2::new(0.0, 66.0), egui::Align2::LEFT_TOP, c.replace('T', "  ").trim_end_matches('Z'), FontId::proportional(12.0), Color32::from_gray(100));
+            // Everything on the canvas scales with the zoom, so zooming about a point is exact.
+            let z = self.view.zoom;
+            let s = BASE * z;
+            let ppp = ui.ctx().pixels_per_point();
+            let (header, margin, gap) = (96.0 * z, 40.0 * z, PAGE_GAP * z);
+            let cw = shown.note.pages.iter().map(|p| p.width as f32).fold(0.0, f32::max) * s + 2.0 * margin;
+            let ch = header + shown.note.pages.iter().map(|p| p.height as f32 * s + gap).sum::<f32>() + 40.0 * z;
+            let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+            let area = resp.rect;
+            self.canvas_rect = area;
+            {
+                // Input: wheel and touchpad scroll, Ctrl+wheel and pinch zoom about the pointer,
+                // dragging with a fling, and the page keys.
+                let now = ui.input(|i| i.time);
+                let view = &mut self.view;
+                if resp.hovered() || resp.dragged() {
+                    let pointer = resp.hover_pos().map_or([area.width() / 2.0, area.height() / 2.0], |p| [p.x - area.min.x, p.y - area.min.y]);
+                    let zd = ui.input(|i| i.zoom_delta());
+                    if zd != 1.0 {
+                        view.zoom_at(zd, pointer);
+                    }
+                    let wheels: Vec<(egui::MouseWheelUnit, Vec2, egui::Modifiers)> = ui.input(|i| {
+                        i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { unit, delta, modifiers, .. } => Some((*unit, *delta, *modifiers)), _ => None }).collect()
+                    });
+                    for (unit, d, m) in wheels {
+                        if m.command || m.ctrl {
+                            continue; // zoom, handled above
+                        }
+                        // egui moves content by delta; we scroll by the opposite. Shift turns the wheel sideways.
+                        let mut amt = [-d.x, -d.y];
+                        if m.shift && amt[0] == 0.0 {
+                            amt = [amt[1], 0.0];
+                        }
+                        match unit {
+                            egui::MouseWheelUnit::Line => view.scroll_lines(amt),
+                            egui::MouseWheelUnit::Point => view.scroll_points(amt, now),
+                            egui::MouseWheelUnit::Page => view.page(amt[1]),
+                        }
+                    }
                 }
-                let clip = painter.clip_rect();
+                if resp.dragged_by(egui::PointerButton::Primary) || resp.dragged_by(egui::PointerButton::Middle) {
+                    let d = resp.drag_delta();
+                    view.drag([d.x, d.y], now);
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                } else if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
+                if resp.drag_stopped() {
+                    view.release(now);
+                }
+                let mid = [area.width() / 2.0, area.height() / 2.0];
+                ui.input_mut(|i| {
+                    use egui::{Key, Modifiers as M};
+                    if i.consume_key(M::NONE, Key::PageDown) || i.consume_key(M::NONE, Key::Space) { view.page(1.0) }
+                    if i.consume_key(M::NONE, Key::PageUp) || i.consume_key(M::SHIFT, Key::Space) { view.page(-1.0) }
+                    if i.consume_key(M::NONE, Key::ArrowDown) { view.scroll_lines([0.0, 0.5]) }
+                    if i.consume_key(M::NONE, Key::ArrowUp) { view.scroll_lines([0.0, -0.5]) }
+                    if i.consume_key(M::NONE, Key::ArrowRight) { view.scroll_lines([0.5, 0.0]) }
+                    if i.consume_key(M::NONE, Key::ArrowLeft) { view.scroll_lines([-0.5, 0.0]) }
+                    if i.consume_key(M::NONE, Key::Home) || i.consume_key(M::COMMAND, Key::Home) { view.to_start() }
+                    if i.consume_key(M::NONE, Key::End) || i.consume_key(M::COMMAND, Key::End) { view.to_end() }
+                    if i.consume_key(M::COMMAND, Key::Plus) || i.consume_key(M::COMMAND, Key::Equals) { view.zoom_at(1.25, mid) }
+                    if i.consume_key(M::COMMAND, Key::Minus) { view.zoom_at(0.8, mid) }
+                    if i.consume_key(M::COMMAND, Key::Num0) { view.zoom_at(1.0 / view.zoom, mid) }
+                });
+                if view.step(now, [cw, ch], [area.width(), area.height()]) {
+                    ui.ctx().request_repaint();
+                }
+            }
+            let painter = painter.with_clip_rect(area);
+            let off = self.view.offset;
+            let x0 = area.min.x + ((area.width() - cw) / 2.0).max(0.0) - off[0];
+            let origin = Pos2::new(x0 + margin, area.min.y - off[1]);
+            // Title and date, the way OneNote heads a page.
+            {
+                let title = shown.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                painter.text(origin + Vec2::new(0.0, 22.0 * z), egui::Align2::LEFT_TOP, title, FontId::proportional(26.0 * z), Color32::from_gray(40));
+                painter.line_segment([origin + Vec2::new(0.0, 60.0 * z), origin + Vec2::new(420.0 * z, 60.0 * z)], Stroke::new(1.0, Color32::from_gray(190)));
+                if let Some(c) = &shown.note.created {
+                    painter.text(origin + Vec2::new(0.0, 66.0 * z), egui::Align2::LEFT_TOP, c.replace('T', "  ").trim_end_matches('Z'), FontId::proportional(12.0 * z), Color32::from_gray(100));
+                }
+            }
+            {
+                let clip = area;
                 let mut y = origin.y + header;
                 for (pi, page) in shown.note.pages.iter().enumerate() {
                     let rect = Rect::from_min_size(Pos2::new(origin.x, y), Vec2::new(page.width as f32 * s, page.height as f32 * s));
-                    y += rect.height() + PAGE_GAP;
+                    y += rect.height() + gap;
                     if !rect.intersects(clip) {
                         continue;
                     }
@@ -485,15 +645,22 @@ impl App {
                                 if !on_screen.intersects(clip) {
                                     continue; // off screen: nothing to draw
                                 }
-                                let tris = &shown.ink[pi][ii];
-                                let alpha = st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0;
-                                let c = Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], (alpha * 255.0) as u8);
-                                let mut mesh = Mesh::default();
-                                for t in tris {
-                                    let i = mesh.vertices.len() as u32;
-                                    mesh.colored_vertex(Pos2::new(rect.min.x + t[0] * s, rect.min.y + t[1] * s), c);
-                                    mesh.indices.push(i);
+                                let Some(rib) = &shown.ink[pi][ii] else { continue };
+                                // Content px per physical screen pixel: the soft edge is one real pixel.
+                                let px = 1.0 / (s * ppp);
+                                let slot = &mut shown.aa[pi][ii];
+                                if slot.as_ref().is_none_or(|(built, _)| (built - px).abs() > px * 1e-3) {
+                                    *slot = Some((px, ink::aa_mesh(rib, px)));
                                 }
+                                let aa = &slot.as_ref().unwrap().1;
+                                let alpha = st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0;
+                                let mut mesh = Mesh::default();
+                                mesh.reserve_vertices(aa.pos.len());
+                                for (p, cov) in aa.pos.iter().zip(&aa.cov) {
+                                    let a = (alpha * cov * 255.0).round().clamp(0.0, 255.0) as u8;
+                                    mesh.colored_vertex(Pos2::new(rect.min.x + p[0] * s, rect.min.y + p[1] * s), Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], a));
+                                }
+                                mesh.indices.extend_from_slice(&aa.idx);
                                 page_painter.add(Shape::mesh(mesh));
                             }
                             Item::Text(t) => {
@@ -542,7 +709,19 @@ impl App {
                         }
                     }
                 }
-            });
+            }
+            // Thin scroll position bars, as the xnotes app shows them.
+            let bar = Color32::from_black_alpha(if resp.hovered() || self.view.moving() { 90 } else { 40 });
+            if ch > area.height() {
+                let len = (area.height() * area.height() / ch).max(24.0);
+                let at = area.min.y + (area.height() - len) * (off[1] / (ch - area.height())).clamp(0.0, 1.0);
+                painter.rect_filled(Rect::from_min_size(Pos2::new(area.max.x - 7.0, at), Vec2::new(4.0, len)), 2.0, bar);
+            }
+            if cw > area.width() {
+                let len = (area.width() * area.width() / cw).max(24.0);
+                let at = area.min.x + (area.width() - len) * (off[0] / (cw - area.width())).clamp(0.0, 1.0);
+                painter.rect_filled(Rect::from_min_size(Pos2::new(at, area.max.y - 7.0), Vec2::new(len, 4.0)), 2.0, bar);
+            }
         });
     }
 
@@ -552,13 +731,14 @@ impl App {
         let Some(b) = self.browser.as_mut() else { return };
         let mut go: Option<PathBuf> = None;
         let mut open: Option<PathBuf> = None;
+        let mut open_one: Option<PathBuf> = None;
         let mut cancel = false;
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let places = browse::places(home.as_deref(), &[PathBuf::from("/notes")]);
         let r = egui::Modal::new(egui::Id::unique("open-folder")).show(ctx, |ui| {
             ui.set_width(560.0);
             ui.set_max_width(560.0);
-            ui.heading("Open folder (view mode)");
+            ui.heading("Open folder or note (view mode)");
             ui.horizontal_wrapped(|ui| {
                 for (label, path) in &places {
                     if ui.selectable_label(b.dir == *path, label).clicked() {
@@ -574,8 +754,8 @@ impl App {
                 ui.add(egui::Label::new(egui::RichText::new(b.dir.display().to_string()).monospace()).truncate()).on_hover_text(b.dir.display().to_string());
             });
             egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, false]).show(ui, |ui| {
-                if b.dirs.is_empty() {
-                    ui.label(egui::RichText::new("No subfolders").color(Color32::from_gray(120)));
+                if b.dirs.is_empty() && b.files.is_empty() {
+                    ui.label(egui::RichText::new("Nothing here").color(Color32::from_gray(120)));
                 }
                 for e in &b.dirs {
                     let label = if e.notes > 0 { format!("{}    {} note{}", e.name, e.notes, if e.notes == 1 { "" } else { "s" }) } else { e.name.clone() };
@@ -583,6 +763,12 @@ impl App {
                     let resp = ui.selectable_label(false, text);
                     if resp.clicked() {
                         go = Some(e.path.clone());
+                    }
+                }
+                for (title, path) in &b.files {
+                    let resp = ui.selectable_label(false, egui::RichText::new(format!("{title}    · note")).color(ACCENT)).on_hover_text("Open this note");
+                    if resp.clicked() {
+                        open_one = Some(path.clone());
                     }
                 }
             });
@@ -608,6 +794,10 @@ impl App {
         if let Some(d) = open {
             self.browser = None;
             self.open_folder(ctx, d);
+        }
+        if let Some(n) = open_one {
+            self.browser = None;
+            self.open_note(ctx, n);
         }
     }
 

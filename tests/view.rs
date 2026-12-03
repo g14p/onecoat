@@ -1,0 +1,139 @@
+//! Scrolling and zooming like the xnotes app: smooth wheel steps, touchpad and drag flings that
+//! glide to a stop, zoom that keeps the point under the pointer in place, never past the ends.
+
+use onecoat_viewer::view::View;
+
+const CONTENT: [f32; 2] = [1000.0, 10_000.0];
+const VIEWPORT: [f32; 2] = [800.0, 600.0];
+
+/// Run the view for [secs] at 60 frames a second, from time [t]; returns the new time.
+fn run(v: &mut View, t: f64, secs: f64) -> f64 {
+    let mut now = t;
+    let end = t + secs;
+    while now < end {
+        now += 1.0 / 60.0;
+        v.step(now, CONTENT, VIEWPORT);
+    }
+    now
+}
+
+#[test]
+fn a_wheel_notch_glides_instead_of_jumping() {
+    let mut v = View::new();
+    v.step(0.0, CONTENT, VIEWPORT);
+    v.scroll_lines([0.0, 1.0]); // one notch down
+    v.step(1.0 / 60.0, CONTENT, VIEWPORT);
+    let first = v.offset[1];
+    assert!(first > 0.0 && first < v.line_step() * 0.7, "moves part of the way in the first frame: {first}");
+    run(&mut v, 1.0 / 60.0, 0.5);
+    assert!((v.offset[1] - v.line_step()).abs() < 1.0, "and arrives: {}", v.offset[1]);
+    assert!(v.line_step() >= 100.0, "a notch scrolls a useful distance");
+    // Notches add up while gliding.
+    v.scroll_lines([0.0, 3.0]);
+    run(&mut v, 1.0, 0.6);
+    assert!((v.offset[1] - 4.0 * v.line_step()).abs() < 1.0);
+}
+
+#[test]
+fn a_flung_drag_keeps_gliding_and_slows_to_a_stop() {
+    let mut v = View::new();
+    v.offset = [0.0, 3000.0];
+    let mut t = 0.0;
+    v.step(t, CONTENT, VIEWPORT);
+    // Drag upward (content moves up = scroll down) at 1200 points a second for a tenth of a second.
+    for _ in 0..6 {
+        t += 1.0 / 60.0;
+        v.drag([0.0, -20.0], t);
+        v.step(t, CONTENT, VIEWPORT);
+    }
+    let at_release = v.offset[1];
+    assert!((at_release - 3120.0).abs() < 1.0, "the page follows the drag exactly: {at_release}");
+    v.release(t);
+    let t2 = run(&mut v, t, 0.2);
+    let after_short = v.offset[1];
+    assert!(after_short > at_release + 100.0, "keeps moving after release: {after_short}");
+    run(&mut v, t2, 4.0);
+    let rest = v.offset[1];
+    assert!(rest > after_short && rest < at_release + 1500.0, "glides a bounded distance: {rest}");
+    let before = v.offset[1];
+    run(&mut v, t2 + 4.0, 0.5);
+    assert_eq!(v.offset[1], before, "and stops");
+    assert!(!v.moving());
+}
+
+#[test]
+fn touchpad_scrolling_follows_then_coasts_after_the_fingers_lift() {
+    let mut v = View::new();
+    let mut t = 0.0;
+    v.step(t, CONTENT, VIEWPORT);
+    for _ in 0..10 {
+        t += 1.0 / 60.0;
+        v.scroll_points([0.0, 15.0], t); // fingers moving: 900 points a second
+        v.step(t, CONTENT, VIEWPORT);
+    }
+    assert!((v.offset[1] - 150.0).abs() < 1.0, "follows the fingers 1:1: {}", v.offset[1]);
+    // No more events: the fingers lifted. The page coasts on.
+    run(&mut v, t, 0.3);
+    assert!(v.offset[1] > 250.0, "coasts after the last event: {}", v.offset[1]);
+}
+
+#[test]
+fn never_scrolls_past_the_ends() {
+    let mut v = View::new();
+    v.step(0.0, CONTENT, VIEWPORT);
+    v.scroll_lines([0.0, -10.0]);
+    run(&mut v, 0.0, 1.0);
+    assert_eq!(v.offset[1], 0.0);
+    v.scroll_lines([0.0, 1000.0]);
+    run(&mut v, 1.0, 2.0);
+    assert_eq!(v.offset[1], CONTENT[1] - VIEWPORT[1]);
+    // A fling into the end stops there, without bouncing back.
+    v.offset = [0.0, CONTENT[1] - VIEWPORT[1] - 50.0];
+    v.drag([0.0, -40.0], 3.0);
+    v.drag([0.0, -40.0], 3.02);
+    v.release(3.02);
+    run(&mut v, 3.02, 2.0);
+    assert_eq!(v.offset[1], CONTENT[1] - VIEWPORT[1]);
+    assert!(!v.moving());
+    // Sideways: only as far as the content reaches past the window.
+    v.drag([-300.0, 0.0], 5.0);
+    run(&mut v, 5.0, 0.2);
+    assert_eq!(v.offset[0], 200.0, "content 1000 wide in a 800 window can move at most 200");
+    // Content narrower than the window does not scroll sideways at all.
+    let mut narrow = View::new();
+    narrow.drag([-300.0, 0.0], 0.0);
+    narrow.step(0.1, [500.0, 10_000.0], VIEWPORT);
+    assert_eq!(narrow.offset[0], 0.0);
+}
+
+#[test]
+fn zoom_keeps_the_point_under_the_pointer_in_place() {
+    let mut v = View::new();
+    v.offset = [100.0, 2000.0];
+    let pointer = [300.0, 200.0];
+    // The content point under the pointer, in 100 % units.
+    let before = [(v.offset[0] + pointer[0]) / v.zoom, (v.offset[1] + pointer[1]) / v.zoom];
+    v.zoom_at(1.5, pointer);
+    let after = [(v.offset[0] + pointer[0]) / v.zoom, (v.offset[1] + pointer[1]) / v.zoom];
+    assert!((v.zoom - 1.5).abs() < 1e-6);
+    assert!((before[0] - after[0]).abs() < 1e-3 && (before[1] - after[1]).abs() < 1e-3, "{before:?} vs {after:?}");
+    v.zoom_at(100.0, pointer);
+    assert_eq!(v.zoom, 4.0, "zoom stops at 400 %");
+    v.zoom_at(0.0001, pointer);
+    assert_eq!(v.zoom, 0.2, "and at 20 %");
+}
+
+#[test]
+fn page_keys_move_by_most_of_a_screen() {
+    let mut v = View::new();
+    v.step(0.0, CONTENT, VIEWPORT);
+    v.page(1.0);
+    run(&mut v, 0.0, 0.6);
+    assert!((v.offset[1] - 0.9 * VIEWPORT[1]).abs() < 1.0, "{}", v.offset[1]);
+    v.to_end();
+    run(&mut v, 1.0, 0.6);
+    assert_eq!(v.offset[1], CONTENT[1] - VIEWPORT[1]);
+    v.to_start();
+    run(&mut v, 2.0, 0.6);
+    assert_eq!(v.offset[1], 0.0);
+}
