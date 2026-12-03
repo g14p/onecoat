@@ -81,7 +81,20 @@ is only half-downloaded keeps the old picture on screen until it is complete.
   * typed text from `flow.xml`
   * audio
   * neon and dashed ink styles (shown as plain ink)
-  * the speed and taper pens' fine width rules
+  * the speed pen's width rule and the calligraphy nib's head rules (both draw, slightly simplified)
+  * anti-aliased ink edges, so very thin ink such as a taper's last stretch can look dotted
+
+## Tests
+
+`cargo test` runs 42 tests:
+* **Conformance with the xnotes app:** the stroke-engine vectors from xnotes' own
+  Kotlin tests (`tests/conformance.rs`): width formula, smoothing lag, zoom scaling,
+  and the taper pen.
+* **Robustness:** every truncation of a note, 3,000 random corruptions and bizarre
+  manifests never crash it or produce NaN ink. A 2,000-stroke note reads and shapes
+  in under a second.
+* **Behaviour:** reading, ink, the folder tree, change watching (including the 1 s
+  check), the folder browser and recent folders.
 
 ## Development
 

@@ -2,15 +2,20 @@
 //! Ink: turns a stroke's samples into the variable-width ribbon xnotes draws. A port of the core of
 //! `StrokeEngine.build` (docs/xnote-format/06-rendering.md): low-pass smoothing over arc length,
 //! the logistic pressure curve, held ends for pen and highlighter, and the calligraphy direction
-//! term. The calligraphy nib's head/reversal rules, the speed pen and the taper are not ported yet.
+//! term, and the taper pen. The calligraphy nib's head/reversal rules and the speed pen are not
+//! ported yet. `tests/conformance.rs` holds the Android app's own StrokeEngine vectors.
 
 use crate::note::Stroke;
 
-const SMOOTH_LEN: f64 = 1.5; // REFERENCE_SPACING * (1 - ALPHA) / ALPHA
+/// Low-pass length in content px: REFERENCE_SPACING * (1 - ALPHA) / ALPHA (StrokeEngine.SMOOTH_LEN).
+pub const SMOOTH_LEN: f64 = 1.5;
 const PRESSURE_CURVE_K: f64 = 8.0;
 const CAP_HOLD_SAMPLES: usize = 4;
 const MIN_DIRECTION: f64 = 0.1;
 const CAP_SEGMENTS: usize = 12;
+/// Taper pen: strokes with less arc than this (at 100 % zoom) are not tapered.
+const TAPER_MIN_LEN: f64 = 8.0;
+const TAPER_TAIL: f64 = 0.01;
 
 /// The smoothed centreline and the half width at each point, in content px.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +54,29 @@ fn ema_by_arc(v: &[f64], steps: &[f64], lambda: f64) -> Vec<f64> {
     out
 }
 
+/// Half width at a point (StrokeEngine.halfWidth): the pressure curve, the min factor [m], and the
+/// calligraphy term `1 + ds·ty` floored at 0.1.
+pub fn half_width(base: f64, pressure_enabled: bool, m: f64, ds: f64, pressure: f64, ty: f64) -> f64 {
+    let p = if pressure_enabled { logistic_ease(pressure, PRESSURE_CURVE_K) } else { 1.0 };
+    base * (m + (1.0 - m) * p) * (1.0 + ds * ty).max(MIN_DIRECTION) / 2.0
+}
+
+/// Taper pen width factors (StrokeEngine.taperFactors): full at the head, easing over the whole
+/// stroke to [tip] of full at the end; all 1 for a stroke too short to taper.
+fn taper_factors(cum: &[f64], tip: f64, smooth_scale: f64) -> Vec<f64> {
+    let n = cum.len();
+    let mut out = vec![1.0; n];
+    let total = cum.last().copied().unwrap_or(0.0);
+    if n < 2 || total < TAPER_MIN_LEN * smooth_scale.max(0.0) {
+        return out;
+    }
+    let k = 2.0 * ((1.0 - TAPER_TAIL) / TAPER_TAIL).ln();
+    for (o, c) in out.iter_mut().zip(cum) {
+        *o = tip + (1.0 - tip) * logistic_ease((total - c) / total, k);
+    }
+    out
+}
+
 pub fn ribbon(s: &Stroke) -> Ribbon {
     let n = s.samples.len();
     if n == 0 {
@@ -77,15 +105,18 @@ pub fn ribbon(s: &Stroke) -> Ribbon {
             }
         }
     }
-    let m = s.pressure_min_factor;
-    let hw = |i: usize, ty: f64| -> f32 {
-        let p = if s.pressure_enabled { logistic_ease(sp[i], PRESSURE_CURVE_K) } else { 1.0 };
-        (s.base_width * (m + (1.0 - m) * p) * (1.0 + s.direction_strength * ty).max(MIN_DIRECTION) / 2.0) as f32
-    };
+    let hw = |i: usize, ty: f64| -> f32 { half_width(s.base_width, s.pressure_enabled, s.pressure_min_factor, s.direction_strength, sp[i], ty) as f32 };
     if n == 1 {
         let ty = if s.direction_strength > 0.0 { 1.5 } else { 0.0 };
         return Ribbon { centre: vec![[sx[0] as f32, sy[0] as f32]], half: vec![hw(0, ty)] };
     }
+    let taper = s.taper_enabled.then(|| {
+        let mut cum = vec![0.0; n];
+        for i in 1..n {
+            cum[i] = cum[i - 1] + (sx[i] - sx[i - 1]).hypot(sy[i] - sy[i - 1]);
+        }
+        taper_factors(&cum, s.taper_min_factor, s.smooth_scale)
+    });
     let mut half = Vec::with_capacity(n);
     // The width depends on the tangent's y component; a degenerate tangent keeps the last one.
     let mut ty = 0.0;
@@ -96,7 +127,7 @@ pub fn ribbon(s: &Stroke) -> Ribbon {
         if len >= 1e-6 {
             ty = dy / len;
         }
-        half.push(hw(i, ty));
+        half.push(hw(i, ty) * taper.as_ref().map_or(1.0, |t| t[i] as f32));
     }
     Ribbon { centre: sx.iter().zip(&sy).map(|(x, y)| [*x as f32, *y as f32]).collect(), half }
 }

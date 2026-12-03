@@ -117,3 +117,20 @@ fn forgiving_defaults() {
     assert_eq!(p.style.pattern, Pattern::Lines, "the note's style applies to pages without their own");
     assert_eq!(p.style.page_color, Some([255, 250, 205, 255]));
 }
+
+#[test]
+fn taper_strokes_keep_their_taper() {
+    let n = note_with(
+        serde_json::json!({"width": 1000, "height": 1000, "items": [
+            {"kind": "stroke", "tool": "taper", "config": {"base_width": 4, "rgba": [0,0,0,255], "taper_enabled": true, "taper_min_factor": 0.5}, "samples": [[0,0,1],[50,0,1]]},
+            {"kind": "stroke", "tool": "taper", "config": {"base_width": 4, "rgba": [0,0,0,255], "taper_length": 30}, "samples": [[0,0,1],[50,0,1]]},
+            {"kind": "stroke", "tool": "pen", "config": {"base_width": 4, "rgba": [0,0,0,255]}, "samples": [[0,0,1],[50,0,1]]}
+        ]}),
+        None,
+    );
+    let s: Vec<_> = n.pages[0].items.iter().map(|i| match i { Item::Stroke(s) => s.clone(), o => panic!("{o:?}") }).collect();
+    assert!(s[0].taper_enabled && s[0].taper_min_factor == 0.5);
+    // A legacy taper (taper_length, no tip) reloads tapered with the legacy 0.30 tip (DocumentCodec.buildStroke).
+    assert!(s[1].taper_enabled && s[1].taper_min_factor == 0.30);
+    assert!(!s[2].taper_enabled);
+}

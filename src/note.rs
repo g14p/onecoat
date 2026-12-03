@@ -40,6 +40,9 @@ pub struct Stroke {
     pub straight: bool,
     pub smooth_scale: f64,
     pub highlighter_alpha: Option<f64>,
+    /// Taper pen: the width eases from full at the head to `taper_min_factor` of full at the tip.
+    pub taper_enabled: bool,
+    pub taper_min_factor: f64,
 }
 
 impl Default for Stroke {
@@ -55,6 +58,8 @@ impl Default for Stroke {
             straight: false,
             smooth_scale: 1.0,
             highlighter_alpha: None,
+            taper_enabled: false,
+            taper_min_factor: 0.0,
         }
     }
 }
@@ -292,6 +297,9 @@ fn stroke(v: &Value) -> Stroke {
         pressure_min_factor: f(cf("pressure_min_factor")).unwrap_or(0.35),
         direction_strength: f(cf("direction_strength")).unwrap_or(0.0),
         highlighter_alpha: (tool == "highlighter").then(|| f(cf("highlighter_alpha")).unwrap_or(0.35)),
+        // Absent on legacy tapers: taper_length > 0 meant on, with the legacy 0.30 tip (ToolDefaults.LEGACY_TAPER_TIP).
+        taper_enabled: b(cf("taper_enabled")).unwrap_or_else(|| f(cf("taper_length")).is_some_and(|l| l > 0.0)),
+        taper_min_factor: f(cf("taper_min_factor")).unwrap_or(0.30),
         samples,
         straight: b(v.get("straight")).unwrap_or(false),
         smooth_scale: f(v.get("smooth_scale")).unwrap_or(1.0),

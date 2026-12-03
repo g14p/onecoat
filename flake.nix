@@ -17,7 +17,7 @@
       packages = forAll (pkgs: rec {
         onecoat-viewer = pkgs.rustPlatform.buildRustPackage {
           pname = "onecoat-viewer";
-          version = "0.3.0";
+          version = "0.3.1";
           src = pkgs.lib.cleanSource ./.;
           cargoLock.lockFile = ./Cargo.lock;
           nativeBuildInputs = [ pkgs.makeWrapper ];

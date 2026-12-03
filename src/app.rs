@@ -42,6 +42,9 @@ struct Shown {
     note: Note,
     /// Per page, per item: the ink triangles in content px (empty for non-ink items).
     ink: Vec<Vec<Vec<[f32; 2]>>>,
+    /// Per page, per item: the ink's bounding box `[x0, y0, x1, y1]` in content px, so strokes
+    /// outside the visible area are skipped while drawing.
+    ink_bounds: Vec<Vec<[f32; 4]>>,
     textures: HashMap<String, Option<egui::TextureHandle>>,
 }
 
@@ -202,8 +205,16 @@ impl App {
                     .pages
                     .iter()
                     .map(|p| p.items.iter().map(|it| if let Item::Stroke(s) = it { ink::mesh(&ink::ribbon(s)) } else { vec![] }).collect())
+                    .collect::<Vec<Vec<Vec<[f32; 2]>>>>();
+                let ink_bounds = ink
+                    .iter()
+                    .map(|p| {
+                        p.iter()
+                            .map(|t| t.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, v| [b[0].min(v[0]), b[1].min(v[1]), b[2].max(v[0]), b[3].max(v[1])]))
+                            .collect()
+                    })
                     .collect();
-                self.open = Some(Shown { path: path.to_path_buf(), stamp: st, note, ink, textures: HashMap::new() });
+                self.open = Some(Shown { path: path.to_path_buf(), stamp: st, note, ink, ink_bounds, textures: HashMap::new() });
                 self.status.clear();
                 self.retry_at = None;
             }
@@ -469,6 +480,11 @@ impl App {
                     for (ii, item) in page.items.iter().enumerate() {
                         match item {
                             Item::Stroke(st) => {
+                                let b = shown.ink_bounds[pi][ii];
+                                let on_screen = Rect::from_min_max(Pos2::new(rect.min.x + b[0] * s, rect.min.y + b[1] * s), Pos2::new(rect.min.x + b[2] * s, rect.min.y + b[3] * s));
+                                if !on_screen.intersects(clip) {
+                                    continue; // off screen: nothing to draw
+                                }
                                 let tris = &shown.ink[pi][ii];
                                 let alpha = st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0;
                                 let c = Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], (alpha * 255.0) as u8);
