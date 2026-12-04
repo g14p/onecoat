@@ -18,13 +18,14 @@ pub struct Job {
     pub height: usize,
 }
 
-/// A rendered page, premultiplied RGBA.
+/// A rendered page.
 pub struct Done {
     pub key: u64,
     pub page: usize,
     pub width: usize,
     pub height: usize,
-    pub rgba: Vec<u8>,
+    /// Made into an image here, off the window's thread (a 16-megapixel page took a frame's time).
+    pub image: eframe::egui::ColorImage,
 }
 
 pub struct PdfWorker {
@@ -56,7 +57,7 @@ impl PdfWorker {
                     }
                     let Some((_, doc)) = &open else { continue };
                     if let Some(r) = doc.render(job.pdf_page, job.turn, job.width, job.height) {
-                        if tx.send(Done { key: job.key, page: job.note_page, width: r.width, height: r.height, rgba: r.rgba }).is_err() {
+                        if tx.send(Done { key: job.key, page: job.note_page, width: r.width, height: r.height, image: eframe::egui::ColorImage::from_rgba_premultiplied([r.width, r.height], &r.rgba) }).is_err() {
                             return;
                         }
                         ctx.request_repaint();

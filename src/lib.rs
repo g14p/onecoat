@@ -31,6 +31,7 @@ pub mod browse;
 pub mod recent;
 pub mod select;
 pub mod view;
+pub mod zoomtext;
 pub mod smooth;
 pub mod settings;
 pub mod search;

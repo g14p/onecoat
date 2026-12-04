@@ -70,6 +70,10 @@ Moving around works like in the xnotes app:
 * **Smoothing:** touchpads report movement in uneven bursts and pinches jitter, so scrolling and
   zooming follow your fingers through a low-pass filter (two 12 ms stages for scrolling, 30 ms for
   zooming). The speed is set in the settings, the filter in debug mode there.
+* **Smooth zooming:** while a zoom moves, text is drawn from a few cached sizes scaled to fit, and
+  PDF pages, templates and ink keep their last rendering, scaled; they are made sharp again once
+  the zoom rests. (Text laid out at a new size every frame made egui rasterize and upload its whole
+  font atlas each frame, which dropped a pinch to 20–30 fps.)
 * **F11:** full screen.
 
 ## Editing

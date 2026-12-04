@@ -117,6 +117,11 @@ impl View {
 
     /// Still animating: gliding to a target, flinging, smoothing, or waiting to see if a touchpad
     /// swipe ended.
+    /// The zoom is on its way to a new one (a pinch, Ctrl+wheel or a zoom key is being followed).
+    pub fn zooming(&self) -> bool {
+        self.zoom_settling()
+    }
+
     pub fn moving(&self) -> bool {
         self.vel != [0.0; 2] || self.touch_last.is_some() || self.scroll_settling() || self.zoom_settling()
     }

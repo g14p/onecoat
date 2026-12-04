@@ -19,14 +19,15 @@ pub struct Job {
     pub width: usize,
 }
 
-/// A painted page template, premultiplied RGBA covering the page's whole paper.
+/// A painted page template covering the page's whole paper.
 pub struct Done {
     pub key: u64,
     pub page: usize,
     pub asked: usize,
     pub width: usize,
     pub height: usize,
-    pub rgba: Vec<u8>,
+    /// Made into an image here, off the window's thread (a 16-megapixel page took a frame's time).
+    pub image: eframe::egui::ColorImage,
 }
 
 pub struct TemplateWorker {
@@ -52,7 +53,7 @@ impl TemplateWorker {
                     jobs.pop_back().unwrap()
                 };
                 if let Some(r) = job.template.render(&job.spec, job.scale) {
-                    if tx.send(Done { key: job.key, page: job.page, asked: job.width, width: r.width, height: r.height, rgba: r.rgba }).is_err() {
+                    if tx.send(Done { key: job.key, page: job.page, asked: job.width, width: r.width, height: r.height, image: eframe::egui::ColorImage::from_rgba_premultiplied([r.width, r.height], &r.rgba) }).is_err() {
                         return;
                     }
                     ctx.request_repaint();

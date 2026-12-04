@@ -1255,6 +1255,8 @@ impl App {
             // Editing: selecting, moving, resizing, typing. Decides whether a drag scrolls.
             let pan = self.edit_input(&resp, ui);
             let typing = ui.ctx().memory(|m| m.focused().is_some());
+            // The zoom is moving: text is drawn scaled and no sharper renders are asked for yet.
+            let zooming;
             {
                 // Input: wheel and touchpad scroll, Ctrl+wheel and pinch zoom about the pointer,
                 // dragging with a fling, and the page keys.
@@ -1374,9 +1376,11 @@ impl App {
                     }
                 }
                 let moved = view.step(now, [cw, ch], [area.width(), area.height()]);
+                zooming = view.zooming() || pinching;
                 if logging && moved {
                     let g = view.goal();
-                    log.push(now, format!("view offset={:.1},{:.1} goal={:.1},{:.1} zoom={:.4} -> {:.4}", view.offset[0], view.offset[1], g[0], g[1], view.zoom, view.zoom_target()));
+                    let dt = ui.input(|i| i.unstable_dt) * 1000.0;
+                    log.push(now, format!("view offset={:.1},{:.1} goal={:.1},{:.1} zoom={:.4} -> {:.4} frame={dt:.1}ms", view.offset[0], view.offset[1], g[0], g[1], view.zoom, view.zoom_target()));
                 }
                 if moved {
                     ui.ctx().request_repaint();
@@ -1393,7 +1397,7 @@ impl App {
             // Title and date, the way OneNote heads a page.
             {
                 let title = shown.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                painter.text(origin + Vec2::new(0.0, 22.0 * z), egui::Align2::LEFT_TOP, title, FontId::proportional(26.0 * z), Color32::from_gray(40));
+                zoom_text(&painter, origin + Vec2::new(0.0, 22.0 * z), title, false, 26.0 * z, Color32::from_gray(40), f32::INFINITY, zooming);
                 painter.line_segment([origin + Vec2::new(0.0, 60.0 * z), origin + Vec2::new(420.0 * z, 60.0 * z)], Stroke::new(1.0, Color32::from_gray(190)));
                 // When the note was made, in local time; else when its file was.
                 let lang = self.settings.language;
@@ -1402,7 +1406,7 @@ impl App {
                     Some(crate::when::heading_of(m.created().or_else(|_| m.modified()).ok()?, lang))
                 });
                 if let Some(w) = when {
-                    painter.text(origin + Vec2::new(0.0, 66.0 * z), egui::Align2::LEFT_TOP, w, FontId::proportional(12.0 * z), Color32::from_gray(100));
+                    zoom_text(&painter, origin + Vec2::new(0.0, 66.0 * z), w, false, 12.0 * z, Color32::from_gray(100), f32::INFINITY, zooming);
                 }
             }
             {
@@ -1411,7 +1415,8 @@ impl App {
                 // Stroke shapes: ask for them when the note or the zoom step changes, nearest pages
                 // first; collect what the worker has finished.
                 let px = quarter_octave(1.0 / (s * ppp));
-                if shown.ink_px != px {
+                // While zooming the shapes made for the zoom before are scaled; new ones once it rests.
+                if shown.ink_px != px && (!zooming || shown.ink_px == 0.0) {
                     shown.ink_px = px;
                     self.ink_gen += 1;
                     let mut tops = Vec::with_capacity(shown.note.pages.len());
@@ -1443,15 +1448,13 @@ impl App {
                 // PDF pages done since the last frame become textures.
                 for done in self.pdf.finished() {
                     if done.key == shown.pdf_key {
-                        let ci = egui::ColorImage::from_rgba_premultiplied([done.width, done.height], &done.rgba);
-                        let tex = ui.ctx().load_texture(format!("pdf-{}-{}", done.key, done.page), ci, egui::TextureOptions::LINEAR);
+                        let tex = ui.ctx().load_texture(format!("pdf-{}-{}", done.key, done.page), done.image, egui::TextureOptions::LINEAR);
                         shown.pdf_tex.insert(done.page, (done.width, tex));
                     }
                 }
                 for done in self.templates.finished() {
                     if shown.tpl_asked.get(&done.page) == Some(&done.key) {
-                        let ci = egui::ColorImage::from_rgba_premultiplied([done.width, done.height], &done.rgba);
-                        let tex = ui.ctx().load_texture(format!("template-{}", done.page), ci, egui::TextureOptions::LINEAR);
+                        let tex = ui.ctx().load_texture(format!("template-{}", done.page), done.image, egui::TextureOptions::LINEAR);
                         shown.tpl_tex.insert(done.page, (done.key, tex));
                     }
                 }
@@ -1486,7 +1489,7 @@ impl App {
                         let cap = (12_000_000.0 * paper.width() / paper.height()).sqrt();
                         let wpx = 2f32.powf((want.log2() * 4.0).round() / 4.0).min(cap).round() as usize;
                         let id = template_id(&t, &spec, wpx);
-                        if shown.tpl_tex.get(&pi).map(|t| t.0) != Some(id) && shown.tpl_asked.get(&pi) != Some(&id) {
+                        if shown.tpl_tex.get(&pi).map(|t| t.0) != Some(id) && shown.tpl_asked.get(&pi) != Some(&id) && !(zooming && shown.tpl_tex.contains_key(&pi)) {
                             shown.tpl_asked.insert(pi, id);
                             let scale = wpx as f64 / spec.paper[2];
                             self.templates.ask(crate::templatework::Job { key: id, page: pi, template: t, spec, scale, width: wpx });
@@ -1509,7 +1512,7 @@ impl App {
                         let cap = (16_000_000.0 * sw as f32 / sh as f32).sqrt();
                         let wpx = step.min(cap).round() as usize;
                         let hpx = ((wpx as f64) * sh / sw).round().max(1.0) as usize;
-                        if shown.pdf_tex.get(&pi).map(|t| t.0) != Some(wpx) && shown.pdf_asked.get(&pi) != Some(&wpx) {
+                        if shown.pdf_tex.get(&pi).map(|t| t.0) != Some(wpx) && shown.pdf_asked.get(&pi) != Some(&wpx) && !(zooming && shown.pdf_tex.contains_key(&pi)) {
                             shown.pdf_asked.insert(pi, wpx);
                             self.pdf.ask(crate::pdfwork::Job { key: shown.pdf_key, bytes: bytes.clone(), note_page: pi, pdf_page, turn: page.pdf_turn, width: wpx, height: hpx });
                         }
@@ -1581,9 +1584,7 @@ impl App {
                             }
                             Item::Text(t) => {
                                 let size = (t.point_size * 150.0 / 72.0) as f32 * s;
-                                let font = if t.face == "mono" { FontId::monospace(size) } else { FontId::proportional(size) };
-                                let galley = page_painter.layout(t.text.clone(), font, color(t.rgba), t.width as f32 * s);
-                                page_painter.galley(at([t.x, t.y]), galley, color(t.rgba));
+                                zoom_text(&page_painter, at([t.x, t.y]), t.text.clone(), t.face == "mono", size, color(t.rgba), t.width as f32 * s, zooming);
                             }
                             Item::Shape(sh) => {
                                 let pts: Vec<Pos2> = sh.outline.iter().map(|p| at(*p)).collect();
@@ -1879,6 +1880,24 @@ fn pdf_key(path: &Path, bytes: &[u8]) -> u64 {
         chunk[..chunk.len().min(64)].hash(&mut h);
     }
     h.finish().max(1)
+}
+
+/// [text] at [pos], [size] points, wrapped at [wrap]. While [zooming] it is laid out at one of a few
+/// sizes and scaled to [size], so the font atlas is not filled anew every frame (see zoomtext.rs).
+#[allow(clippy::too_many_arguments)]
+fn zoom_text(painter: &egui::Painter, pos: Pos2, text: String, mono: bool, size: f32, c: Color32, wrap: f32, zooming: bool) {
+    let q = crate::zoomtext::layout_size(size, zooming);
+    let font = if mono { FontId::monospace(q) } else { FontId::proportional(q) };
+    let k = if q > 0.0 { size / q } else { 1.0 };
+    let galley = painter.layout(text, font, c, wrap / k);
+    if k == 1.0 {
+        painter.galley(pos, galley, c);
+        return;
+    }
+    let mut shape = Shape::galley(pos, galley, c);
+    let t = pos.to_vec2();
+    shape.transform(egui::emath::TSTransform::from_translation(t) * egui::emath::TSTransform::from_scaling(k) * egui::emath::TSTransform::from_translation(-t));
+    painter.add(shape);
 }
 
 /// [v] rounded to the nearest quarter octave (steps of 2^(1/4) ≈ 19 %).
