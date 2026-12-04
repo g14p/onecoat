@@ -12,8 +12,8 @@ is updated.
 | **section** | The user's word for a **subfolder inside the loaded folder**, the way OneNote calls its sections. Same thing as a folder in the left list. | A *page* or a *note*. |
 | **note** | One file in a folder: an `.xnote` (with pages) or an `.xcanvas` (a canvas). Shown in the middle list. OneNote calls it a *page*. | A *page* of a note. |
 | **page** | One page **inside** an `.xnote` file (the A4 sheets stacked one under another). When "page" seems to mean a whole note (the OneNote sense), Claude asks or points it out. | A *note* (the whole file). |
-| **canvas** | An `.xcanvas` note: one endless area with no pages, growing in every direction as you draw past its edges. What **+ Add note** makes by default. | A *page*. |
-| **paged note** | An `.xnote`: a note made of pages (blank, or one per page of an imported PDF). Made from the right-click menu of **+ Add note**. | |
+| **canvas** | An `.xcanvas` note: one endless area with no pages, growing in every direction as you draw past its edges. Holds no typed text. Made from the right-click menu of **+ Add note**. | A *page*. |
+| **paged note** | An `.xnote`: a note made of pages (blank, or one per page of an imported PDF). What **+ Add note** makes: one A4 landscape page. | |
 | **PDF note** | A paged note made by importing a PDF: a page per PDF page, the PDF kept inside the note. | The PDF file itself. |
 | **template** | An `.xtemplate`: a page background (ruling, planner layout, cover) carried inside a note. | The built-in rulings (lines, dots, grid). |
 | **item** | One thing on a page or canvas: a stroke, text box, picture, shape, tape. | |

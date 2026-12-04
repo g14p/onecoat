@@ -1311,17 +1311,21 @@ impl App {
             let add = add_row(ui, self.tr("Add note", "Notiz hinzufügen"));
             let tip = format!(
                 "{} ({})",
-                self.tr("A new canvas to draw on, endless in every direction. Right-click: a note with pages, or import a PDF", "Eine neue Leinwand, endlos in alle Richtungen. Rechtsklick: Notiz mit Seiten oder PDF importieren"),
+                self.tr("A new note with a landscape A4 page, for typing and drawing. Right-click: an upright A4 note, a canvas, or import a PDF", "Eine neue Notiz mit einer A4-Seite im Querformat, zum Tippen und Zeichnen. Rechtsklick: A4 hochkant, Leinwand oder PDF importieren"),
                 self.settings.binding(Action::NewNote).label()
             );
             add.context_menu(|ui| {
-                if ui.button(self.tr("New canvas", "Neue Leinwand")).clicked() {
+                if ui.button(self.tr("New note (A4 landscape)", "Neue Notiz (A4 quer)")).clicked() {
+                    ui.close();
+                    self.new_note(ctx, true);
+                }
+                if ui.button(self.tr("New note (A4 upright)", "Neue Notiz (A4 hochkant)")).clicked() {
+                    ui.close();
+                    self.new_note(ctx, false);
+                }
+                if ui.button(self.tr("New canvas (no typed text)", "Neue Leinwand (ohne getippten Text)")).clicked() {
                     ui.close();
                     self.new_canvas(ctx);
-                }
-                if ui.button(self.tr("New note with pages", "Neue Notiz mit Seiten")).clicked() {
-                    ui.close();
-                    self.new_note(ctx);
                 }
                 if ui.button(self.tr("Import PDF…", "PDF importieren…")).clicked() {
                     ui.close();
@@ -1329,7 +1333,7 @@ impl App {
                 }
             });
             if add.on_hover_text(tip).clicked() {
-                self.new_canvas(ctx);
+                self.new_note(ctx, true);
             }
             ui.add_space(4.0);
             if notes.is_empty() {
@@ -2924,7 +2928,7 @@ impl App {
             Action::InsertPicture if has_note => self.ask_picture(),
             Action::InsertPage if has_note => self.insert_page(),
             Action::DeletePage if has_note => self.delete_page(),
-            Action::NewNote => self.new_canvas(ctx),
+            Action::NewNote => self.new_note(ctx, true),
             Action::NewFolder => self.new_folder(),
             Action::ToggleSidebar => self.toggle_sidebar(),
             Action::FindNotes => self.open_find(),
@@ -3051,7 +3055,7 @@ impl App {
         }
     }
 
-    /// "+ Add note" (and Ctrl+N): an empty infinite canvas in the folder chosen.
+    /// Right-click on "+ Add note": an empty infinite canvas in the folder chosen.
     fn new_canvas(&mut self, ctx: &egui::Context) {
         let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         match crate::create::write_canvas(&self.target_folder(), self.tr("Untitled", "Unbenannt"), &crate::create::blank_canvas(&created)) {
@@ -3060,10 +3064,12 @@ impl App {
         }
     }
 
-    /// Right-click on "+ Add note": an empty note with one A4 page, in the folder chosen.
-    fn new_note(&mut self, ctx: &egui::Context) {
+    /// "+ Add note" (Ctrl+N): an empty note with one A4 page, landscape unless [landscape] is
+    /// false (right-click), in the folder chosen.
+    fn new_note(&mut self, ctx: &egui::Context, landscape: bool) {
         let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        match crate::create::write_note(&self.target_folder(), self.tr("Untitled", "Unbenannt"), &crate::create::blank_note(&created)) {
+        let bytes = if landscape { crate::create::blank_note(&created) } else { crate::create::blank_portrait_note(&created) };
+        match crate::create::write_note(&self.target_folder(), self.tr("Untitled", "Unbenannt"), &bytes) {
             Ok(p) => self.show_new_note(ctx, p, true),
             Err(e) => self.status = format!("Cannot add a note: {e}"),
         }

@@ -35,9 +35,23 @@ pub fn blank_canvas(created: &str) -> Vec<u8> {
     zip(&m, None)
 }
 
-/// A note with one empty A4 page. [created] is an ISO 8601 time.
+/// What "+ Add note" makes: a note with one empty landscape A4 page (297 × 210 mm). Pages added
+/// to it, here or in the xnotes app (`new_page_size`), are landscape A4 too. [created] is an
+/// ISO 8601 time.
 pub fn blank_note(created: &str) -> Vec<u8> {
-    zip(&manifest(created, false, vec![json!({"width": A4.0, "height": A4.1, "pdf_page": null, "items": []})]), None)
+    a4_note(created, true)
+}
+
+/// A note with one empty upright A4 page (210 × 297 mm).
+pub fn blank_portrait_note(created: &str) -> Vec<u8> {
+    a4_note(created, false)
+}
+
+fn a4_note(created: &str, landscape: bool) -> Vec<u8> {
+    let (w, h) = if landscape { (A4.1, A4.0) } else { A4 };
+    let mut m = manifest(created, false, vec![json!({"width": w, "height": h, "pdf_page": null, "items": []})]);
+    m["new_page_size"] = json!({"size": "a4", "orientation": if landscape { "landscape" } else { "portrait" }, "custom_width_mm": 210.0, "custom_height_mm": 297.0});
+    zip(&m, None)
 }
 
 /// A note showing [pdf]: a page per PDF page, its size the PDF page's at [DPI].

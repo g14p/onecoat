@@ -1,6 +1,6 @@
 //! New notes, notes from a PDF, and new folders (the "+ Add note" / "+ Add folder" buttons).
 
-use onecoat_viewer::create::{blank_note, free_name, new_folder, pdf_note, write_note};
+use onecoat_viewer::create::{blank_note, blank_portrait_note, free_name, new_folder, pdf_note, write_note};
 use onecoat_viewer::note::Note;
 use std::path::PathBuf;
 
@@ -14,10 +14,15 @@ fn tmp(name: &str) -> PathBuf {
 }
 
 #[test]
-fn a_blank_note_is_one_a4_page() {
-    let n = Note::from_bytes(&blank_note("2026-12-04T10:00:00Z")).unwrap();
+fn a_blank_note_is_one_landscape_a4_page() {
+    let bytes = blank_note("2026-12-04T10:00:00Z");
+    let n = Note::from_bytes(&bytes).unwrap();
     assert_eq!(n.pages.len(), 1);
-    assert!((n.pages[0].width - 1240.157).abs() < 0.01 && (n.pages[0].height - 1753.937).abs() < 0.01);
+    assert!((n.pages[0].width - 1753.937).abs() < 0.01 && (n.pages[0].height - 1240.157).abs() < 0.01, "297 x 210 mm at 150 dpi");
+    // The xnotes app adds pages to it in the same size and orientation.
+    let doc = onecoat_viewer::doc::Doc::from_bytes(&bytes).unwrap();
+    assert_eq!(doc.manifest["new_page_size"]["size"], "a4");
+    assert_eq!(doc.manifest["new_page_size"]["orientation"], "landscape");
     assert_eq!(n.created.as_deref(), Some("2026-12-04T10:00:00Z"));
     assert!(n.pdf.is_none());
     assert_eq!(n.dpi, 150.0);
@@ -85,4 +90,24 @@ fn new_folders_get_free_names_and_show_in_the_library() {
     let lib = onecoat_viewer::library::scan(&d);
     let names: Vec<&str> = lib.children.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["New folder", "New folder 2"]);
+}
+
+#[test]
+fn a_portrait_note_is_one_upright_a4_page() {
+    let bytes = blank_portrait_note("x");
+    let n = Note::from_bytes(&bytes).unwrap();
+    assert!((n.pages[0].width - 1240.157).abs() < 0.01 && (n.pages[0].height - 1753.937).abs() < 0.01);
+    let doc = onecoat_viewer::doc::Doc::from_bytes(&bytes).unwrap();
+    assert_eq!(doc.manifest["new_page_size"]["orientation"], "portrait");
+}
+
+#[test]
+fn a_blank_note_takes_text_boxes() {
+    // The reason new notes have pages: typed text (a canvas has none in the xnotes app).
+    let mut doc = onecoat_viewer::doc::Doc::from_bytes(&blank_note("x")).unwrap();
+    assert!(!doc.is_canvas());
+    let text = serde_json::json!({"kind": "text", "x": 100, "y": 100, "width": 400, "text": "Hallo"});
+    onecoat_viewer::ops::Op::Add { page: 0, at: 0, item: text }.apply(&mut doc).unwrap();
+    let back = Note::from_bytes(&doc.to_bytes().unwrap()).unwrap();
+    assert_eq!(back.pages[0].items.len(), 1);
 }

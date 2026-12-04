@@ -51,8 +51,8 @@ OneCoat is laid out like OneNote, with one difference in naming:
 
 A note is either a **canvas** (`.xcanvas`): one endless area that grows in every direction,
 like a OneNote page, or a **note with pages** (`.xnote`): sheets stacked one under another, as
-a PDF's pages are. **+ Add note** makes a canvas; its right-click menu makes a note with pages or
-imports a PDF. The terms are listed in [GLOSSARY.md](GLOSSARY.md).
+a PDF's pages are. **+ Add note** makes a note with one landscape A4 page, for typing and
+drawing; its right-click menu makes an upright A4 note or a canvas, or imports a PDF. The terms are listed in [GLOSSARY.md](GLOSSARY.md).
 
 ## What it shows
 
@@ -122,7 +122,7 @@ Moving around works like in the xnotes app:
 | **Picture…** (I) | Inserts PNG, JPEG or WebP; so does dropping a picture file. Pictures are stored as PNG, as xnotes does |
 | **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
 | **Delete page** (Shift+D) | Deletes the page in view; Undo brings it back. A note keeps at least one page |
-| **+ Add note** (Ctrl+N) | A new empty **canvas** in the folder chosen, its name ready to be typed. Right-click it for a **new note with pages** (one A4 page to start) or to **import a PDF** (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too. Where the desktop has no file dialog, a built-in one opens |
+| **+ Add note** (Ctrl+N) | A new note with one empty **A4 landscape** page in the folder chosen, its name ready to be typed; pages added to it are landscape A4 too. Right-click it for an **A4 upright** note, a **canvas** (no typed text) or to **import a PDF** (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too. Where the desktop has no file dialog, a built-in one opens |
 | **+ Add folder** (Ctrl+Shift+N) | A new folder inside the one chosen, its name ready to be typed |
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch) |

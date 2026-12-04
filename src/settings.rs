@@ -106,7 +106,7 @@ impl Action {
             Action::Settings => "Settings",
             Action::Fullscreen => "Full screen",
             Action::DeletePage => "Delete the page in view",
-            Action::NewNote => "Add note (a new canvas)",
+            Action::NewNote => "Add note (A4 landscape)",
             Action::NewFolder => "New folder",
             Action::ToggleSidebar => "Show or hide the folder and note lists",
             Action::FindNotes => "Find notes in the folder",
