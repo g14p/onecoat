@@ -187,7 +187,7 @@ the direction, not current work.
 
 ### 4.6 Version number in Settings
 - **Request** (Dec 4): Show the version number in the settings.
-- **Change (awaiting the owner's test)**: the first line of the Settings window reads "OneCoat 0.11.0" (from `Cargo.toml`), in
+- **Change (awaiting the owner's test)**: the first line of the Settings window reads "OneCoat <version>", e.g. "OneCoat 0.12.0" (from `Cargo.toml`), in
   the accent colour.
 
 ### 4.7 Canvases
