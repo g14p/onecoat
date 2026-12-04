@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! OneCoat's settings (Ctrl+,): the sync mode, scrolling, debug options and the keyboard
+//! shortcuts, kept in `$XDG_CONFIG_HOME/onecoat/settings.json`. Unknown or broken entries fall
+//! back to their defaults, so a hand-edited file never stops the app from starting.
+
+use eframe::egui::{Key, Modifiers};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Something a shortcut does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Action {
+    Hand,
+    Lasso,
+    Text,
+    InsertPicture,
+    InsertPage,
+    ScrollLeft,
+    ScrollDown,
+    ScrollUp,
+    ScrollRight,
+    Search,
+    SearchSlash,
+    Undo,
+    Redo,
+    Save,
+    Settings,
+    Fullscreen,
+}
+
+impl Action {
+    pub const ALL: [Action; 16] = [
+        Action::Hand,
+        Action::Lasso,
+        Action::Text,
+        Action::InsertPicture,
+        Action::InsertPage,
+        Action::ScrollLeft,
+        Action::ScrollDown,
+        Action::ScrollUp,
+        Action::ScrollRight,
+        Action::Search,
+        Action::SearchSlash,
+        Action::Undo,
+        Action::Redo,
+        Action::Save,
+        Action::Settings,
+        Action::Fullscreen,
+    ];
+
+    /// Its name in settings.json.
+    pub fn id(self) -> &'static str {
+        match self {
+            Action::Hand => "hand",
+            Action::Lasso => "lasso",
+            Action::Text => "text",
+            Action::InsertPicture => "insert_picture",
+            Action::InsertPage => "insert_page",
+            Action::ScrollLeft => "scroll_left",
+            Action::ScrollDown => "scroll_down",
+            Action::ScrollUp => "scroll_up",
+            Action::ScrollRight => "scroll_right",
+            Action::Search => "search",
+            Action::SearchSlash => "search_alt",
+            Action::Undo => "undo",
+            Action::Redo => "redo",
+            Action::Save => "save",
+            Action::Settings => "settings",
+            Action::Fullscreen => "fullscreen",
+        }
+    }
+
+    /// Its name in the settings window.
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::Hand => "Hand tool",
+            Action::Lasso => "Lasso tool",
+            Action::Text => "Text tool",
+            Action::InsertPicture => "Insert picture",
+            Action::InsertPage => "Insert empty page",
+            Action::ScrollLeft => "Scroll left",
+            Action::ScrollDown => "Scroll down",
+            Action::ScrollUp => "Scroll up",
+            Action::ScrollRight => "Scroll right",
+            Action::Search => "Search",
+            Action::SearchSlash => "Search (second key)",
+            Action::Undo => "Undo",
+            Action::Redo => "Redo",
+            Action::Save => "Save (manual saving)",
+            Action::Settings => "Settings",
+            Action::Fullscreen => "Full screen",
+        }
+    }
+
+    pub fn default_binding(self) -> Binding {
+        let k = |key| Binding { key, ctrl: false, shift: false, alt: false };
+        let ctrl = |key| Binding { key, ctrl: true, shift: false, alt: false };
+        match self {
+            Action::Hand => k(Key::V),
+            Action::Lasso => k(Key::S),
+            Action::Text => k(Key::T),
+            Action::InsertPicture => k(Key::I),
+            Action::InsertPage => Binding { key: Key::I, ctrl: false, shift: true, alt: false },
+            Action::ScrollLeft => k(Key::H),
+            Action::ScrollDown => k(Key::J),
+            Action::ScrollUp => k(Key::K),
+            Action::ScrollRight => k(Key::L),
+            Action::Search => ctrl(Key::F),
+            Action::SearchSlash => k(Key::Slash),
+            Action::Undo => ctrl(Key::Z),
+            Action::Redo => ctrl(Key::Y),
+            Action::Save => ctrl(Key::S),
+            Action::Settings => ctrl(Key::Comma),
+            Action::Fullscreen => k(Key::F11),
+        }
+    }
+
+    fn from_id(s: &str) -> Option<Action> {
+        Action::ALL.into_iter().find(|a| a.id() == s)
+    }
+}
+
+/// A key with the modifiers that must be held with it (Ctrl stands for Cmd on a Mac).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Binding {
+    pub key: Key,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// Keys typed with Shift on some keyboards ("/" is Shift+7 on a German one): Shift does not
+/// count for them unless the binding asks for it.
+fn symbol(key: Key) -> bool {
+    let s = key.symbol_or_name();
+    let mut c = s.chars();
+    matches!((c.next(), c.next()), (Some(ch), None) if !ch.is_alphanumeric()) && !matches!(key, Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight)
+}
+
+impl Binding {
+    /// "Ctrl+Shift+I", "J", "/", "Ctrl+,".
+    pub fn parse(s: &str) -> Option<Binding> {
+        let s = s.trim();
+        // The key is after the last "+", unless the key itself is "+".
+        let (mods, key) = match s.strip_suffix("++") {
+            Some(m) => (m, "+"),
+            None => match s.rfind('+') {
+                Some(i) if i + 1 < s.len() => (&s[..i], &s[i + 1..]),
+                _ => ("", s),
+            },
+        };
+        let key = Key::from_name(key.trim())?;
+        let mut b = Binding { key, ctrl: false, shift: false, alt: false };
+        for m in mods.split('+').map(str::trim).filter(|m| !m.is_empty()) {
+            match m.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" | "cmd" | "command" => b.ctrl = true,
+                "shift" => b.shift = true,
+                "alt" | "option" => b.alt = true,
+                _ => return None,
+            }
+        }
+        Some(b)
+    }
+
+    pub fn label(&self) -> String {
+        let mut s = String::new();
+        if self.ctrl {
+            s.push_str("Ctrl+");
+        }
+        if self.alt {
+            s.push_str("Alt+");
+        }
+        if self.shift {
+            s.push_str("Shift+");
+        }
+        s.push_str(self.key.symbol_or_name());
+        s
+    }
+
+    /// Whether [key] pressed with [m] is this binding (modifiers exactly, but see [symbol]).
+    pub fn matches(&self, key: Key, m: Modifiers) -> bool {
+        let ctrl = m.ctrl || m.command || m.mac_cmd;
+        key == self.key && ctrl == self.ctrl && m.alt == self.alt && (m.shift == self.shift || (!self.shift && symbol(key)))
+    }
+
+    /// From a key press, for "press the new shortcut". Plain modifier keys give None.
+    pub fn from_press(key: Key, m: Modifiers) -> Binding {
+        Binding { key, ctrl: m.ctrl || m.command || m.mac_cmd, shift: m.shift, alt: m.alt }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    /// Smart sync (merging changes from other devices, saving on its own) or manual saving.
+    pub smart_sync: bool,
+    /// Wheel, touchpad and keys scroll this many times as far.
+    pub scroll_speed: f32,
+    /// Debug mode: the smoothing below can be changed, and the input is logged on the terminal.
+    pub debug: bool,
+    /// Smoothing of touchpad scrolling and zooming: time constant per stage (ms), and stages.
+    pub scroll_smoothing_ms: f32,
+    pub zoom_smoothing_ms: f32,
+    pub smoothing_stages: usize,
+    keys: BTreeMap<Action, Binding>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            smart_sync: true,
+            scroll_speed: 1.0,
+            debug: false,
+            scroll_smoothing_ms: (crate::view::SCROLL_TAU * 1000.0) as f32,
+            zoom_smoothing_ms: (crate::view::ZOOM_TAU * 1000.0) as f32,
+            smoothing_stages: crate::view::STAGES,
+            keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
+        }
+    }
+}
+
+pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=4.0;
+pub const SMOOTHING_RANGE: std::ops::RangeInclusive<f32> = 0.0..=120.0;
+
+impl Settings {
+    pub fn default_file() -> Option<PathBuf> {
+        crate::recent::Recent::default_file().map(|f| f.with_file_name("settings.json"))
+    }
+
+    pub fn binding(&self, a: Action) -> Binding {
+        self.keys.get(&a).copied().unwrap_or_else(|| a.default_binding())
+    }
+
+    /// Give [a] the shortcut [b]. An action that had [b] before gets [a]'s old shortcut instead
+    /// (they swap), and is returned.
+    pub fn set_binding(&mut self, a: Action, b: Binding) -> Option<Action> {
+        let old = self.binding(a);
+        let other = Action::ALL.into_iter().find(|x| *x != a && self.binding(*x) == b);
+        if let Some(o) = other {
+            self.keys.insert(o, old);
+        }
+        self.keys.insert(a, b);
+        other
+    }
+
+    pub fn reset_keys(&mut self) {
+        self.keys = Action::ALL.iter().map(|a| (*a, a.default_binding())).collect();
+    }
+
+    /// The action [key] with [m] triggers, if any.
+    pub fn action_for(&self, key: Key, m: Modifiers) -> Option<Action> {
+        // A binding with more modifiers wins ("Shift+I" over "I").
+        let mut hits: Vec<(Action, Binding)> = Action::ALL.into_iter().map(|a| (a, self.binding(a))).filter(|(_, b)| b.matches(key, m)).collect();
+        hits.sort_by_key(|(_, b)| std::cmp::Reverse(b.ctrl as u8 + b.shift as u8 + b.alt as u8));
+        hits.first().map(|(a, _)| *a)
+    }
+
+    pub fn to_json(&self) -> Value {
+        let keys: Map<String, Value> = self.keys.iter().map(|(a, b)| (a.id().to_string(), json!(b.label()))).collect();
+        json!({
+            "version": 1,
+            "smart_sync": self.smart_sync,
+            "scroll_speed": self.scroll_speed,
+            "debug": self.debug,
+            "scroll_smoothing_ms": self.scroll_smoothing_ms,
+            "zoom_smoothing_ms": self.zoom_smoothing_ms,
+            "smoothing_stages": self.smoothing_stages,
+            "shortcuts": keys,
+        })
+    }
+
+    /// Settings from JSON; anything missing or broken keeps its default.
+    pub fn from_json(v: &Value) -> Settings {
+        let mut s = Settings::default();
+        let f = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
+        if let Some(b) = v.get("smart_sync").and_then(Value::as_bool) {
+            s.smart_sync = b;
+        }
+        if let Some(b) = v.get("debug").and_then(Value::as_bool) {
+            s.debug = b;
+        }
+        if let Some(x) = f("scroll_speed") {
+            s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());
+        }
+        if let Some(x) = f("scroll_smoothing_ms") {
+            s.scroll_smoothing_ms = (x as f32).clamp(*SMOOTHING_RANGE.start(), *SMOOTHING_RANGE.end());
+        }
+        if let Some(x) = f("zoom_smoothing_ms") {
+            s.zoom_smoothing_ms = (x as f32).clamp(*SMOOTHING_RANGE.start(), *SMOOTHING_RANGE.end());
+        }
+        if let Some(x) = f("smoothing_stages") {
+            s.smoothing_stages = (x as usize).clamp(1, 4);
+        }
+        if let Some(keys) = v.get("shortcuts").and_then(Value::as_object) {
+            for (id, b) in keys {
+                if let (Some(a), Some(b)) = (Action::from_id(id), b.as_str().and_then(Binding::parse)) {
+                    s.set_binding(a, b);
+                }
+            }
+        }
+        s
+    }
+
+    pub fn load(path: &Path) -> Settings {
+        std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| Settings::from_json(&v)).unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let tmp = path.with_extension("json.part");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.to_json()).unwrap_or_default())?;
+        std::fs::rename(tmp, path)
+    }
+}

@@ -17,7 +17,7 @@
       packages = forAll (pkgs: rec {
         onecoat-viewer = pkgs.rustPlatform.buildRustPackage {
           pname = "onecoat-viewer";
-          version = "0.6.0";
+          version = "0.7.0";
           # Only what the build reads: a cargo build (target/), a README edit or a flake.lock change
           # leaves this the same, so `nix run .` reuses the finished build instead of compiling again.
           src = pkgs.lib.fileset.toSource {
@@ -30,6 +30,7 @@
           postInstall = ''
             install -Dm644 assets/onecoat-viewer.desktop $out/share/applications/onecoat-viewer.desktop
             install -Dm644 assets/onecoat-viewer.svg $out/share/icons/hicolor/scalable/apps/onecoat-viewer.svg
+            install -Dm644 assets/onecoat-viewer.png $out/share/icons/hicolor/256x256/apps/onecoat-viewer.png
           '';
           postFixup = ''
             wrapProgram $out/bin/onecoat-viewer \

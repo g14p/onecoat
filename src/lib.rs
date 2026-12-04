@@ -6,10 +6,12 @@
 // License, or (at your option) any later version. It is distributed WITHOUT ANY WARRANTY; see the
 // LICENSE file for details.
 
-//! onecoat-viewer: a native, read-only viewer for xnotes `.xnote` files that refreshes itself when
-//! the folder changes. The parts the window is built from are here, each testable on its own:
-//! [note] reads a file, [ink] shapes strokes, [library] lists folders, [watch] notices changes.
+//! onecoat-viewer: a native editor for xnotes `.xnote` files that keeps in step with the folder as
+//! it changes. The parts the window is built from are here, each testable on its own: [note] reads
+//! a file, [ink] shapes strokes, [library] lists folders, [watch] notices changes, [sync] merges
+//! what other devices change, [view] and [smooth] scroll and zoom, [settings] and [search].
 
+pub mod desktop;
 pub mod ink;
 pub mod inkwork;
 pub mod library;
@@ -28,3 +30,7 @@ pub mod browse;
 pub mod recent;
 pub mod select;
 pub mod view;
+pub mod smooth;
+pub mod settings;
+pub mod search;
+pub mod when;

@@ -128,8 +128,8 @@ mod wayland {
     }
 
     pub fn listen(display: *mut std::ffi::c_void, tx: Sender<PinchEvent>, wake: Wake) -> Result<(), String> {
-        // Safety: the display belongs to the window, which outlives the app and so this thread's
-        // use of it (the thread ends when the app's receiver is dropped or the connection closes).
+        // Safety: the display belongs to the window. This thread only reads events from it while
+        // it is open, and never frees anything on it (see the end of the thread).
         let backend = unsafe { Backend::from_foreign_display(display.cast()) };
         let conn = Connection::from_backend(backend);
         let mut queue = conn.new_event_queue::<State>();
@@ -144,6 +144,12 @@ mod wayland {
             .name("pinch".into())
             .spawn(move || {
                 while state.alive && queue.blocking_dispatch(&mut state).is_ok() {}
+                // The loop ends when the window closes. Its display may be disconnected already,
+                // and destroying our proxies, queue or connection now would make libwayland touch
+                // freed memory (a crash on exit, seen on KDE). Leave them: the process is ending.
+                std::mem::forget(state);
+                std::mem::forget(queue);
+                std::mem::forget(conn);
             })
             .map_err(|e| e.to_string())?;
         Ok(())

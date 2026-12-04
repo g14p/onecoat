@@ -1,54 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keeping an open note and its file in step: the editor's only way to load and save. Kept apart
 //! on purpose, so a later sync design can replace what is in here without touching the editor
-//! (see README.md next to this file for the contract).
+//! (README.md next to this file is the contract; ../../sync_concept.md the design).
 //!
-//! The rule today: edits are written shortly after they are made. Whenever the file turns out to
-//! have changed underneath (another app, another device through the cloud folder), the edits not
-//! yet written are replayed on top of the new file ([Merger], [rebase::Rebase]). Where both sides
-//! changed the same item, nothing is written until the user picks a side ([Session::resolve]) or
-//! keeps both ([Session::keep_both]).
+//! Smart mode: edits are saved shortly after they are made. Whenever the file turns out to have
+//! changed (another device, through the synced folder), the version it grew from is looked up in
+//! the history and the two are merged three-way ([merge]). Where both changed the same thing
+//! differently, both are kept and listed as [Conflict]s, which never block editing.
+//!
+//! Manual mode: nothing is merged or saved on its own; [Session::force_save] writes over the file.
 
-pub mod rebase;
+pub mod copies;
+pub mod history;
+pub mod merge;
 pub mod store;
+pub mod text;
 
+pub use history::History;
+pub use merge::{Base, Conflict};
 pub use store::{FileStore, MemoryStore, Stamp, Store};
 
 use crate::doc::Doc;
 use crate::ops::{apply_all, locate, Op};
-use serde_json::Value;
+use history::now_ms;
+use merge::{close, fnv, merge3};
 
-/// Two sides' edits to one item that cannot both be kept.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Conflict {
-    /// The page, as it was numbered when the edit was made.
-    pub page: usize,
-    /// The item as it was before either side changed it (None: added here).
-    pub base: Option<Value>,
-    /// The item as edited here (None: deleted here).
-    pub mine: Option<Value>,
-    /// The item as the file has it now (None: deleted there, or its page is gone), and where.
-    pub theirs: Option<Value>,
-    pub theirs_at: usize,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Save on its own, merge what other devices change (the default).
+    Smart,
+    /// Save with Ctrl+S, over whatever the file holds.
+    Manual,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
     Mine,
     Theirs,
-}
-
-/// A merge: the new file with the edits that could be replayed, as replayed, and the rest.
-pub struct Merged {
-    pub doc: Doc,
-    pub applied: Vec<Op>,
-    pub conflicts: Vec<Conflict>,
-}
-
-/// How unsaved edits are carried over onto a file that changed: [base] is the file they were made
-/// on, [theirs] the file now, [mine] the edits in order.
-pub trait Merger: Send {
-    fn merge(&self, base: &Doc, theirs: &Doc, mine: &[Op]) -> Merged;
+    Both,
 }
 
 /// What a check or a save did.
@@ -58,64 +47,80 @@ pub enum Outcome {
     Unchanged,
     /// The edits were written.
     Saved,
-    /// The file changed and there was nothing unsaved here: the note now shows the file.
+    /// The note now shows the file as it is (it changed, and nothing here needed merging).
     Reloaded,
-    /// The file changed, and the unsaved edits were replayed on it (and written, by a save).
-    Rebased,
-    /// The file changed, and this many edits clash with it: nothing is written until resolved.
-    Conflicts(usize),
+    /// The file changed and was merged with the edits here; this many items are in conflict.
+    Merged(usize),
+    /// Manual mode: the file changed while there are unsaved edits here; nothing was merged.
+    ChangedOnDisk,
+    /// The file is gone (deleted or renamed elsewhere).
+    Gone,
     /// The file cannot be read as a note right now (most likely still arriving): try again soon.
     Busy(String),
     Error(String),
 }
 
-struct Question {
-    /// The file as it is now, and its identity.
-    theirs_hash: u64,
-    theirs_stamp: Option<Stamp>,
-    /// Everything as edited here, for keeping both.
-    mine: Doc,
-    merged: Doc,
-    applied: Vec<Op>,
-    conflicts: Vec<Conflict>,
-}
-
 pub struct Session {
     store: Box<dyn Store>,
-    merger: Box<dyn Merger>,
-    /// The note as shown and edited: the file as last read or written, plus [pending].
+    history: History,
+    mode: Mode,
+    /// The note as shown and edited.
     doc: Doc,
-    /// Edits not in the file yet, in order.
-    pending: Vec<Op>,
+    dirty: bool,
+    /// The file as last read or written, and its hash and stamp.
+    base: Base,
     hash: u64,
     stamp: Option<Stamp>,
+    /// Manual mode: a version on disk already reported (not merged, not to report again).
+    seen: Option<u64>,
+    gone: bool,
     undo: Vec<Vec<Op>>,
     redo: Vec<Vec<Op>>,
-    question: Option<Question>,
+    conflicts: Vec<Conflict>,
+    notices: Vec<String>,
+    /// The last merge, while nothing was edited since: mine before it, and theirs.
+    before_merge: Option<(Doc, Doc, u64)>,
     /// Counts every change to [doc], so the window knows when to redraw what.
     version: u64,
     /// The pages the last edit, undo or redo changed.
     touched: Vec<usize>,
 }
 
-fn hash(bytes: &[u8]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut h);
-    h.finish()
+/// Same note: equal manifests (up to rounding), and the same bytes for every entry [b] has.
+fn same_note(a: &Doc, b: &Doc) -> bool {
+    close(&a.manifest, &b.manifest) && b.entries.iter().all(|e| a.asset(&e.name).is_some_and(|x| x == &e.data))
 }
 
 impl Session {
-    /// Open the note in [store], syncing by replaying edits ([rebase::Rebase]).
+    /// Open the note in [store], in smart mode, with a history in memory.
     pub fn open(store: Box<dyn Store>) -> Result<Session, String> {
-        Session::with_merger(store, Box::new(rebase::Rebase))
+        Session::open_with(store, History::memory(), Mode::Smart)
     }
 
-    pub fn with_merger(store: Box<dyn Store>, merger: Box<dyn Merger>) -> Result<Session, String> {
+    pub fn open_with(store: Box<dyn Store>, mut history: History, mode: Mode) -> Result<Session, String> {
         let stamp = store.stamp();
         let bytes = store.read().map_err(|e| e.to_string())?;
         let doc = Doc::from_bytes(&bytes)?;
-        Ok(Session { store, merger, doc, pending: vec![], hash: hash(&bytes), stamp, undo: vec![], redo: vec![], question: None, version: 0, touched: vec![] })
+        history.record(&doc, now_ms());
+        Ok(Session {
+            store,
+            history,
+            mode,
+            base: Base::of(&doc),
+            doc,
+            dirty: false,
+            hash: fnv(&bytes),
+            stamp,
+            seen: None,
+            gone: false,
+            undo: vec![],
+            redo: vec![],
+            conflicts: vec![],
+            notices: vec![],
+            before_merge: None,
+            version: 0,
+            touched: vec![],
+        })
     }
 
     pub fn doc(&self) -> &Doc {
@@ -131,53 +136,107 @@ impl Session {
         &self.touched
     }
 
-    fn touch(&mut self, ops: &[Op]) {
-        self.touched = ops.iter().filter_map(Op::page).collect();
-        self.touched.sort_unstable();
-        self.touched.dedup();
-    }
-
     /// Edits not written yet.
     pub fn dirty(&self) -> bool {
-        !self.pending.is_empty() || self.question.is_some()
+        self.dirty
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Switch modes. Unsaved edits stay; back in smart mode, a file that changed meanwhile is
+    /// merged at the next check.
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+        if self.seen.take().is_some() {
+            self.stamp = None; // the version reported but not taken is read again
+        }
+    }
+
+    /// Manual mode: the file changed under unsaved edits here.
+    pub fn changed_on_disk(&self) -> bool {
+        self.seen.is_some()
+    }
+
+    /// The file was not there at the last check.
+    pub fn gone(&self) -> bool {
+        self.gone
     }
 
     pub fn conflicts(&self) -> &[Conflict] {
-        self.question.as_ref().map_or(&[], |q| &q.conflicts)
+        &self.conflicts
+    }
+
+    /// Things the user should hear of since the last call (a change kept over a deletion, …).
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
 
     pub fn store(&self) -> &dyn Store {
         self.store.as_ref()
     }
 
-    /// Point the session at the note's new place (after a rename): what it holds is unchanged.
-    pub fn moved(&mut self, store: Box<dyn Store>) {
-        self.stamp = store.stamp();
-        self.store = store;
+    pub fn history(&mut self) -> &mut History {
+        &mut self.history
     }
 
-    /// Make an edit: [ops] together, undone together. Refused while a conflict is open.
-    pub fn edit(&mut self, ops: Vec<Op>) -> Result<(), String> {
-        if self.question.is_some() {
-            return Err("resolve the conflict with the other device's version first".into());
+    /// The hash of the file as last read or written (to find it again after a rename).
+    pub fn file_hash(&self) -> u64 {
+        self.hash
+    }
+
+    /// Of [paths], the one holding exactly the file as last read or written: where it went, when
+    /// it was renamed elsewhere (§8.3).
+    pub fn find_moved(&self, paths: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+        let len = self.stamp.map(|s| s.len);
+        paths.iter().find(|p| len.is_none_or(|l| std::fs::metadata(p).is_ok_and(|m| m.len() == l)) && std::fs::read(p).is_ok_and(|b| fnv(&b) == self.hash)).cloned()
+    }
+
+    /// Point the session at the note's new place (after a rename): what it holds is unchanged.
+    pub fn moved(&mut self, store: Box<dyn Store>) {
+        if let Some(p) = store.path() {
+            self.history.move_to(p);
         }
+        self.stamp = store.stamp();
+        self.store = store;
+        self.gone = false;
+    }
+
+    fn touch(&mut self, ops: &[Op]) {
+        if ops.iter().any(Op::is_page_op) {
+            self.touched = (0..self.doc.page_count()).collect();
+            return;
+        }
+        self.touched = ops.iter().filter_map(Op::page).collect();
+        self.touched.sort_unstable();
+        self.touched.dedup();
+    }
+
+    /// Make an edit: [ops] together, undone together.
+    pub fn edit(&mut self, ops: Vec<Op>) -> Result<(), String> {
         apply_all(&mut self.doc, &ops).map_err(|m| m.to_string())?;
         if !ops.is_empty() {
             self.touch(&ops);
-            self.pending.extend(ops.iter().cloned());
             self.undo.push(ops);
             self.redo.clear();
-            self.version += 1;
+            self.changed();
         }
         Ok(())
     }
 
+    fn changed(&mut self) {
+        self.dirty = true;
+        self.version += 1;
+        self.before_merge = None;
+    }
+
     pub fn can_undo(&self) -> bool {
-        self.question.is_none() && !self.undo.is_empty()
+        !self.undo.is_empty()
     }
 
     pub fn can_redo(&self) -> bool {
-        self.question.is_none() && !self.redo.is_empty()
+        !self.redo.is_empty()
     }
 
     pub fn undo(&mut self) -> bool {
@@ -189,188 +248,295 @@ impl Session {
     }
 
     fn step(&mut self, back: bool) -> bool {
-        if self.question.is_some() {
-            return false;
-        }
         let Some(ops) = (if back { self.undo.pop() } else { self.redo.pop() }) else { return false };
         let run: Vec<Op> = if back { ops.iter().rev().map(Op::inverse).collect() } else { ops.clone() };
         if apply_all(&mut self.doc, &run).is_err() {
-            return false; // the file changed under it since: this step cannot be undone any more
+            self.notices.push("That step was changed on another device and cannot be undone any more.".into());
+            return false;
         }
         self.touch(&run);
-        self.pending.extend(run);
         if back { self.redo.push(ops) } else { self.undo.push(ops) }
-        self.version += 1;
+        self.changed();
         true
     }
 
-    /// The file as the unsaved edits found it: the note with them taken back out.
-    fn base(&self) -> Doc {
-        let mut b = self.doc.clone();
-        for op in self.pending.iter().rev() {
-            let _ = op.inverse().apply(&mut b);
+    /// Undo and redo steps follow their pages to where a merge put them (§8.5).
+    fn remap(&mut self, map: &[Option<usize>]) {
+        let fix = |steps: &mut Vec<Vec<Op>>| {
+            steps.retain_mut(|ops| {
+                ops.iter_mut().all(|op| match op {
+                    Op::Add { page, .. } | Op::Remove { page, .. } | Op::Replace { page, .. } | Op::AddPage { at: page, .. } | Op::RemovePage { at: page, .. } => match map.get(*page).copied().flatten() {
+                        Some(p) => {
+                            *page = p;
+                            true
+                        }
+                        None => matches!(op, Op::AddPage { .. }),
+                    },
+                    Op::Asset { .. } => true,
+                })
+            })
+        };
+        fix(&mut self.undo);
+        fix(&mut self.redo);
+        for c in &mut self.conflicts {
+            match map.get(c.page).copied().flatten() {
+                Some(p) => c.page = p,
+                None => c.page = usize::MAX,
+            }
         }
-        b
+        self.conflicts.retain(|c| c.page != usize::MAX);
     }
 
-    /// Look at the file: reload it if it changed and nothing is unsaved here, replay the unsaved
-    /// edits on it if it changed and there are some, or open a conflict.
+    /// Show [doc], the file as it is: nothing here is unsaved after this.
+    fn take(&mut self, doc: Doc, hash: u64, stamp: Option<Stamp>) {
+        self.base = Base::of(&doc);
+        self.doc = doc;
+        (self.hash, self.stamp) = (hash, stamp);
+        self.dirty = false;
+        self.seen = None;
+        self.conflicts.clear();
+        self.before_merge = None;
+        self.version += 1;
+    }
+
+    /// Look at the file, and catch up with it if it changed (§8.2; in manual mode §3).
     pub fn check(&mut self) -> Outcome {
         let stamp = self.store.stamp();
-        let known = self.question.as_ref().map_or(self.stamp, |q| q.theirs_stamp);
-        if stamp.is_some() && stamp == known {
+        if stamp.is_some() && stamp == self.stamp && !self.gone {
             return Outcome::Unchanged;
         }
         let bytes = match self.store.read() {
             Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.gone = true;
+                return Outcome::Gone;
+            }
             Err(e) => return Outcome::Error(e.to_string()),
         };
-        let h = hash(&bytes);
-        if h == self.question.as_ref().map_or(self.hash, |q| q.theirs_hash) {
-            match &mut self.question {
-                Some(q) => q.theirs_stamp = stamp,
-                None => self.stamp = stamp,
-            }
+        self.gone = false;
+        let h = fnv(&bytes);
+        if h == self.hash || Some(h) == self.seen {
+            self.stamp = stamp;
             return Outcome::Unchanged;
         }
         let theirs = match Doc::from_bytes(&bytes) {
             Ok(d) => d,
             Err(e) => return Outcome::Busy(e),
         };
-        // An open question is asked again against the newest file.
-        let (base, pending) = match self.question.take() {
-            Some(q) => {
-                let mut b = q.mine.clone();
-                for op in self.pending.iter().rev() {
-                    let _ = op.inverse().apply(&mut b);
-                }
-                self.doc = q.mine;
-                (b, self.pending.clone())
+        if self.mode == Mode::Manual {
+            if self.dirty {
+                // Not in the history: nothing here is based on it, so it must not become an
+                // ancestor if smart sync is turned on and merges it later.
+                self.seen = Some(h);
+                self.stamp = stamp;
+                return Outcome::ChangedOnDisk;
             }
-            None => (self.base(), self.pending.clone()),
-        };
-        self.version += 1;
-        if pending.is_empty() {
-            self.doc = theirs;
-            (self.hash, self.stamp) = (h, stamp);
+            self.history.record(&theirs, now_ms());
+            self.take(theirs, h, stamp);
             return Outcome::Reloaded;
         }
-        let m = self.merger.merge(&base, &theirs, &pending);
-        if m.conflicts.is_empty() {
-            self.doc = m.doc;
-            self.pending = m.applied;
-            (self.hash, self.stamp) = (h, stamp);
-            self.undo.clear();
-            self.redo.clear();
-            Outcome::Rebased
-        } else {
-            let n = m.conflicts.len();
-            let mine = std::mem::replace(&mut self.doc, m.doc.clone());
-            self.question = Some(Question { theirs_hash: h, theirs_stamp: stamp, mine, merged: m.doc, applied: m.applied, conflicts: m.conflicts });
-            Outcome::Conflicts(n)
-        }
+        // Recorded only after merging: in the history before, theirs would be its own closest
+        // ancestor, and everything it changed would look unchanged.
+        let out = self.merge_in(&theirs);
+        self.history.record(&theirs, now_ms());
+        (self.hash, self.stamp) = (h, stamp);
+        self.base = Base::of(&theirs);
+        out
     }
 
-    /// Write the unsaved edits, after checking (and catching up with) the file.
+    /// Merge [theirs] into the note (§6), with the ancestor found in the history (§5.3).
+    fn merge_in(&mut self, theirs: &Doc) -> Outcome {
+        let mut cands = vec![self.base.clone()];
+        for (_, b) in self.history.versions(history::SEARCH) {
+            if !cands.contains(&b) {
+                cands.push(b);
+            }
+        }
+        let anc = history::choose(&cands, theirs).map_or_else(|| self.base.clone(), |i| cands[i].clone());
+        let r = merge3(&anc, theirs, &self.doc);
+        let was_dirty = self.dirty;
+        if r.failed {
+            // Safety net (§6.7): mine goes to a copy, theirs is shown.
+            let mine = self.doc.clone();
+            let saved = self.store.sibling("my version").and_then(|mut s| mine.to_bytes().ok().and_then(|b| s.write(&b).ok().map(|_| s.path().map(|p| p.display().to_string()))));
+            self.notices.push(match saved {
+                Some(Some(p)) => format!("The two versions could not be merged: yours is saved as {p}"),
+                _ => "The two versions could not be merged: yours is kept in a copy".into(),
+            });
+            let (h, st) = (self.hash, self.stamp);
+            self.take(theirs.clone(), h, st);
+            return Outcome::Reloaded;
+        }
+        self.remap(&r.page_map);
+        self.notices.extend(r.notices);
+        if same_note(theirs, &r.doc) {
+            self.doc = theirs.clone();
+            self.dirty = false;
+            self.version += 1;
+            self.before_merge = None;
+            return if was_dirty || !r.conflicts.is_empty() { Outcome::Merged(0) } else { Outcome::Reloaded };
+        }
+        let n = r.conflicts.len();
+        let mine = std::mem::replace(&mut self.doc, r.doc);
+        self.conflicts.extend(r.conflicts);
+        self.dirty = true;
+        self.version += 1;
+        self.before_merge = Some((mine, theirs.clone(), self.version));
+        Outcome::Merged(n)
+    }
+
+    /// Write the note (smart mode: after catching up with the file, §8.1; manual mode: nothing
+    /// is written on its own, so this only checks).
     pub fn save(&mut self) -> Outcome {
-        if let Some(q) = &self.question {
-            return Outcome::Conflicts(q.conflicts.len());
+        if self.mode == Mode::Manual {
+            return self.check();
         }
-        let checked = self.check();
-        match checked {
-            Outcome::Unchanged | Outcome::Rebased => {}
-            Outcome::Reloaded => return Outcome::Reloaded,
-            other => return other,
+        for _ in 0..3 {
+            let checked = self.check();
+            match checked {
+                Outcome::Busy(_) | Outcome::Error(_) | Outcome::Gone | Outcome::ChangedOnDisk => return checked,
+                _ => {}
+            }
+            if !self.dirty {
+                return checked;
+            }
+            // Changed again since it was read: catch up once more.
+            if self.store.stamp() != self.stamp {
+                continue;
+            }
+            return match self.write() {
+                Err(e) => Outcome::Error(e),
+                Ok(()) if matches!(checked, Outcome::Merged(_)) => checked,
+                Ok(()) => Outcome::Saved,
+            };
         }
-        if self.pending.is_empty() {
-            return checked;
+        Outcome::Busy("the file keeps changing".into())
+    }
+
+    /// Write the note over whatever the file holds now (manual saving; saving a note again that
+    /// was deleted elsewhere). A version this session never showed goes into the history first.
+    pub fn force_save(&mut self) -> Outcome {
+        if let Ok(bytes) = self.store.read() {
+            if fnv(&bytes) != self.hash {
+                if let Ok(d) = Doc::from_bytes(&bytes) {
+                    self.history.record(&d, now_ms());
+                }
+                let _ = self.history.stash(&bytes, "overwritten", now_ms());
+            }
         }
         match self.write() {
-            Err(e) => Outcome::Error(e),
-            Ok(()) if checked == Outcome::Rebased => Outcome::Rebased,
             Ok(()) => Outcome::Saved,
+            Err(e) => Outcome::Error(e),
         }
     }
 
     fn write(&mut self) -> Result<(), String> {
         let bytes = self.doc.to_bytes()?;
         self.store.write(&bytes).map_err(|e| format!("cannot save: {e}"))?;
-        self.hash = hash(&bytes);
+        self.hash = fnv(&bytes);
         self.stamp = self.store.stamp();
-        self.pending.clear();
+        self.base = Base::of(&self.doc);
+        self.history.record(&self.doc, now_ms());
+        self.dirty = false;
+        self.seen = None;
+        self.gone = false;
         Ok(())
     }
 
-    /// Answer the open conflicts, one [Choice] each in order (missing ones: theirs), and save.
-    pub fn resolve(&mut self, choices: &[Choice]) -> Outcome {
-        let Some(q) = self.question.take() else { return self.save() };
-        let mut doc = q.merged;
-        let mut ops = q.applied;
-        for (i, c) in q.conflicts.iter().enumerate() {
-            if choices.get(i) != Some(&Choice::Mine) {
-                continue;
-            }
-            let last = doc.page_count().saturating_sub(1);
-            let op = match (&c.mine, &c.theirs) {
-                (Some(m), Some(t)) => locate(doc.items(c.page), c.theirs_at, t).map(|at| Op::Replace { page: c.page, at, old: t.clone(), new: m.clone() }),
-                (None, Some(t)) => locate(doc.items(c.page), c.theirs_at, t).map(|at| Op::Remove { page: c.page, at, item: t.clone() }),
-                (Some(m), None) if doc.page_count() > 0 => {
-                    let page = c.page.min(last);
-                    Some(Op::Add { page, at: doc.items(page).len(), item: m.clone() })
+    /// Throw the edits here away and show the file (manual mode's "Reload").
+    pub fn reload(&mut self) -> Outcome {
+        let stamp = self.store.stamp();
+        match self.store.read() {
+            Ok(bytes) => match Doc::from_bytes(&bytes) {
+                Ok(d) => {
+                    self.take(d, fnv(&bytes), stamp);
+                    self.undo.clear();
+                    self.redo.clear();
+                    Outcome::Reloaded
                 }
-                _ => None,
-            };
-            if let Some(op) = op {
-                if op.apply(&mut doc).is_ok() {
-                    ops.push(op);
-                }
-            }
-        }
-        self.doc = doc;
-        self.pending = ops;
-        (self.hash, self.stamp) = (q.theirs_hash, q.theirs_stamp);
-        self.undo.clear();
-        self.redo.clear();
-        self.version += 1;
-        if self.pending.is_empty() {
-            return Outcome::Saved;
-        }
-        match self.save() {
-            Outcome::Rebased => Outcome::Saved,
-            other => other,
+                Err(e) => Outcome::Busy(e),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Outcome::Gone,
+            Err(e) => Outcome::Error(e.to_string()),
         }
     }
 
-    /// Settle the open conflicts by keeping both versions: everything as edited here goes to
-    /// [copy] (a new file), and this note becomes the other device's version.
-    pub fn keep_both(&mut self, copy: &mut dyn Store) -> Outcome {
-        let Some(q) = self.question.take() else { return Outcome::Unchanged };
-        let written = q.mine.to_bytes().and_then(|b| copy.write(&b).map_err(|e| e.to_string()));
-        if let Err(e) = written {
-            self.question = Some(q);
+    /// Settle conflict [i]: keep mine, theirs, or both (§8.4). Removing a version is an edit, so
+    /// it can be undone.
+    pub fn settle(&mut self, i: usize, choice: Choice) -> Result<(), String> {
+        if i >= self.conflicts.len() {
+            return Err("no such conflict".into());
+        }
+        let c = self.conflicts.remove(i);
+        let gone = match choice {
+            Choice::Both => return Ok(()),
+            Choice::Mine => c.theirs,
+            Choice::Theirs => c.mine,
+        };
+        let items = self.doc.items(c.page);
+        // The version to remove, as it is on the page (the user may have touched the other).
+        let Some(at) = locate(items, items.len(), &gone) else { return Ok(()) };
+        self.edit(vec![Op::Remove { page: c.page, at, item: gone }])
+    }
+
+    /// Whether the last merge can still be taken back ([undo_merge]).
+    pub fn can_undo_merge(&self) -> bool {
+        self.before_merge.as_ref().is_some_and(|(_, _, v)| *v == self.version)
+    }
+
+    /// Take the last merge back: theirs goes to a copy of the note, and the note is mine again
+    /// (§8.4). Only while nothing was edited since the merge.
+    pub fn undo_merge(&mut self) -> Outcome {
+        if !self.can_undo_merge() {
+            return Outcome::Error("there is no merge to take back".into());
+        }
+        let (mine, theirs, _) = self.before_merge.take().unwrap();
+        let Some(mut copy) = self.store.sibling("other device") else { return Outcome::Error("cannot make a copy here".into()) };
+        if let Err(e) = theirs.to_bytes().and_then(|b| copy.write(&b).map_err(|e| e.to_string())) {
             return Outcome::Error(format!("cannot write the copy: {e}"));
         }
-        // The other side's file, as it is.
-        let theirs = self.store.read().ok().and_then(|b| Doc::from_bytes(&b).ok().map(|d| (hash(&b), d)));
-        match theirs {
-            Some((h, d)) => {
-                self.doc = d;
-                self.hash = h;
-                self.stamp = self.store.stamp();
-            }
-            None => {
-                // Gone again meanwhile: what was merged is the best there is of theirs.
-                self.doc = q.merged;
-                for op in q.applied.iter().rev() {
-                    let _ = op.inverse().apply(&mut self.doc);
-                }
-                (self.hash, self.stamp) = (q.theirs_hash, q.theirs_stamp);
-            }
-        }
-        self.pending.clear();
-        self.undo.clear();
-        self.redo.clear();
+        self.doc = mine;
+        self.conflicts.clear();
+        self.dirty = true;
         self.version += 1;
-        Outcome::Reloaded
+        match self.write() {
+            Ok(()) => Outcome::Saved,
+            Err(e) => Outcome::Error(e),
+        }
+    }
+
+    /// Merge another version of this note in ([bytes]: a conflict copy, §7), as if the file had
+    /// changed to it. The note is saved at the next [save].
+    pub fn merge_version(&mut self, bytes: &[u8]) -> Outcome {
+        let theirs = match Doc::from_bytes(bytes) {
+            Ok(d) => d,
+            Err(e) => return Outcome::Busy(e),
+        };
+        let out = self.merge_in(&theirs);
+        // Unsaved exactly when the note now differs from the file (which did not change).
+        self.dirty = !(close(&self.base.manifest, &self.doc.manifest) && self.doc.entries.iter().all(|e| self.base.entries.get(&e.name) == Some(&fnv(&e.data)) || !self.doc.manifest.to_string().contains(&e.name)));
+        out
+    }
+
+    /// Merge the conflict copies next to the note's file in (§7), each then moved into the
+    /// history. Returns the names merged.
+    pub fn merge_copies(&mut self) -> Vec<String> {
+        let Some(path) = self.store.path().map(std::path::Path::to_path_buf) else { return vec![] };
+        let mut merged = vec![];
+        for copy in copies::copies_of(&path) {
+            let Ok(bytes) = std::fs::read(&copy) else { continue };
+            if Doc::from_bytes(&bytes).is_err() {
+                continue; // not a note (yet): left alone
+            }
+            let was_dirty = self.dirty;
+            self.merge_version(&bytes);
+            self.dirty |= was_dirty;
+            self.history.stash(&bytes, "conflict-copy", now_ms());
+            if self.history.dir().is_some() {
+                let _ = std::fs::remove_file(&copy);
+            }
+            merged.push(copy.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        }
+        merged
     }
 }

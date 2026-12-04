@@ -37,7 +37,7 @@ fn a_wheel_notch_glides_instead_of_jumping() {
 #[test]
 fn a_flung_drag_keeps_gliding_and_slows_to_a_stop() {
     let mut v = View::new();
-    v.offset = [0.0, 3000.0];
+    v.set_offset([0.0, 3000.0]);
     let mut t = 0.0;
     v.step(t, CONTENT, VIEWPORT);
     // Drag upward (content moves up = scroll down) at 1200 points a second for a tenth of a second.
@@ -71,7 +71,9 @@ fn touchpad_scrolling_follows_then_coasts_after_the_fingers_lift() {
         v.scroll_points([0.0, 15.0], t); // fingers moving: 900 points a second
         v.step(t, CONTENT, VIEWPORT);
     }
-    assert!((v.offset[1] - 150.0).abs() < 1.0, "follows the fingers 1:1: {}", v.offset[1]);
+    // Followed through a light low-pass filter (src/smooth.rs): a frame or two behind, never ahead.
+    assert!(v.offset[1] <= 150.0 && v.offset[1] > 150.0 - 2.5 * 15.0, "follows the fingers closely: {}", v.offset[1]);
+    assert_eq!(v.goal()[1], 150.0, "and is heading exactly where they went");
     // No more events: the fingers lifted. The page coasts on.
     run(&mut v, t, 0.3);
     assert!(v.offset[1] > 250.0, "coasts after the last event: {}", v.offset[1]);
@@ -88,7 +90,7 @@ fn never_scrolls_past_the_ends() {
     run(&mut v, 1.0, 2.0);
     assert_eq!(v.offset[1], CONTENT[1] - VIEWPORT[1]);
     // A fling into the end stops there, without bouncing back.
-    v.offset = [0.0, CONTENT[1] - VIEWPORT[1] - 50.0];
+    v.set_offset([0.0, CONTENT[1] - VIEWPORT[1] - 50.0]);
     v.drag([0.0, -40.0], 3.0);
     v.drag([0.0, -40.0], 3.02);
     v.release(3.02);
@@ -109,7 +111,7 @@ fn never_scrolls_past_the_ends() {
 #[test]
 fn zoom_keeps_the_point_under_the_pointer_in_place() {
     let mut v = View::new();
-    v.offset = [100.0, 2000.0];
+    v.set_offset([100.0, 2000.0]);
     let pointer = [300.0, 200.0];
     // The content point under the pointer, in 100 % units.
     let before = [(v.offset[0] + pointer[0]) / v.zoom, (v.offset[1] + pointer[1]) / v.zoom];
@@ -167,7 +169,7 @@ fn quick_wheel_notches_accelerate() {
 fn a_fling_glides_like_on_the_phone() {
     // A 1000 points/s flick travels about half a second's worth before stopping.
     let mut v = View::new();
-    v.offset = [0.0, 2000.0];
+    v.set_offset([0.0, 2000.0]);
     let mut t = 0.0;
     v.step(t, CONTENT, VIEWPORT);
     for _ in 0..6 {

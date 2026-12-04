@@ -6,7 +6,8 @@ use crate::browse::{self, Entry};
 use crate::editor::{Gesture, Selection, Tool, Typing};
 use crate::ink;
 use crate::inkwork::Pages;
-use crate::sync::{Choice, FileStore, Outcome, Session};
+use crate::settings::{Action, Settings};
+use crate::sync::{Choice, FileStore, History, Mode as SyncMode, Outcome, Session};
 use crate::recent::Recent;
 use crate::view::View;
 use crate::library::{scan, Folder};
@@ -18,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
 const BASE: f32 = 96.0 / 150.0;
@@ -72,6 +73,9 @@ struct Shown {
     /// Translucent strokes' coverage textures, by (page, item): the pixel size they were built for,
     /// the texture and the content area it covers.
     cov: HashMap<(usize, usize), Option<CovTex>>,
+    /// The text of the PDF's pages, for searching: read on a thread the first time it is needed.
+    pdf_text: Option<Arc<Vec<crate::search::PageText>>>,
+    pdf_text_rx: Option<Receiver<Vec<crate::search::PageText>>>,
 }
 
 /// A page's ink: ribbons, which are translucent, and their bounds.
@@ -110,6 +114,8 @@ impl Shown {
             pdf_tex: HashMap::new(),
             pdf_asked: HashMap::new(),
             cov: HashMap::new(),
+            pdf_text: None,
+            pdf_text_rx: None,
         };
         s.reshape(None, gen);
         s
@@ -131,6 +137,11 @@ impl Shown {
             self.cov.clear();
             let key = note.pdf.as_ref().map_or(0, |b| pdf_key(&self.path, b));
             if key != self.pdf_key {
+                self.pdf_text = None;
+                self.pdf_text_rx = None;
+            }
+            // Renders are kept per note page: pages added or removed shift them.
+            if key != self.pdf_key || note.pages.len() != self.note.pages.len() {
                 self.pdf_key = key;
                 self.pdf_tex.clear();
                 self.pdf_asked.clear();
@@ -198,15 +209,56 @@ pub struct App {
     typing_focus: bool,
     /// When to write the unsaved edits (shortly after the last one).
     save_at: Option<Instant>,
-    /// The answer picked so far for each open conflict, and the one the pointer is over.
-    choices: Vec<Choice>,
+    /// The conflict the pointer is over in the conflict panel.
     hot_conflict: Option<usize>,
+    /// Settings (Ctrl+,), the settings window while it is open, and the action waiting for its
+    /// new shortcut there.
+    settings: Settings,
+    settings_open: bool,
+    rebinding: Option<Action>,
+    /// Manual saving: what to do once the user said what happens to the unsaved edits.
+    pending: Option<Pending>,
+    /// The window may close: the unsaved edits were saved or given up.
+    may_close: bool,
+    /// The search bar (Ctrl+F, /), while it is open.
+    search: Option<Search>,
     renaming: Option<Renaming>,
     /// The file dialog for Insert picture, while it is open.
     picture_dialog: Option<Receiver<Option<PathBuf>>>,
     /// Each page's content box on screen as last drawn, and screen points per content px.
     layout: Vec<Rect>,
     scale: f32,
+    /// Where the top left of the content (header and pages) was drawn on screen.
+    content_origin: Pos2,
+}
+
+/// What to do once the user said what happens to unsaved edits (manual saving).
+#[derive(Debug, Clone)]
+enum Pending {
+    Select(PathBuf),
+    Folder(PathBuf),
+    Note(PathBuf),
+    Close,
+}
+
+/// A match of the search: on note page [page], its box in content px.
+#[derive(Debug, Clone, Copy)]
+struct Hit {
+    page: usize,
+    rect: [f64; 4],
+}
+
+/// The search bar (Ctrl+F, /).
+struct Search {
+    text: String,
+    /// Give the field the keyboard on the next frame.
+    focus: bool,
+    hits: Vec<Hit>,
+    current: usize,
+    /// What [hits] were found for: the text, the note's version, and whether the PDF's text was in.
+    found_for: Option<(String, u64, bool)>,
+    /// Bring the current hit into view on the next frame.
+    reveal: bool,
 }
 
 /// A row of the folder list: depth, name, path, colour, notes in it and below, its first note.
@@ -242,19 +294,24 @@ impl Browser {
 }
 
 /// `ONECOAT_DEBUG=1`: print input and file-dialog events to stderr, for bug reports.
-fn debug() -> bool {
+fn debug_env() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("ONECOAT_DEBUG").is_some_and(|v| !v.is_empty() && v != "0"))
 }
 
 fn clock() -> String {
-    let s = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    // Local time is not in std; UTC keeps this dependency-free.
-    format!("{:02}:{:02}:{:02} UTC", s / 3600 % 24, s / 60 % 60, s % 60)
+    crate::when::clock()
 }
 
 fn color(c: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])
+}
+
+/// Debug output on the terminal: `ONECOAT_DEBUG=1`, or debug mode in the settings.
+static DEBUG: AtomicBool = AtomicBool::new(false);
+
+fn debug() -> bool {
+    debug_env() || DEBUG.load(Ordering::Relaxed)
 }
 
 impl App {
@@ -299,12 +356,18 @@ impl App {
             typing: None,
             typing_focus: false,
             save_at: None,
-            choices: vec![],
             hot_conflict: None,
+            settings: Settings::default_file().map(|f| Settings::load(&f)).unwrap_or_default(),
+            settings_open: false,
+            rebinding: None,
+            pending: None,
+            may_close: false,
+            search: None,
             renaming: None,
             picture_dialog: None,
             layout: vec![],
             scale: BASE,
+            content_origin: Pos2::ZERO,
         };
         if o.chosen {
             app.show_root(&cc.egui_ctx, o.open);
@@ -325,12 +388,19 @@ impl App {
 
     /// File → Open folder: view [dir] from now on, watching it for changes.
     fn open_folder(&mut self, ctx: &egui::Context, dir: PathBuf) {
+        if self.ask_before_leaving(Pending::Folder(dir.clone())) {
+            return;
+        }
+        self.leave_note();
         self.open_folder_at(ctx, dir, None);
     }
 
     /// Open the folder a single note is in, showing that note.
     fn open_note(&mut self, ctx: &egui::Context, note: PathBuf) {
         let note = note.canonicalize().unwrap_or(note);
+        if self.open.as_ref().is_none_or(|s| s.path != note) && self.ask_before_leaving(Pending::Note(note.clone())) {
+            return;
+        }
         match note.parent() {
             Some(dir) => self.open_folder_at(ctx, dir.to_path_buf(), Some(note.clone())),
             None => self.status = format!("{} is not in a folder", note.display()),
@@ -406,6 +476,9 @@ impl App {
             self.selected = Some(path);
             return; // already open: keep its edits and their undo history
         }
+        if self.ask_before_leaving(Pending::Select(path.clone())) {
+            return;
+        }
         if self.selected.as_ref() != Some(&path) {
             self.view.reset();
             self.leave_note();
@@ -414,25 +487,48 @@ impl App {
         self.load(ctx, &path);
     }
 
-    /// Before another note is shown: finish typing and write what is unsaved.
+    fn sync_mode(&self) -> SyncMode {
+        if self.settings.smart_sync { SyncMode::Smart } else { SyncMode::Manual }
+    }
+
+    /// Manual saving with unsaved edits: ask first what happens to them (Save / Discard /
+    /// Cancel), then do [then]. Returns whether it asked.
+    fn ask_before_leaving(&mut self, then: Pending) -> bool {
+        let unsaved = self.open.as_ref().is_some_and(|s| s.session.mode() == SyncMode::Manual && s.session.dirty());
+        if unsaved {
+            self.commit_typing();
+            self.pending = Some(then);
+        }
+        unsaved
+    }
+
+    /// Before another note is shown: finish typing and write what is unsaved (smart sync).
     fn leave_note(&mut self) {
         self.commit_typing();
         self.save_now();
         self.sel = None;
         self.gesture = None;
+        self.search = None;
     }
 
     /// (Re)open the selected note. A file that does not parse while it is being synced keeps the
     /// old picture on screen and is tried again shortly.
     fn load(&mut self, _ctx: &egui::Context, path: &Path) {
-        match Session::open(Box::new(FileStore::new(path))) {
-            Ok(session) => {
+        match Session::open_with(Box::new(FileStore::new(path)), History::for_note(path), self.sync_mode()) {
+            Ok(mut session) => {
+                // Conflict copies a sync client left next to the note are merged in (§7).
+                let merged = if session.mode() == SyncMode::Smart { session.merge_copies() } else { vec![] };
                 self.ink_gen += 1;
                 self.open = Some(Shown::new(path, session, self.ink_gen));
                 self.status.clear();
                 self.retry_at = None;
                 self.sel = None;
-                self.choices.clear();
+                if !merged.is_empty() {
+                    self.status = format!("Merged in the conflict copies {} (they are kept in the history)", merged.join(", "));
+                    self.save_at = Some(Instant::now() + SAVE_DELAY);
+                    self.lib = scan(&self.root);
+                }
+                self.show_notices();
             }
             Err(e) => {
                 let same = self.open.as_ref().is_some_and(|s| s.path == path);
@@ -447,6 +543,11 @@ impl App {
         }
     }
 
+    /// Whether the user is in the middle of something a change from disk should not cut into.
+    fn busy(&self) -> bool {
+        self.gesture.is_some() || self.typing.is_some()
+    }
+
     fn refresh(&mut self, ctx: &egui::Context) {
         self.lib = scan(&self.root);
         self.refreshed = clock();
@@ -454,9 +555,32 @@ impl App {
             self.folder = first_with_notes(&self.lib).unwrap_or(&self.lib).path.clone();
         }
         let Some(sel) = self.selected.clone() else { return };
+        if self.busy() {
+            // Checked once the stroke or the text box is finished (§8.2).
+            self.retry_at = Some(Instant::now() + Duration::from_millis(300));
+            return;
+        }
         if !sel.exists() {
-            if self.open.as_ref().is_some_and(|s| s.session.dirty()) {
-                self.status = format!("{} was moved or deleted elsewhere; your unsaved changes are still shown here", sel.display());
+            let Some(shown) = self.open.as_mut().filter(|s| s.path == sel) else {
+                self.open = None;
+                self.selected = None;
+                return;
+            };
+            // Renamed or moved elsewhere: a note with this one's content took its place.
+            let mut notes = vec![];
+            all_notes(&self.lib, &mut notes);
+            if let Some(p) = shown.session.find_moved(&notes) {
+                shown.session.moved(Box::new(FileStore::new(&p)));
+                shown.path = p.clone();
+                self.selected = Some(p.clone());
+                self.folder = p.parent().map(Path::to_path_buf).unwrap_or_else(|| self.folder.clone());
+                self.status = format!("This note was renamed or moved to \"{}\" elsewhere; it is shown from there now", p.file_stem().unwrap_or_default().to_string_lossy());
+                return;
+            }
+            if shown.session.dirty() {
+                // Kept on screen; the bar above the page offers to save it again (§8.3).
+                let outcome = shown.session.check();
+                self.after_sync(outcome);
                 return;
             }
             self.open = None;
@@ -468,21 +592,51 @@ impl App {
         }
         match self.open.as_mut().filter(|s| s.path == sel) {
             Some(shown) => {
-                let outcome = shown.session.check();
+                let mut outcome = shown.session.check();
+                if shown.session.mode() == SyncMode::Smart && !matches!(outcome, Outcome::Busy(_) | Outcome::Gone) {
+                    let merged = shown.session.merge_copies();
+                    if !merged.is_empty() {
+                        self.lib = scan(&self.root);
+                        self.save_at = Some(Instant::now() + SAVE_DELAY);
+                        if outcome == Outcome::Unchanged {
+                            outcome = Outcome::Merged(shown.session.conflicts().len());
+                        }
+                    }
+                }
                 self.after_sync(outcome);
             }
             None => self.load(ctx, &sel),
         }
     }
 
-    /// Write the open note's unsaved edits now.
+    /// Smart sync: write the open note's unsaved edits now. (Manual saving writes only on Ctrl+S.)
     fn save_now(&mut self) {
         self.save_at = None;
         if let Some(shown) = self.open.as_mut() {
-            if shown.session.dirty() && shown.session.conflicts().is_empty() {
+            if shown.session.mode() == SyncMode::Smart && shown.session.dirty() {
                 let outcome = shown.session.save();
                 self.after_sync(outcome);
             }
+        }
+    }
+
+    /// Ctrl+S: smart sync saves now; manual saving writes the note over whatever the file holds.
+    fn save_key(&mut self) {
+        self.commit_typing();
+        let Some(shown) = self.open.as_mut() else { return };
+        let outcome = match shown.session.mode() {
+            SyncMode::Smart => shown.session.save(),
+            SyncMode::Manual => shown.session.force_save(),
+        };
+        self.after_sync(outcome);
+    }
+
+    /// The sync notices of the open note (what a merge did) go into the status line.
+    fn show_notices(&mut self) {
+        let Some(shown) = self.open.as_mut() else { return };
+        let n = shown.session.take_notices();
+        if !n.is_empty() {
+            self.status = n.join(" · ");
         }
     }
 
@@ -491,11 +645,11 @@ impl App {
         let Some(shown) = self.open.as_mut() else { return };
         match outcome {
             Outcome::Unchanged | Outcome::Saved => {
-                if self.status.starts_with("Cannot save") || self.status.contains("being updated") {
+                if self.status.starts_with("Cannot save") || self.status.contains("being updated") || self.status.contains("is gone") {
                     self.status.clear();
                 }
             }
-            Outcome::Reloaded | Outcome::Rebased | Outcome::Conflicts(_) => {
+            Outcome::Reloaded | Outcome::Merged(_) => {
                 self.ink_gen += 1;
                 shown.reshape(None, self.ink_gen);
                 self.sel = None;
@@ -508,13 +662,22 @@ impl App {
                     }
                     t.index = found;
                 }
-                if let Outcome::Conflicts(n) = outcome {
-                    self.choices = vec![Choice::Mine; n];
-                    self.status = format!("{} was changed elsewhere too: choose which version to keep (panel on the right)", shown.path.file_stem().unwrap_or_default().to_string_lossy());
-                } else {
-                    self.status.clear();
+                self.status = match outcome {
+                    Outcome::Merged(n) if n > 0 => format!("Changes from another device were merged in; {n} item(s) were changed on both and are shown twice (panel on the right)"),
+                    Outcome::Merged(_) => "Changes from another device were merged in".into(),
+                    _ => String::new(),
+                };
+                if matches!(outcome, Outcome::Merged(_)) && shown.session.dirty() {
+                    self.save_at = Some(Instant::now() + SAVE_DELAY);
                 }
                 self.refreshed = clock();
+                self.search_stale();
+            }
+            Outcome::ChangedOnDisk => {
+                self.status = "The file was changed elsewhere. Save writes your version over it, Reload shows the file's (bar above the page).".into();
+            }
+            Outcome::Gone => {
+                self.status = format!("{} is gone (deleted or moved elsewhere); your version is still shown here", shown.path.file_name().unwrap_or_default().to_string_lossy());
             }
             Outcome::Busy(e) => {
                 self.status = format!("{} is being updated… ({e})", shown.path.file_name().unwrap_or_default().to_string_lossy());
@@ -522,9 +685,12 @@ impl App {
             }
             Outcome::Error(e) => {
                 self.status = format!("Cannot save: {e}");
-                self.save_at = Some(Instant::now() + Duration::from_secs(5));
+                if shown.session.mode() == SyncMode::Smart {
+                    self.save_at = Some(Instant::now() + Duration::from_secs(5));
+                }
             }
         }
+        self.show_notices();
     }
 
     /// Make an edit to the open note.
@@ -559,6 +725,14 @@ impl App {
             self.sel = None;
             self.save_at = Some(Instant::now() + SAVE_DELAY);
         }
+    }
+}
+
+/// Every note in [f] and below.
+fn all_notes(f: &Folder, out: &mut Vec<PathBuf>) {
+    out.extend(f.notes.iter().map(|n| n.path.clone()));
+    for c in &f.children {
+        all_notes(c, out);
     }
 }
 
@@ -657,17 +831,27 @@ impl eframe::App for App {
                 self.status = format!("{} is not a folder, an .xnote file or a picture", p.display());
             }
         }
+        self.shortcuts(ctx);
         self.edit_keys(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        // Manual saving: closing with unsaved edits asks first.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.may_close && self.ask_before_leaving(Pending::Close) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        self.apply_settings();
         self.top_bar(ui);
+        self.search_bar(ui);
         self.folders(ui);
         self.pages(ui);
+        self.sync_bar(ui);
         self.conflict_panel(ui);
         self.canvas(ui);
         self.typing_box(ctx);
         self.browser_window(ctx);
+        self.settings_window(ctx);
+        self.pending_dialog(ctx);
         self.screenshot(ctx);
         if debug() {
             let t = ctx.input(|i| i.time);
@@ -676,7 +860,7 @@ impl eframe::App for App {
         }
     }
 
-    /// Closing the window writes what is unsaved.
+    /// Closing the window writes what is unsaved (smart sync; manual saving asked before).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.commit_typing();
         self.save_now();
@@ -723,26 +907,30 @@ impl App {
                 ui.separator();
                 let has_note = self.open.is_some();
                 ui.add_enabled_ui(has_note, |ui| {
-                    for (t, label, tip) in [
-                        (Tool::Hand, "Hand", "Scroll by dragging; click an item to select it, drag the selection to move it (H)"),
-                        (Tool::Lasso, "Lasso", "Draw a loop round items to select them (L)"),
-                        (Tool::Text, "Text", "Click to write a text box, or click into one to change it (T)"),
+                    for (t, label, tip, key) in [
+                        (Tool::Hand, "Hand", "Scroll by dragging; click an item to select it, drag the selection to move it", Action::Hand),
+                        (Tool::Lasso, "Lasso", "Draw a loop round items to select them", Action::Lasso),
+                        (Tool::Text, "Text", "Click to write a text box, or click into one to change it", Action::Text),
                     ] {
+                        let tip = format!("{tip} ({})", self.settings.binding(key).label());
                         if ui.selectable_label(self.tool == t, label).on_hover_text(tip).clicked() {
                             self.commit_typing();
                             self.tool = t;
                         }
                     }
-                    if ui.button("Picture…").on_hover_text("Insert a picture from a file. You can also paste one (Ctrl+V) or drop a file onto the page").clicked() {
+                    if ui.button("Picture…").on_hover_text(format!("Insert a picture from a file ({}). You can also paste one (Ctrl+V) or drop a file onto the page", self.settings.binding(Action::InsertPicture).label())).clicked() {
                         self.ask_picture();
+                    }
+                    if ui.button("New page").on_hover_text(format!("Insert an empty page after the one in view ({})", self.settings.binding(Action::InsertPage).label())).clicked() {
+                        self.insert_page();
                     }
                     ui.separator();
                     let (can_undo, dirty) = self.open.as_ref().map_or((false, false), |s| (s.session.can_undo(), s.session.dirty()));
-                    if ui.add_enabled(can_undo, egui::Button::new("Undo")).on_hover_text("Undo (Ctrl+Z)").clicked() {
+                    if ui.add_enabled(can_undo, egui::Button::new("Undo")).on_hover_text(format!("Undo ({})", self.settings.binding(Action::Undo).label())).clicked() {
                         self.undo_redo(true);
                     }
                     let can_redo = self.open.as_ref().is_some_and(|s| s.session.can_redo());
-                    if ui.add_enabled(can_redo, egui::Button::new("Redo")).on_hover_text("Redo (Ctrl+Y)").clicked() {
+                    if ui.add_enabled(can_redo, egui::Button::new("Redo")).on_hover_text(format!("Redo ({})", self.settings.binding(Action::Redo).label())).clicked() {
                         self.undo_redo(false);
                     }
                     if self.sel.is_some() && ui.button("Delete").on_hover_text("Delete the selection (Delete)").clicked() {
@@ -750,7 +938,10 @@ impl App {
                     }
                     if has_note {
                         let (text, c) = if dirty { ("Unsaved", Color32::from_gray(120)) } else { ("Saved", Color32::from_rgb(16, 124, 16)) };
-                        ui.label(egui::RichText::new(text).size(12.0).color(c));
+                        let r = ui.label(egui::RichText::new(text).size(12.0).color(c));
+                        if !self.settings.smart_sync {
+                            r.on_hover_text(format!("Manual saving: {} writes the note", self.settings.binding(Action::Save).label()));
+                        }
                     }
                 });
 
@@ -758,7 +949,21 @@ impl App {
                     match &self.watch {
                         Some(w) => {
                             let live = if w.events { "Live" } else { "Live (polling)" };
-                            ui.label(egui::RichText::new(format!("{live} · updated {}", self.refreshed)).color(Color32::from_rgb(16, 124, 16))).on_hover_text(self.root.display().to_string());
+                            let how = if self.settings.smart_sync { "" } else { " · manual saving" };
+                            let r = ui
+                                .add(egui::Label::new(egui::RichText::new(format!("{live} · updated {}{how}", self.refreshed)).color(Color32::from_rgb(16, 124, 16))).sense(Sense::click()))
+                                .on_hover_text(format!("{}\nRight-click: sync settings", self.root.display()));
+                            r.context_menu(|ui| {
+                                let mut smart = self.settings.smart_sync;
+                                if ui.checkbox(&mut smart, "Smart sync").on_hover_text("Save on its own and merge what other devices change. Off: save with Ctrl+S, over what the file holds").changed() {
+                                    self.set_smart(smart);
+                                    ui.close();
+                                }
+                                if ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label())).clicked() {
+                                    self.settings_open = true;
+                                    ui.close();
+                                }
+                            });
                             let (dot, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                             ui.painter().circle_filled(dot.center(), 4.0, Color32::from_rgb(16, 160, 16));
                         }
@@ -769,13 +974,13 @@ impl App {
                     ui.add_space(16.0);
                     let mid = [self.canvas_rect.width() / 2.0, self.canvas_rect.height() / 2.0];
                     if ui.button("+").on_hover_text("Zoom in (Ctrl +, Ctrl+wheel, pinch)").clicked() {
-                        self.view.zoom_at(1.25, mid);
+                        self.view.zoom_by(1.25, mid);
                     }
                     if ui.button(format!("{:.0} %", self.view.zoom * 100.0)).on_hover_text("Back to 100 % (Ctrl 0)").clicked() {
-                        self.view.zoom_at(1.0 / self.view.zoom, mid);
+                        self.view.zoom_by(1.0 / self.view.zoom_target(), mid);
                     }
                     if ui.button("−").on_hover_text("Zoom out (Ctrl −)").clicked() {
-                        self.view.zoom_at(0.8, mid);
+                        self.view.zoom_by(0.8, mid);
                     }
                 });
             });
@@ -940,7 +1145,8 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(0xe6, 0xe6, 0xe6))).show(root, |ui| {
             if !status.is_empty() {
                 // Confirmations in green, everything else is a problem to see to.
-                let good = status.starts_with("Conflict settled") || status.starts_with("Your version is saved");
+                let bad = ["Cannot", "is gone", "being updated", "could not", "changed elsewhere", "is not a", "not available"].iter().any(|w| status.contains(w));
+                let good = !bad;
                 ui.label(egui::RichText::new(format!("  {status}")).color(if good { Color32::from_rgb(0x1e, 0x7a, 0x34) } else { Color32::from_rgb(0xa4, 0x26, 0x2c) }));
             }
             let Some(shown) = self.open.as_ref() else {
@@ -969,12 +1175,12 @@ impl App {
                     let pointer = resp.hover_pos().map_or([area.width() / 2.0, area.height() / 2.0], |p| [p.x - area.min.x, p.y - area.min.y]);
                     let zd = ui.input(|i| i.zoom_delta());
                     if zd != 1.0 {
-                        view.zoom_at(zd, pointer);
+                        view.zoom_by(zd, pointer);
                     }
                     if let Some((rx, pinch)) = &mut self.pinch {
                         for e in rx.try_iter() {
                             if let Some(f) = pinch.feed(e) {
-                                view.zoom_at(f, pointer);
+                                view.zoom_by(f, pointer);
                             }
                         }
                     }
@@ -1031,10 +1237,18 @@ impl App {
                     if i.consume_key(M::NONE, Key::ArrowLeft) { view.scroll_lines([-0.5, 0.0]) }
                     if i.consume_key(M::NONE, Key::Home) || i.consume_key(M::COMMAND, Key::Home) { view.to_start() }
                     if i.consume_key(M::NONE, Key::End) || i.consume_key(M::COMMAND, Key::End) { view.to_end() }
-                    if i.consume_key(M::COMMAND, Key::Plus) || i.consume_key(M::COMMAND, Key::Equals) { view.zoom_at(1.25, mid) }
-                    if i.consume_key(M::COMMAND, Key::Minus) { view.zoom_at(0.8, mid) }
-                    if i.consume_key(M::COMMAND, Key::Num0) { view.zoom_at(1.0 / view.zoom, mid) }
+                    if i.consume_key(M::COMMAND, Key::Plus) || i.consume_key(M::COMMAND, Key::Equals) { view.zoom_by(1.25, mid) }
+                    if i.consume_key(M::COMMAND, Key::Minus) { view.zoom_by(0.8, mid) }
+                    if i.consume_key(M::COMMAND, Key::Num0) { view.zoom_by(1.0 / view.zoom_target(), mid) }
                 });
+                if let Some(search) = self.search.as_mut().filter(|x| x.reveal) {
+                    search.reveal = false;
+                    if let (Some(h), Some(r)) = (search.hits.get(search.current), self.layout.get(search.hits.get(search.current).map_or(0, |h| h.page))) {
+                        let at = |x: f64, y: f64| Pos2::new(r.min.x + x as f32 * self.scale, r.min.y + y as f32 * self.scale) - self.content_origin;
+                        let (a, b) = (at(h.rect[0], h.rect[1]), at(h.rect[2], h.rect[3]));
+                        view.reveal([a.x, a.y, b.x, b.y]);
+                    }
+                }
                 if view.step(now, [cw, ch], [area.width(), area.height()]) {
                     ui.ctx().request_repaint();
                 }
@@ -1046,13 +1260,19 @@ impl App {
             self.scale = s;
             let x0 = area.min.x + ((area.width() - cw) / 2.0).max(0.0) - off[0];
             let origin = Pos2::new(x0 + margin, area.min.y - off[1]);
+            self.content_origin = Pos2::new(x0, area.min.y - off[1]);
             // Title and date, the way OneNote heads a page.
             {
                 let title = shown.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                 painter.text(origin + Vec2::new(0.0, 22.0 * z), egui::Align2::LEFT_TOP, title, FontId::proportional(26.0 * z), Color32::from_gray(40));
                 painter.line_segment([origin + Vec2::new(0.0, 60.0 * z), origin + Vec2::new(420.0 * z, 60.0 * z)], Stroke::new(1.0, Color32::from_gray(190)));
-                if let Some(c) = &shown.note.created {
-                    painter.text(origin + Vec2::new(0.0, 66.0 * z), egui::Align2::LEFT_TOP, c.replace('T', "  ").trim_end_matches('Z'), FontId::proportional(12.0 * z), Color32::from_gray(100));
+                // When the note was made, in local time; else when its file was.
+                let when = shown.note.created.as_deref().and_then(crate::when::heading).or_else(|| {
+                    let m = std::fs::metadata(&shown.path).ok()?;
+                    Some(crate::when::heading_of(m.created().or_else(|_| m.modified()).ok()?))
+                });
+                if let Some(w) = when {
+                    painter.text(origin + Vec2::new(0.0, 66.0 * z), egui::Align2::LEFT_TOP, w, FontId::proportional(12.0 * z), Color32::from_gray(100));
                 }
             }
             {
@@ -1249,6 +1469,16 @@ impl App {
                         }
                     }
                     chrome(&page_painter, shown, &self.sel, &self.gesture, self.hot_conflict, pi, page_rect, s);
+                    if let Some(search) = &self.search {
+                        for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
+                            let r = Rect::from_min_max(page_rect.min + Vec2::new(h.rect[0] as f32 * s, h.rect[1] as f32 * s), page_rect.min + Vec2::new(h.rect[2] as f32 * s, h.rect[3] as f32 * s)).expand(2.0);
+                            let current = k == search.current;
+                            page_painter.rect_filled(r, 2.0, if current { Color32::from_rgba_unmultiplied(255, 150, 0, 90) } else { Color32::from_rgba_unmultiplied(255, 230, 0, 80) });
+                            if current {
+                                page_painter.rect_stroke(r, 2.0, Stroke::new(1.5, Color32::from_rgb(230, 120, 0)), StrokeKind::Outside);
+                            }
+                        }
+                    }
                 }
             }
             self.layout = layout;
@@ -1465,15 +1695,6 @@ fn union(boxes: impl Iterator<Item = [f64; 4]>) -> Option<[f64; 4]> {
     boxes.reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
 }
 
-/// A free name for a copy of [path]: "Name (my version).xnote", then "(my version 2)", ….
-fn copy_path(path: &Path) -> PathBuf {
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    (1..)
-        .map(|n| path.with_file_name(if n == 1 { format!("{stem} (my version).xnote") } else { format!("{stem} (my version {n}).xnote") }))
-        .find(|p| !p.exists())
-        .expect("some name is free")
-}
-
 impl App {
     /// The page under screen point [pos], and the point in its content px. Points beside a page
     /// belong to the nearest one.
@@ -1574,22 +1795,13 @@ impl App {
             }
         }
         use egui::{Key, Modifiers as M};
-        let (mut undo, mut redo, mut delete, mut escape) = (false, false, false, false);
-        let mut tool = None;
+        // The other keys are shortcuts, see [App::shortcuts]; Ctrl+Shift+Z is a second Redo.
+        let (mut redo, mut delete, mut escape) = (false, false, false);
         ctx.input_mut(|i| {
-            redo = i.consume_key(M::COMMAND | M::SHIFT, Key::Z) || i.consume_key(M::COMMAND, Key::Y);
-            undo = i.consume_key(M::COMMAND, Key::Z);
+            redo = i.consume_key(M::COMMAND | M::SHIFT, Key::Z);
             delete = i.consume_key(M::NONE, Key::Delete) || i.consume_key(M::NONE, Key::Backspace);
             escape = i.consume_key(M::NONE, Key::Escape);
-            for (k, t) in [(Key::H, Tool::Hand), (Key::L, Tool::Lasso), (Key::T, Tool::Text)] {
-                if i.consume_key(M::NONE, k) {
-                    tool = Some(t);
-                }
-            }
         });
-        if undo {
-            self.undo_redo(true);
-        }
         if redo {
             self.undo_redo(false);
         }
@@ -1597,11 +1809,11 @@ impl App {
             self.delete_selection();
         }
         if escape {
+            if self.sel.is_none() && self.gesture.is_none() {
+                self.search = None;
+            }
             self.sel = None;
             self.gesture = None;
-        }
-        if let Some(t) = tool {
-            self.tool = t;
         }
     }
 
@@ -1682,41 +1894,40 @@ impl App {
         }
     }
 
-    /// The conflict panel: shown while the open note waits for the user to settle a conflict
-    /// with another device's version (src/sync).
+    /// The conflict panel: items both devices changed are on the page twice (theirs just above
+    /// yours); here the user can keep one of them, or both (sync_concept.md §8.4). Editing goes on
+    /// meanwhile.
     fn conflict_panel(&mut self, root: &mut egui::Ui) {
         let Some(shown) = self.open.as_ref() else { return };
         let conflicts = shown.session.conflicts().to_vec();
+        let can_undo = shown.session.can_undo_merge();
         if conflicts.is_empty() {
             self.hot_conflict = None;
             return;
         }
-        self.choices.resize(conflicts.len(), Choice::Mine);
-        let mut apply = false;
-        let mut both = false;
+        let mut settle: Option<(usize, Choice)> = None;
+        let mut undo_merge = false;
         self.hot_conflict = None;
         egui::Panel::right("conflicts").default_size(320.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xfd, 0xf6, 0xe3)).inner_margin(12)).show(root, |ui| {
             ui.label(egui::RichText::new("Changed on another device too").strong().size(16.0));
             ui.add_space(4.0);
-            ui.label("While you edited, this note was also changed elsewhere. Everything that could be combined was combined. For each item below, choose which version to keep.");
+            ui.label("Everything that could be combined was combined. These items were changed here and there, so both versions are on the page: theirs (blue) just above yours (orange). Keep one, or both.");
             ui.add_space(8.0);
-            egui::ScrollArea::vertical().max_height(ui.available_height() - 90.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(ui.available_height() - 70.0).show(ui, |ui| {
                 for (i, c) in conflicts.iter().enumerate() {
-                    let what = kind_name(c.mine.as_ref().or(c.theirs.as_ref()).or(c.base.as_ref()));
-                    let how = match (&c.mine, &c.theirs) {
-                        (Some(_), Some(_)) if c.base.is_none() => "added here, its page is gone there",
-                        (Some(_), Some(_)) => "changed here and there",
-                        (None, Some(_)) => "deleted here, changed there",
-                        (Some(_), None) if c.base.is_none() => "added here, its page is gone there",
-                        (Some(_), None) => "changed here, deleted there",
-                        (None, None) => "deleted on both",
-                    };
+                    let what = kind_name(Some(&c.mine));
                     let resp = ui.group(|ui| {
                         ui.label(egui::RichText::new(format!("Page {}: {what}", c.page + 1)).strong());
-                        ui.label(egui::RichText::new(how).color(Color32::from_gray(90)));
                         ui.horizontal(|ui| {
-                            ui.radio_value(&mut self.choices[i], Choice::Mine, egui::RichText::new("Yours").color(Color32::from_rgb(0xd0, 0x6a, 0x00)));
-                            ui.radio_value(&mut self.choices[i], Choice::Theirs, egui::RichText::new("Theirs").color(Color32::from_rgb(0x15, 0x65, 0xc0)));
+                            if ui.button(egui::RichText::new("Keep mine").color(YOURS)).clicked() {
+                                settle = Some((i, Choice::Mine));
+                            }
+                            if ui.button(egui::RichText::new("Keep theirs").color(THEIRS)).clicked() {
+                                settle = Some((i, Choice::Theirs));
+                            }
+                            if ui.button("Keep both").clicked() {
+                                settle = Some((i, Choice::Both));
+                            }
                         });
                     });
                     if resp.response.hovered() || ui.rect_contains_pointer(resp.response.rect) {
@@ -1725,37 +1936,108 @@ impl App {
                 }
             });
             ui.add_space(8.0);
-            if ui.button(egui::RichText::new("Keep the chosen versions").strong()).clicked() {
-                apply = true;
-            }
-            if ui.button("Keep both: save yours as a copy").on_hover_text("Your whole version goes to a new note next to this one; this note becomes the other device's version").clicked() {
-                both = true;
+            if can_undo
+                && ui
+                    .button("Undo the merge")
+                    .on_hover_text("This note goes back to your version; the other device's version is saved as a copy next to it (\"… (other device)\")")
+                    .clicked()
+            {
+                undo_merge = true;
             }
         });
-        if apply {
-            let outcome = self.open.as_mut().map(|s| s.session.resolve(&self.choices.clone()));
-            self.choices.clear();
-            if let Some(o) = outcome {
-                self.after_sync(o);
-                self.ink_gen += 1;
-                let g = self.ink_gen;
-                if let Some(s) = self.open.as_mut() {
-                    s.reshape(None, g);
+        if let Some((i, choice)) = settle {
+            let Some(shown) = self.open.as_mut() else { return };
+            match shown.session.settle(i, choice) {
+                Ok(()) => {
+                    self.ink_gen += 1;
+                    shown.reshape(None, self.ink_gen);
+                    self.sel = None;
+                    self.save_at = Some(Instant::now() + SAVE_DELAY);
                 }
-                self.status = "Conflict settled and saved".into();
+                Err(e) => self.status = e,
             }
         }
-        if both {
-            let Some(shown) = self.open.as_mut() else { return };
-            let copy = copy_path(&shown.path);
-            let outcome = shown.session.keep_both(&mut FileStore::new(&copy));
-            let failed = matches!(outcome, Outcome::Error(_));
-            self.after_sync(outcome);
-            if !failed {
-                self.choices.clear();
-                self.status = format!("Your version is saved as \"{}\"", copy.file_stem().unwrap_or_default().to_string_lossy());
+        if undo_merge {
+            self.undo_merge();
+        }
+    }
+
+    /// Take the last merge back: this note is mine again, theirs goes to a copy.
+    fn undo_merge(&mut self) {
+        let Some(shown) = self.open.as_mut() else { return };
+        let outcome = shown.session.undo_merge();
+        let failed = matches!(outcome, Outcome::Error(_));
+        self.ink_gen += 1;
+        shown.reshape(None, self.ink_gen);
+        self.sel = None;
+        self.after_sync(outcome);
+        if !failed {
+            self.status = "The merge was undone: the other device's version is saved as a copy next to this note".into();
+            self.lib = scan(&self.root);
+        }
+    }
+
+    /// The bar above the page for what needs an answer: manual saving found the file changed,
+    /// the file is gone, or a merge can be undone.
+    fn sync_bar(&mut self, root: &mut egui::Ui) {
+        let Some(shown) = self.open.as_ref() else { return };
+        let (changed, gone, merged) = (shown.session.changed_on_disk(), shown.session.gone(), shown.session.can_undo_merge() && shown.session.conflicts().is_empty());
+        if !(changed || gone || merged) {
+            return;
+        }
+        #[derive(PartialEq)]
+        enum Do {
+            Nothing,
+            Overwrite,
+            Reload,
+            Discard,
+            UndoMerge,
+        }
+        let mut what = Do::Nothing;
+        egui::Panel::top("sync-bar").frame(egui::Frame::new().fill(Color32::from_rgb(0xfd, 0xf6, 0xe3)).inner_margin(egui::Margin::symmetric(12, 6))).show(root, |ui| {
+            ui.horizontal(|ui| {
+                if gone {
+                    ui.label("This note's file is gone (deleted or moved elsewhere).");
+                    if ui.button("Save it again").clicked() {
+                        what = Do::Overwrite;
+                    }
+                    if ui.button("Close it").clicked() {
+                        what = Do::Discard;
+                    }
+                } else if changed {
+                    ui.label("The file was changed elsewhere while you have unsaved edits.");
+                    if ui.button("Save (overwrite theirs)").clicked() {
+                        what = Do::Overwrite;
+                    }
+                    if ui.button("Reload (discard mine)").clicked() {
+                        what = Do::Reload;
+                    }
+                } else {
+                    ui.label("Changes from another device were merged into this note.");
+                    if ui.button("Undo the merge").on_hover_text("This note goes back to your version; the other device's version is saved as a copy next to it").clicked() {
+                        what = Do::UndoMerge;
+                    }
+                }
+            });
+        });
+        let Some(shown) = self.open.as_mut() else { return };
+        match what {
+            Do::Nothing => {}
+            Do::Overwrite => {
+                let o = shown.session.force_save();
+                self.after_sync(o);
                 self.lib = scan(&self.root);
             }
+            Do::Reload => {
+                let o = shown.session.reload();
+                self.after_sync(o);
+            }
+            Do::Discard => {
+                self.open = None;
+                self.selected = None;
+                self.status.clear();
+            }
+            Do::UndoMerge => self.undo_merge(),
         }
     }
 }
@@ -1808,19 +2090,15 @@ fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &O
             continue;
         }
         let w = if hot == Some(i) { 2.5 } else { 1.2 };
-        if let Some(t) = &c.theirs {
-            if let Some(b) = crate::doc::bbox(t) {
-                let r = to([b[0], b[1], b[0] + b[2], b[1] + b[3]]).expand(6.0);
-                p.rect_stroke(r, 2.0, Stroke::new(w, THEIRS), StrokeKind::Outside);
-                p.text(r.left_top() - Vec2::new(0.0, 2.0), egui::Align2::LEFT_BOTTOM, "theirs", FontId::proportional(11.0), THEIRS);
-            }
+        if let Some(b) = crate::doc::bbox(&c.theirs) {
+            let r = to([b[0], b[1], b[0] + b[2], b[1] + b[3]]).expand(6.0);
+            p.rect_stroke(r, 2.0, Stroke::new(w, THEIRS), StrokeKind::Outside);
+            p.text(r.left_top() - Vec2::new(0.0, 2.0), egui::Align2::LEFT_BOTTOM, "theirs", FontId::proportional(11.0), THEIRS);
         }
-        if let Some(m) = &c.mine {
-            if let Some(b) = crate::doc::bbox(m) {
-                let r = to([b[0], b[1], b[0] + b[2], b[1] + b[3]]).expand(9.0);
-                dashed_rect(p, r, Stroke::new(w, YOURS));
-                p.text(r.right_bottom() + Vec2::new(0.0, 2.0), egui::Align2::RIGHT_TOP, "yours", FontId::proportional(11.0), YOURS);
-            }
+        if let Some(b) = crate::doc::bbox(&c.mine) {
+            let r = to([b[0], b[1], b[0] + b[2], b[1] + b[3]]).expand(9.0);
+            dashed_rect(p, r, Stroke::new(w, YOURS));
+            p.text(r.right_bottom() + Vec2::new(0.0, 2.0), egui::Align2::RIGHT_TOP, "yours", FontId::proportional(11.0), YOURS);
         }
     }
 }
@@ -1844,9 +2122,9 @@ impl App {
     /// The pointer on the page canvas: start, follow and finish gestures; clicks select and start
     /// typing. Returns whether a primary-button drag should scroll the page instead.
     fn edit_input(&mut self, resp: &egui::Response, ui: &egui::Ui) -> bool {
-        if self.open.as_ref().is_none_or(|s| !s.session.conflicts().is_empty()) {
+        if self.open.is_none() {
             self.gesture = None;
-            return true; // nothing is edited while a conflict waits for an answer
+            return true;
         }
         let pos = resp.interact_pointer_pos().or(resp.hover_pos());
         if resp.drag_started_by(egui::PointerButton::Primary) {
@@ -1983,6 +2261,426 @@ impl App {
                 self.sel = Some(Selection { page, items });
             }
             (_, None) => self.sel = None,
+        }
+    }
+}
+
+/// The search's matches in [shown] for [needle]: text boxes and the PDF's text, page by page, top
+/// to bottom.
+fn find_hits(shown: &Shown, needle: &str) -> Vec<Hit> {
+    let mut out = vec![];
+    if needle.trim().is_empty() {
+        return out;
+    }
+    for (pi, page) in shown.note.pages.iter().enumerate() {
+        let mut here = vec![];
+        if let (Some(pp), Some(texts)) = (page.pdf_page, &shown.pdf_text) {
+            if let Some(t) = texts.get(pp) {
+                for b in crate::search::find_in_page(t, needle) {
+                    here.push(Hit { page: pi, rect: crate::search::pdf_box_on_page(b, page.pdf_turn, page.source_size(), &page.rooms) });
+                }
+            }
+        }
+        for i in crate::search::find_in_items(shown.session.doc().items(pi), needle) {
+            if let Some(rect) = item_box(shown, pi, i) {
+                here.push(Hit { page: pi, rect });
+            }
+        }
+        here.sort_by(|a, b| (a.rect[1], a.rect[0]).partial_cmp(&(b.rect[1], b.rect[0])).unwrap_or(std::cmp::Ordering::Equal));
+        out.extend(here);
+    }
+    out
+}
+
+impl App {
+    /// The keyboard shortcuts of the settings (Ctrl+,). While a text field has the keyboard only
+    /// those with Ctrl work, so typing is never taken for a tool switch.
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let presses: Vec<(egui::Key, egui::Modifiers)> =
+            ctx.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)), _ => None }).collect());
+        // The settings window waits for a new shortcut: the next key is it.
+        if let Some(a) = self.rebinding {
+            if let Some(&(k, m)) = presses.first() {
+                self.rebinding = None;
+                if k != egui::Key::Escape {
+                    let b = crate::settings::Binding::from_press(k, m);
+                    if let Some(o) = self.settings.set_binding(a, b) {
+                        self.status = format!("{} was on {}; it has {}'s old shortcut now ({})", o.label(), b.label(), a.label(), self.settings.binding(o).label());
+                    }
+                    self.save_settings();
+                }
+            }
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))));
+            return;
+        }
+        let typing = ctx.memory(|m| m.focused().is_some());
+        let mut actions = vec![];
+        for (k, m) in presses {
+            let Some(a) = self.settings.action_for(k, m) else { continue };
+            if typing && (!self.settings.binding(a).ctrl || matches!(a, Action::Undo | Action::Redo)) {
+                continue; // the text field's own key
+            }
+            actions.push((a, k, m));
+        }
+        if actions.is_empty() {
+            return;
+        }
+        ctx.input_mut(|i| {
+            for (_, k, m) in &actions {
+                i.consume_key(*m, *k);
+            }
+            // The letter a plain-key shortcut also typed ("/" opening the search) is not typed.
+            if actions.iter().any(|(_, _, m)| !(m.ctrl || m.command || m.alt)) {
+                i.events.retain(|e| !matches!(e, egui::Event::Text(_)));
+            }
+        });
+        for (a, _, _) in actions {
+            self.run(a, ctx);
+        }
+    }
+
+    fn run(&mut self, a: Action, ctx: &egui::Context) {
+        let has_note = self.open.is_some();
+        match a {
+            Action::Hand | Action::Lasso | Action::Text => {
+                self.commit_typing();
+                self.tool = match a {
+                    Action::Hand => Tool::Hand,
+                    Action::Lasso => Tool::Lasso,
+                    _ => Tool::Text,
+                };
+            }
+            Action::InsertPicture if has_note => self.ask_picture(),
+            Action::InsertPage if has_note => self.insert_page(),
+            Action::ScrollLeft => self.view.scroll_lines([-0.5, 0.0]),
+            Action::ScrollDown => self.view.scroll_lines([0.0, 0.5]),
+            Action::ScrollUp => self.view.scroll_lines([0.0, -0.5]),
+            Action::ScrollRight => self.view.scroll_lines([0.5, 0.0]),
+            Action::Search | Action::SearchSlash => self.open_search(ctx),
+            Action::Undo => self.undo_redo(true),
+            Action::Redo => self.undo_redo(false),
+            Action::Save => self.save_key(),
+            Action::Settings => {
+                self.settings_open = !self.settings_open;
+                self.rebinding = None;
+            }
+            Action::Fullscreen => {
+                let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+            }
+            _ => {}
+        }
+        ctx.request_repaint();
+    }
+
+    /// The settings that act on every frame: scrolling, smoothing, debug output, the sync mode.
+    fn apply_settings(&mut self) {
+        let s = &self.settings;
+        self.view.speed = s.scroll_speed;
+        self.view.scroll_tau = s.scroll_smoothing_ms as f64 / 1000.0;
+        self.view.zoom_tau = s.zoom_smoothing_ms as f64 / 1000.0;
+        self.view.stages = s.smoothing_stages;
+        DEBUG.store(s.debug, Ordering::Relaxed);
+        let mode = self.sync_mode();
+        if let Some(shown) = self.open.as_mut() {
+            if shown.session.mode() != mode {
+                shown.session.set_mode(mode);
+            }
+        }
+    }
+
+    fn save_settings(&mut self) {
+        if let Some(f) = Settings::default_file() {
+            if let Err(e) = self.settings.save(&f) {
+                self.status = format!("Cannot save the settings to {}: {e}", f.display());
+            }
+        }
+    }
+
+    /// Smart sync on or off. Turned on, the note is checked against its file and saved.
+    fn set_smart(&mut self, on: bool) {
+        if self.settings.smart_sync == on {
+            return;
+        }
+        self.settings.smart_sync = on;
+        self.save_settings();
+        self.apply_settings();
+        if on {
+            self.changed.store(true, Ordering::SeqCst); // check (and merge) at the next frame
+            if self.open.as_ref().is_some_and(|s| s.session.dirty()) {
+                self.save_at = Some(Instant::now() + SAVE_DELAY);
+            }
+            self.status = "Smart sync is on: the note is saved on its own and merged with changes from other devices".into();
+        } else {
+            self.save_at = None;
+            self.status = format!("Manual saving: {} writes the note over what the file holds", self.settings.binding(Action::Save).label());
+        }
+    }
+
+    /// The page most in view (the one across the canvas's middle, or the nearest).
+    fn current_page(&self) -> usize {
+        let y = self.canvas_rect.center().y;
+        self.layout
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                let d = |r: &Rect| if r.min.y <= y && y <= r.max.y { 0.0 } else { (r.min.y - y).abs().min((r.max.y - y).abs()) };
+                d(a).total_cmp(&d(b))
+            })
+            .map_or(0, |(i, _)| i)
+    }
+
+    /// Shift+I: an empty page after the one in view, like it in size and paper.
+    fn insert_page(&mut self) {
+        self.commit_typing();
+        let Some(shown) = self.open.as_ref() else { return };
+        let n = shown.session.doc().page_count();
+        let cur = self.current_page().min(n.saturating_sub(1));
+        let at = if n == 0 { 0 } else { cur + 1 };
+        let page = crate::ops::blank_page(shown.session.doc().pages().get(cur));
+        if self.edit(vec![crate::ops::Op::AddPage { at, page }]) {
+            self.sel = None;
+            self.search_stale();
+            self.status = format!("Empty page {} inserted", at + 1);
+        }
+    }
+
+    /// Ctrl+F or /: the search bar, its field given the keyboard. The PDF's text is read on a
+    /// thread the first time.
+    fn open_search(&mut self, ctx: &egui::Context) {
+        let Some(shown) = self.open.as_mut() else { return };
+        let s = self.search.get_or_insert_with(|| Search { text: String::new(), focus: true, hits: vec![], current: 0, found_for: None, reveal: false });
+        s.focus = true;
+        if shown.pdf_text.is_none() && shown.pdf_text_rx.is_none() {
+            if let Some(bytes) = shown.note.pdf.clone() {
+                let (tx, rx) = channel();
+                let ctx = ctx.clone();
+                std::thread::spawn(move || {
+                    let texts = match crate::pdf::PdfDoc::open(bytes.to_vec()) {
+                        Ok(d) => (0..d.page_count()).map(|i| d.page_text(i)).collect(),
+                        Err(_) => vec![],
+                    };
+                    let _ = tx.send(texts);
+                    ctx.request_repaint();
+                });
+                shown.pdf_text_rx = Some(rx);
+            }
+        }
+    }
+
+    /// The note changed: find the matches again.
+    fn search_stale(&mut self) {
+        if let Some(s) = &mut self.search {
+            s.found_for = None;
+        }
+    }
+
+    fn search_bar(&mut self, root: &mut egui::Ui) {
+        let Some(shown) = self.open.as_mut() else {
+            self.search = None;
+            return;
+        };
+        let Some(search) = self.search.as_mut() else { return };
+        if let Some(rx) = &shown.pdf_text_rx {
+            if let Ok(t) = rx.try_recv() {
+                shown.pdf_text = Some(Arc::new(t));
+                shown.pdf_text_rx = None;
+            }
+        }
+        let reading = shown.pdf_text_rx.is_some();
+        let (mut close, mut next, mut prev) = (false, false, false);
+        let before = search.text.clone();
+        egui::Panel::top("search").frame(egui::Frame::new().fill(Color32::from_rgb(0xfa, 0xf8, 0xf0)).inner_margin(egui::Margin::symmetric(12, 5))).show(root, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Search");
+                let r = ui.add(egui::TextEdit::singleline(&mut search.text).desired_width(280.0).hint_text("text in the note or in its PDF"));
+                if search.focus {
+                    r.request_focus();
+                    search.focus = false;
+                }
+                if r.lost_focus() {
+                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        close = true;
+                    } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        if ui.input(|i| i.modifiers.shift) { prev = true } else { next = true }
+                        r.request_focus();
+                    }
+                }
+                let n = search.hits.len();
+                let what = if search.text.trim().is_empty() {
+                    String::new()
+                } else if n == 0 {
+                    "No matches".into()
+                } else {
+                    format!("{} of {n}", search.current + 1)
+                };
+                ui.label(egui::RichText::new(what).color(Color32::from_gray(90)));
+                if ui.add_enabled(n > 0, egui::Button::new("Previous")).on_hover_text("Previous match (Shift+Enter)").clicked() {
+                    prev = true;
+                }
+                if ui.add_enabled(n > 0, egui::Button::new("Next")).on_hover_text("Next match (Enter)").clicked() {
+                    next = true;
+                }
+                if reading {
+                    ui.spinner();
+                    ui.label(egui::RichText::new("reading the PDF…").color(Color32::from_gray(110)));
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Close").on_hover_text("Close (Esc)").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+        if close {
+            self.search = None;
+            return;
+        }
+        let key = (search.text.clone(), shown.session.version(), shown.pdf_text.is_some());
+        if search.found_for.as_ref() != Some(&key) {
+            search.hits = find_hits(shown, &search.text);
+            if search.text != before || search.found_for.is_none() {
+                // A new search starts at the first match from the page in view.
+                let from = self.layout.iter().position(|r| r.max.y >= self.canvas_rect.min.y).unwrap_or(0);
+                search.current = search.hits.iter().position(|h| h.page >= from).unwrap_or(0);
+                search.reveal = !search.hits.is_empty() && search.text != before;
+            }
+            search.current = search.current.min(search.hits.len().saturating_sub(1));
+            search.found_for = Some(key);
+        }
+        let n = search.hits.len();
+        if n > 0 && (next || prev) {
+            search.current = if next { (search.current + 1) % n } else { (search.current + n - 1) % n };
+            search.reveal = true;
+        }
+    }
+
+    /// The settings window (Ctrl+,).
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut open = true;
+        let mut changed = false;
+        let mut smart = self.settings.smart_sync;
+        let file = Settings::default_file();
+        egui::Window::new("Settings").open(&mut open).collapsible(false).default_width(440.0).show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.8).show(ui, |ui| {
+                ui.heading("Saving");
+                ui.checkbox(&mut smart, "Smart sync");
+                ui.label(
+                    egui::RichText::new(if smart {
+                        "The note is saved on its own; changes other devices make to it are merged in."
+                    } else {
+                        "Manual saving: the note is written only with the Save shortcut, over whatever the file holds. Earlier versions stay in the history."
+                    })
+                    .color(Color32::from_gray(90)),
+                );
+                ui.add_space(8.0);
+                ui.heading("Scrolling");
+                changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text("scroll speed").suffix("×").fixed_decimals(2)).changed();
+                ui.add_space(8.0);
+                ui.heading("Debug");
+                changed |= ui.checkbox(&mut self.settings.debug, "Debug mode").on_hover_text("Log input and frame times on the terminal, and tune the smoothing below").changed();
+                if self.settings.debug {
+                    ui.label(egui::RichText::new("Low-pass filter for touchpad scrolling and pinch zoom: a longer time smooths more but lags more; 0 turns it off.").color(Color32::from_gray(90)));
+                    let r = crate::settings::SMOOTHING_RANGE;
+                    changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_smoothing_ms, r.clone()).text("scroll smoothing").suffix(" ms")).changed();
+                    changed |= ui.add(egui::Slider::new(&mut self.settings.zoom_smoothing_ms, r).text("zoom smoothing").suffix(" ms")).changed();
+                    changed |= ui.add(egui::Slider::new(&mut self.settings.smoothing_stages, 1..=4).text("filter stages")).changed();
+                }
+                ui.add_space(8.0);
+                ui.heading("Keyboard shortcuts");
+                ui.label(egui::RichText::new("Click a shortcut, then press the new keys (Esc: keep the old one). A key another action had moves over to it.").color(Color32::from_gray(90)));
+                egui::Grid::new("shortcuts").striped(true).num_columns(2).show(ui, |ui| {
+                    for a in Action::ALL {
+                        ui.label(a.label());
+                        let text = if self.rebinding == Some(a) { "Press the keys…".to_string() } else { self.settings.binding(a).label() };
+                        if ui.selectable_label(self.rebinding == Some(a), text).clicked() {
+                            self.rebinding = if self.rebinding == Some(a) { None } else { Some(a) };
+                        }
+                        ui.end_row();
+                    }
+                });
+                if ui.button("Reset shortcuts").clicked() {
+                    self.settings.reset_keys();
+                    self.rebinding = None;
+                    changed = true;
+                }
+                if let Some(f) = &file {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(format!("Kept in {}", f.display())).size(11.0).color(Color32::from_gray(120)));
+                }
+            });
+        });
+        if smart != self.settings.smart_sync {
+            self.set_smart(smart);
+        } else if changed {
+            self.save_settings();
+        }
+        if !open {
+            self.settings_open = false;
+            self.rebinding = None;
+        }
+    }
+
+    /// Manual saving: Save / Don't save / Cancel before leaving a note with unsaved edits.
+    fn pending_dialog(&mut self, ctx: &egui::Context) {
+        let Some(then) = self.pending.clone() else { return };
+        let name = self.open.as_ref().map(|s| s.path.file_stem().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default();
+        #[derive(PartialEq)]
+        enum Answer {
+            Save,
+            Discard,
+            Cancel,
+        }
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading("Unsaved changes");
+            ui.label(format!("\"{name}\" has changes that are not saved yet."));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(egui::RichText::new("Save").strong()).clicked() {
+                    answer = Some(Answer::Save);
+                }
+                if ui.button("Don't save").clicked() {
+                    answer = Some(Answer::Discard);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(Answer::Cancel);
+                }
+            });
+        });
+        if modal.should_close() && answer.is_none() {
+            answer = Some(Answer::Cancel);
+        }
+        let Some(answer) = answer else { return };
+        self.pending = None;
+        match answer {
+            Answer::Cancel => return,
+            Answer::Save => {
+                self.save_key();
+                if self.open.as_ref().is_some_and(|s| s.session.dirty()) {
+                    return; // not saved: the status line says why
+                }
+            }
+            Answer::Discard => {
+                self.typing = None;
+                self.open = None; // the edits go
+                if matches!(then, Pending::Close) {
+                    self.selected = None;
+                }
+            }
+        }
+        match then {
+            Pending::Select(p) => self.select(ctx, p),
+            Pending::Folder(d) => self.open_folder(ctx, d),
+            Pending::Note(n) => self.open_note(ctx, n),
+            Pending::Close => {
+                self.may_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
     }
 }

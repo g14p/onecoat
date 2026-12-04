@@ -30,6 +30,12 @@ trigger a rebuild.
 It needs OpenGL. Any NixOS desktop has it (`hardware.graphics.enable`, which
 display managers turn on). Both Wayland and X11 work.
 
+On Wayland, KDE and GNOME look up a window's icon through the desktop entry named like the
+app (`onecoat-viewer`). When none is installed (started with `nix run`), the viewer writes one,
+with its icon, to `~/.local/share/applications` and `~/.local/share/icons`, so the books icon
+shows instead of the generic Wayland one. An entry you wrote yourself, or one a package
+installed, is left alone.
+
 ## What it shows
 
 * **Ink:** pen, pencil, calligraphy and taper strokes, shaped like the xnotes app shapes them,
@@ -54,40 +60,68 @@ Moving around works like in the xnotes app:
   through the compositor's pointer-gestures protocol (GNOME, KDE, Sway, Hyprland), and on X11
   through XInput 2.4 (X.Org 21.1 or newer). If neither is there, it says so on the terminal,
   and Ctrl+scroll still zooms.
-* **Keys:** Page Up/Down, Space, Home/End and the arrow keys.
+* **Keys:** Page Up/Down, Space, Home/End, the arrow keys, and h j k l.
+* **Smoothing:** touchpads report movement in uneven bursts and pinches jitter, so scrolling and
+  zooming follow your fingers through a low-pass filter (two 12 ms stages for scrolling, 30 ms for
+  zooming). The speed is set in the settings, the filter in debug mode there.
+* **F11:** full screen.
 
 ## Editing
 
 | | |
 |---|---|
-| **Hand** (H) | Drag to scroll; a click selects the item under it |
-| **Lasso** (L) | Draw a loop: everything it touches or goes round is selected, like in xnotes (locked items stay out, grouped items come along) |
+| **Hand** (V) | Drag to scroll; a click selects the item under it |
+| **Lasso** (S) | Draw a loop: everything it touches or goes round is selected, like in xnotes (locked items stay out, grouped items come along) |
 | **Text** (T) | Click to start a text box, or into one to change it. Escape or a click outside ends it |
+| **Picture…** (I) | Inserts PNG, JPEG or WebP; so does dropping a picture file. Pictures are stored as PNG, as xnotes does |
+| **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch) |
 | Delete / Backspace | Deletes the selection |
 | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z | Undo, redo |
 | Ctrl+V | Pastes a picture (or a copied picture file) under the pointer, or text as a new text box |
-| Drop a picture file, or **Picture…** | Inserts PNG, JPEG or WebP. Pictures are stored as PNG, as xnotes does |
 | Double-click a page or folder, or right-click → Rename… | Renames it. A folder keeps its colour |
 
-Changes are saved about a second after the last one, and when you switch notes or close the window.
+## Search
 
-## When a note changes while you edit it
+Ctrl+F or `/` opens the search bar. It finds the text in the note's text boxes and in the PDF
+under it, ignoring case and line breaks. Enter and Shift+Enter go to the next and previous match,
+and Escape closes the bar. Scanned PDF pages have no text to find.
 
-The window keeps your changes as a list of edits on top of the file as it was. When the file
-changes on disk (the phone synced the same note):
+## Settings
 
-* Nothing unsaved: the new version is simply shown.
-* Unsaved edits: they are **replayed on the new version** (a rebase). Edits to different items
-  combine without asking.
-* You and the other device changed **the same item**: a panel on the right lists each such item.
-  Their version is outlined in blue, yours in orange. Choose per item, then **Keep the chosen
-  versions**, or **Keep both**, which saves yours as a copy ("Name (my version).xnote") and
-  shows theirs.
+Ctrl+, opens the settings: smart sync on or off, scroll speed, debug mode, and every keyboard
+shortcut (click one, press the new keys; a key another action had moves over to it). They are
+kept in `~/.config/onecoat/settings.json`. Right-clicking **Live · updated …** at the top right
+turns smart sync on or off too.
 
-This logic lives on its own in `src/sync/` (see its README) so that a later sync design can
-replace it without touching the editor.
+## Saving and syncing
+
+**Smart sync** (the default) saves about a second after the last change, and when you switch notes
+or close the window. When the file changes on disk (the phone synced the same note), the two
+versions are merged item by item, the way `sync_concept.md` describes:
+
+* Changes to different items, pages, pictures or words of a text box all combine.
+* An item both sides changed differently is kept **twice**, theirs (blue) just above yours
+  (orange). A panel on the right lets you keep yours, theirs or both, while you go on editing.
+* **Undo the merge** (the bar above the page) puts your version back and saves theirs next to
+  it as "Name (other device).xnote".
+* Conflict copies sync clients leave next to a note ("… (conflicted copy …)", Syncthing's
+  `.sync-conflict-…`) are merged in and put away in the history.
+* A note renamed on another device is found again by its content; one deleted there can be
+  saved again from the bar above the page.
+
+Every version the window reads or writes is kept for a while in
+`~/.local/share/onecoat/history/` (everything from the last 15 minutes, then fewer the older they
+get, up to 30 days and 200 MB). That history is what lets the merge tell "deleted there" from
+"added here", even when a sync client brings back an old version.
+
+**Manual saving** (smart sync off) writes only on Ctrl+S, over whatever the file holds; the version
+it replaces goes into the history first. If the file changes while you have unsaved edits, a bar
+offers **Save (overwrite theirs)** or **Reload (discard mine)**, and nothing is merged. Leaving a
+note or closing the window with unsaved edits asks first.
+
+The sync logic lives on its own in `src/sync/` (see its README).
 
 ## Opening folders
 

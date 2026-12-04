@@ -97,6 +97,13 @@ impl Doc {
         self.manifest.get("pages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
     }
 
+    pub fn pages_mut(&mut self) -> &mut Vec<Value> {
+        if !self.manifest.get("pages").is_some_and(Value::is_array) {
+            self.manifest["pages"] = json!([]);
+        }
+        self.manifest["pages"].as_array_mut().expect("pages is a list")
+    }
+
     pub fn page_count(&self) -> usize {
         self.pages().len()
     }

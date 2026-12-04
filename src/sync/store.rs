@@ -23,6 +23,23 @@ pub trait Store: Send {
     fn path(&self) -> Option<&Path> {
         None
     }
+    /// A new store next to this one for a copy of the note, named after [label]
+    /// ("Name (label).xnote", then "Name (label 2).xnote", …).
+    fn sibling(&self, _label: &str) -> Option<Box<dyn Store>> {
+        None
+    }
+}
+
+/// A file name next to [path] that is not taken: "Name (label).xnote", then "(label 2)", ….
+pub fn free_sibling(path: &Path, label: &str) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    (1..)
+        .map(|n| {
+            let tag = if n == 1 { label.to_string() } else { format!("{label} {n}") };
+            path.with_file_name(format!("{stem} ({tag}).xnote"))
+        })
+        .find(|p| !p.exists())
+        .expect("some name is free")
 }
 
 pub struct FileStore {
@@ -71,42 +88,74 @@ impl Store for FileStore {
     fn path(&self) -> Option<&Path> {
         Some(&self.path)
     }
+
+    fn sibling(&self, label: &str) -> Option<Box<dyn Store>> {
+        Some(Box::new(FileStore::new(free_sibling(&self.path, label))))
+    }
 }
 
 /// Bytes in memory, shared between its clones: a test changes them "on disk" through one clone
-/// while a session holds another.
+/// while a session holds another. Copies made next to it ([Store::sibling]) are kept, for tests to
+/// look at.
 #[derive(Clone, Default)]
-pub struct MemoryStore(Arc<Mutex<(Vec<u8>, u64)>>);
+pub struct MemoryStore {
+    /// The bytes (None: deleted), and a counter standing in for the modified time.
+    inner: Arc<Mutex<(Option<Vec<u8>>, u64)>>,
+    siblings: Arc<Mutex<Vec<(String, MemoryStore)>>>,
+}
 
 impl MemoryStore {
     pub fn new(bytes: Vec<u8>) -> MemoryStore {
-        MemoryStore(Arc::new(Mutex::new((bytes, 1))))
+        MemoryStore { inner: Arc::new(Mutex::new((Some(bytes), 1))), siblings: Default::default() }
     }
 
     pub fn bytes(&self) -> Vec<u8> {
-        self.0.lock().unwrap().0.clone()
+        self.inner.lock().unwrap().0.clone().unwrap_or_default()
     }
 
     /// Change the bytes, as another program would.
     pub fn set(&self, bytes: Vec<u8>) {
-        let mut g = self.0.lock().unwrap();
-        g.0 = bytes;
+        let mut g = self.inner.lock().unwrap();
+        g.0 = Some(bytes);
         g.1 += 1;
+    }
+
+    /// Delete it, as another program would.
+    pub fn delete(&self) {
+        let mut g = self.inner.lock().unwrap();
+        g.0 = None;
+        g.1 += 1;
+    }
+
+    pub fn exists(&self) -> bool {
+        self.inner.lock().unwrap().0.is_some()
+    }
+
+    /// The copies made next to it, with their labels.
+    pub fn siblings(&self) -> Vec<(String, MemoryStore)> {
+        self.siblings.lock().unwrap().clone()
     }
 }
 
 impl Store for MemoryStore {
     fn stamp(&self) -> Option<Stamp> {
-        let g = self.0.lock().unwrap();
-        Some(Stamp { modified_ns: g.1 as u128, len: g.0.len() as u64 })
+        let g = self.inner.lock().unwrap();
+        g.0.as_ref().map(|b| Stamp { modified_ns: g.1 as u128, len: b.len() as u64 })
     }
 
     fn read(&self) -> io::Result<Vec<u8>> {
-        Ok(self.bytes())
+        self.inner.lock().unwrap().0.clone().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
 
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.set(bytes.to_vec());
         Ok(())
+    }
+
+    fn sibling(&self, label: &str) -> Option<Box<dyn Store>> {
+        let s = MemoryStore::new(Vec::new());
+        s.delete();
+        self.siblings.lock().unwrap().push((label.to_string(), s.clone()));
+        Some(Box::new(s))
     }
 }

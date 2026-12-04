@@ -4,8 +4,13 @@
 //! keeps the point under the pointer where it is. Pure state, driven by the window with the time,
 //! so it is testable without one.
 //!
+//! Touchpad scrolling and zooming go through a low-pass filter ([crate::smooth]): the view heads
+//! for where the input says ([goal], the zoom goal) and follows it smoothly, so uneven input (bursts
+//! of events, a jittery pinch) still moves the page evenly. A drag follows the pointer exactly.
+//!
 //! Offsets are in screen points: how far the view has scrolled into the (zoomed) content.
 
+use crate::smooth::Lowpass;
 use std::collections::VecDeque;
 
 /// One wheel notch, in points.
@@ -28,11 +33,25 @@ const WINDOW: f64 = 0.1;
 pub const MIN_ZOOM: f32 = 0.2;
 pub const MAX_ZOOM: f32 = 4.0;
 
+/// Default smoothing of touchpad scrolling and zooming (time constant per stage, seconds).
+pub const SCROLL_TAU: f64 = 0.012;
+pub const ZOOM_TAU: f64 = 0.03;
+pub const STAGES: usize = 2;
+
 #[derive(Debug, Clone)]
 pub struct View {
     pub offset: [f32; 2],
     pub zoom: f32,
-    target: Option<[f32; 2]>,
+    /// Scroll speed: wheel, touchpad and keys move this many times as far.
+    pub speed: f32,
+    /// Smoothing of touchpad scrolling and zooming (time constant per stage, seconds; 0: none).
+    pub scroll_tau: f64,
+    pub zoom_tau: f64,
+    pub stages: usize,
+    /// Where scrolling is heading; [offset] follows it through [filter].
+    goal: [f32; 2],
+    filter: [Lowpass; 2],
+    gliding: bool,
     vel: [f32; 2],
     samples: VecDeque<(f64, [f32; 2])>,
     touch_last: Option<f64>,
@@ -41,6 +60,10 @@ pub struct View {
     notch: Option<(f64, u32)>,
     max: [f32; 2],
     viewport: [f32; 2],
+    /// Smooth zoom: the zoom aimed at (log), the filter, and the point it zooms about.
+    zoom_goal: f64,
+    zoom_filter: Lowpass,
+    zoom_anchor: [f32; 2],
 }
 
 impl Default for View {
@@ -51,22 +74,82 @@ impl Default for View {
 
 impl View {
     pub fn new() -> View {
-        View { offset: [0.0; 2], zoom: 1.0, target: None, vel: [0.0; 2], samples: VecDeque::new(), touch_last: None, last: None, notch: None, max: [f32::MAX; 2], viewport: [0.0; 2] }
+        View {
+            offset: [0.0; 2],
+            zoom: 1.0,
+            speed: 1.0,
+            scroll_tau: SCROLL_TAU,
+            zoom_tau: ZOOM_TAU,
+            stages: STAGES,
+            goal: [0.0; 2],
+            filter: [Lowpass::new(0.0, STAGES, 0.0), Lowpass::new(0.0, STAGES, 0.0)],
+            gliding: false,
+            vel: [0.0; 2],
+            samples: VecDeque::new(),
+            touch_last: None,
+            last: None,
+            notch: None,
+            max: [f32::MAX; 2],
+            viewport: [0.0; 2],
+            zoom_goal: 0.0,
+            zoom_filter: Lowpass::new(ZOOM_TAU, STAGES, 0.0),
+            zoom_anchor: [0.0; 2],
+        }
     }
 
     /// How far one wheel notch scrolls.
     pub fn line_step(&self) -> f32 {
-        LINE
+        LINE * self.speed
     }
 
-    /// Still animating: gliding to a target, flinging, or waiting to see if a touchpad swipe ended.
+    /// The offset scrolling is heading for.
+    pub fn goal(&self) -> [f32; 2] {
+        self.goal
+    }
+
+    fn zoom_settling(&self) -> bool {
+        (self.zoom_goal - (self.zoom as f64).ln()).abs() > 1e-4
+    }
+
+    fn scroll_settling(&self) -> bool {
+        (0..2).any(|i| !self.filter[i].settled(self.goal[i] as f64, 0.25) || (self.offset[i] - self.goal[i]).abs() > 0.25)
+    }
+
+    /// Still animating: gliding to a target, flinging, smoothing, or waiting to see if a touchpad
+    /// swipe ended.
     pub fn moving(&self) -> bool {
-        self.target.is_some() || self.vel != [0.0; 2] || self.touch_last.is_some()
+        self.vel != [0.0; 2] || self.touch_last.is_some() || self.scroll_settling() || self.zoom_settling()
     }
 
-    fn stop(&mut self) {
-        self.target = None;
+    /// Where the page is put on purpose (a test, a note opened at a place): at rest there.
+    #[allow(clippy::needless_range_loop)] // both axes alike
+    pub fn set_offset(&mut self, o: [f32; 2]) {
+        self.offset = o;
+        self.goal = o;
         self.vel = [0.0; 2];
+        for i in 0..2 {
+            self.filter[i].reset(o[i] as f64);
+        }
+    }
+
+    /// The scroll goal moved by input of this kind: follow it with [tau] (seconds).
+    fn head(&mut self, tau: f64, stages: usize) {
+        for f in &mut self.filter {
+            f.tau = tau;
+            f.set_stages(stages);
+        }
+    }
+
+    /// The user's offset (as drawn), in case it was set directly from outside.
+    fn adopt_offset(&mut self) {
+        for i in 0..2 {
+            if (self.filter[i].value() as f32 - self.offset[i]).abs() > 0.01 {
+                self.filter[i].reset(self.offset[i] as f64);
+                if !self.gliding && self.vel == [0.0; 2] && self.touch_last.is_none() {
+                    self.goal[i] = self.offset[i];
+                }
+            }
+        }
     }
 
     fn sample(&mut self, now: f64, d: [f32; 2]) {
@@ -84,11 +167,14 @@ impl View {
         [sum[0] / span, sum[1] / span]
     }
 
-    /// Mouse wheel notches; positive scrolls down / right. They glide and add up.
+    /// Mouse wheel notches (or arrow keys); positive scrolls down / right. They glide and add up.
     pub fn scroll_lines(&mut self, lines: [f32; 2]) {
+        self.adopt_offset();
         self.vel = [0.0; 2];
-        let base = self.target.unwrap_or(self.offset);
-        self.target = Some([base[0] + lines[0] * LINE, base[1] + lines[1] * LINE]);
+        self.head(EASE, 1);
+        self.gliding = true;
+        let step = self.line_step();
+        self.goal = [self.goal[0] + lines[0] * step, self.goal[1] + lines[1] * step];
     }
 
     /// Mouse wheel notches at time [now]: quick successions scroll further (up to 2.5× a notch).
@@ -102,19 +188,34 @@ impl View {
         self.scroll_lines([lines[0] * f, lines[1] * f]);
     }
 
-    /// Touchpad scrolling in points; positive scrolls down / right. Follows 1:1, then coasts.
+    /// Touchpad scrolling in points; positive scrolls down / right. Followed closely through the
+    /// low-pass filter, then coasts.
     pub fn scroll_points(&mut self, d: [f32; 2], now: f64) {
-        self.stop();
-        self.offset = [self.offset[0] + d[0], self.offset[1] + d[1]];
+        if !(d[0].is_finite() && d[1].is_finite()) {
+            return;
+        }
+        self.adopt_offset();
+        self.vel = [0.0; 2];
+        self.gliding = false;
+        self.head(self.scroll_tau, self.stages);
+        let d = [d[0] * self.speed, d[1] * self.speed];
+        self.goal = [self.goal[0] + d[0], self.goal[1] + d[1]];
         self.sample(now, d);
         self.touch_last = Some(now);
     }
 
-    /// A drag by the pointer moving [d] points: the page moves with it.
+    /// A drag by the pointer moving [d] points: the page moves with it, exactly.
     pub fn drag(&mut self, d: [f32; 2], now: f64) {
-        self.stop();
+        self.adopt_offset();
+        self.vel = [0.0; 2];
+        self.gliding = false;
         self.touch_last = None;
-        self.offset = [self.offset[0] - d[0], self.offset[1] - d[1]];
+        self.goal = [self.offset[0] - d[0], self.offset[1] - d[1]];
+        self.offset = self.goal;
+        self.head(0.0, 1);
+        for i in 0..2 {
+            self.filter[i].reset(self.goal[i] as f64);
+        }
         self.sample(now, [-d[0], -d[1]]);
     }
 
@@ -123,18 +224,49 @@ impl View {
         let fresh = self.samples.back().is_some_and(|(t, _)| now - t < 0.05);
         self.vel = if fresh { self.speed() } else { [0.0; 2] };
         self.samples.clear();
+        self.head(self.scroll_tau, self.stages);
     }
 
-    /// Zoom by [factor] around [anchor] (a point in the window): that point stays where it is.
+    /// Zoom by [factor] around [anchor] (a point in the window) at once: that point stays where it is.
     pub fn zoom_at(&mut self, factor: f32, anchor: [f32; 2]) {
+        self.scale_about(factor, anchor);
+        self.zoom_goal = (self.zoom as f64).ln();
+        self.zoom_filter.reset(self.zoom_goal);
+    }
+
+    /// Zoom by [factor] around [anchor], smoothly (touchpad pinch, Ctrl+wheel, zoom keys): the
+    /// factors add up, and the zoom follows them through the low-pass filter.
+    pub fn zoom_by(&mut self, factor: f32, anchor: [f32; 2]) {
         if !(factor.is_finite() && factor > 0.0) {
             return;
         }
+        if !self.zoom_settling() {
+            self.zoom_filter.reset((self.zoom as f64).ln());
+        }
+        self.zoom_goal = (self.zoom_goal + (factor as f64).ln()).clamp((MIN_ZOOM as f64).ln(), (MAX_ZOOM as f64).ln());
+        self.zoom_anchor = anchor;
+    }
+
+    /// The zoom heading for (after smoothing).
+    pub fn zoom_target(&self) -> f32 {
+        self.zoom_goal.exp() as f32
+    }
+
+    #[allow(clippy::needless_range_loop)] // both axes alike
+    fn scale_about(&mut self, factor: f32, anchor: [f32; 2]) {
+        if !(factor.is_finite() && factor > 0.0) {
+            return;
+        }
+        self.adopt_offset();
         let new = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
         let r = new / self.zoom;
-        let scale = move |o: [f32; 2]| [(o[0] + anchor[0]) * r - anchor[0], (o[1] + anchor[1]) * r - anchor[1]];
-        self.target = self.target.map(scale);
-        self.offset = [(self.offset[0] + anchor[0]) * r - anchor[0], (self.offset[1] + anchor[1]) * r - anchor[1]];
+        let scale = |o: f32, a: f32| (o + a) * r - a;
+        for i in 0..2 {
+            self.offset[i] = scale(self.offset[i], anchor[i]);
+            self.goal[i] = scale(self.goal[i], anchor[i]);
+            let (a, rr) = (anchor[i] as f64, r as f64);
+            self.filter[i].map(|s| (s + a) * rr - a);
+        }
         self.vel = [self.vel[0] * r, self.vel[1] * r];
         self.zoom = new;
         self.max = [f32::MAX; 2]; // the content size changed with the zoom; the next step clamps
@@ -142,19 +274,44 @@ impl View {
 
     /// Page Down / Up: most of a screen.
     pub fn page(&mut self, pages: f32) {
+        self.adopt_offset();
         self.vel = [0.0; 2];
-        let base = self.target.unwrap_or(self.offset);
-        self.target = Some([base[0], base[1] + pages * 0.9 * self.viewport[1]]);
+        self.head(EASE, 1);
+        self.gliding = true;
+        self.goal = [self.goal[0], self.goal[1] + pages * 0.9 * self.viewport[1]];
     }
 
     pub fn to_start(&mut self) {
+        self.adopt_offset();
         self.vel = [0.0; 2];
-        self.target = Some([self.offset[0], 0.0]);
+        self.head(EASE, 1);
+        self.gliding = true;
+        self.goal = [self.offset[0], 0.0];
     }
 
     pub fn to_end(&mut self) {
+        self.adopt_offset();
         self.vel = [0.0; 2];
-        self.target = Some([self.offset[0], f32::MAX]);
+        self.head(EASE, 1);
+        self.gliding = true;
+        self.goal = [self.offset[0], f32::MAX];
+    }
+
+    /// Scroll so that the content rectangle [r] (points, relative to the content's top left at the
+    /// current zoom) is in view, with some room around it (a search hit).
+    pub fn reveal(&mut self, r: [f32; 4]) {
+        self.adopt_offset();
+        self.vel = [0.0; 2];
+        self.head(EASE, 1);
+        self.gliding = true;
+        let margin = [self.viewport[0] * 0.15, self.viewport[1] * 0.25];
+        for i in 0..2 {
+            let (lo, hi) = (r[i], r[i + 2]);
+            let view = self.viewport[i];
+            if lo < self.goal[i] + margin[i] || hi > self.goal[i] + view - margin[i] {
+                self.goal[i] = (lo + hi) / 2.0 - view / 2.0;
+            }
+        }
     }
 
     /// Advance to [now] for [content] shown in [viewport] (both in points); true while moving.
@@ -162,7 +319,26 @@ impl View {
         let dt = self.last.map_or(0.0, |l| (now - l).clamp(0.0, 0.1));
         self.last = Some(now);
         self.viewport = viewport;
-        self.max = [(content[0] - viewport[0]).max(0.0), (content[1] - viewport[1]).max(0.0)];
+        self.adopt_offset();
+
+        // Zoom first: it moves the offsets about its anchor. [content] was measured at the zoom
+        // before this step, so the limits below grow with the zoom made here.
+        let zoom_before = self.zoom;
+        self.zoom_filter.tau = self.zoom_tau;
+        self.zoom_filter.set_stages(self.stages);
+        if self.zoom_settling() {
+            let z = self.zoom_filter.step(self.zoom_goal, dt);
+            let z = if self.zoom_filter.settled(self.zoom_goal, 1e-4) { self.zoom_goal } else { z };
+            let f = (z.exp() / self.zoom as f64) as f32;
+            let anchor = self.zoom_anchor;
+            self.scale_about(f, anchor);
+            if (self.zoom_goal - (self.zoom as f64).ln()).abs() <= 1e-4 {
+                self.zoom = self.zoom_goal.exp() as f32;
+                self.zoom_filter.reset(self.zoom_goal);
+            }
+        }
+        let k = self.zoom / zoom_before;
+        self.max = [(content[0] * k - viewport[0]).max(0.0), (content[1] * k - viewport[1]).max(0.0)];
 
         // A touchpad swipe whose events stopped: the fingers lifted, coast on.
         if let Some(t) = self.touch_last {
@@ -172,22 +348,10 @@ impl View {
                 self.samples.clear();
             }
         }
-        if let Some(target) = self.target {
-            let target = [target[0].clamp(0.0, self.max[0]), target[1].clamp(0.0, self.max[1])];
-            let k = (1.0 - (-dt / EASE).exp()) as f32;
-            for (o, t) in self.offset.iter_mut().zip(target) {
-                *o += (t - *o) * k;
-            }
-            if (target[0] - self.offset[0]).abs() < 0.5 && (target[1] - self.offset[1]).abs() < 0.5 {
-                self.offset = target;
-                self.target = None;
-            } else {
-                self.target = Some(target);
-            }
-        } else if self.vel != [0.0; 2] {
+        if self.vel != [0.0; 2] {
             let decay = (-dt / FRICTION).exp() as f32;
             for i in 0..2 {
-                self.offset[i] += self.vel[i] * dt as f32;
+                self.goal[i] += self.vel[i] * dt as f32;
                 self.vel[i] *= decay;
             }
             if self.vel[0].hypot(self.vel[1]) < STOP {
@@ -195,11 +359,21 @@ impl View {
             }
         }
         for i in 0..2 {
-            let c = self.offset[i].clamp(0.0, self.max[i]);
-            if c != self.offset[i] {
-                self.offset[i] = c;
+            let c = self.goal[i].clamp(0.0, self.max[i]);
+            if c != self.goal[i] {
+                self.goal[i] = c;
                 self.vel[i] = 0.0; // a fling into an end stops there
             }
+            self.filter[i].clamp(0.0, self.max[i] as f64);
+            let mut o = self.filter[i].step(self.goal[i] as f64, dt) as f32;
+            if self.filter[i].settled(self.goal[i] as f64, 0.5) && self.vel[i] == 0.0 && self.touch_last.is_none() {
+                o = self.goal[i];
+                self.filter[i].reset(o as f64);
+            }
+            self.offset[i] = o.clamp(0.0, self.max[i]);
+        }
+        if !self.scroll_settling() && self.vel == [0.0; 2] {
+            self.gliding = false;
         }
         self.moving()
     }
@@ -208,9 +382,9 @@ impl View {
 impl View {
     /// Back to the top, at rest (a different note was opened).
     pub fn reset(&mut self) {
-        self.offset = [0.0; 2];
-        self.stop();
+        self.set_offset([0.0; 2]);
         self.touch_last = None;
+        self.gliding = false;
         self.samples.clear();
     }
 }

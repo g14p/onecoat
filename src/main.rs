@@ -74,8 +74,13 @@ fn main() -> ExitCode {
         }
     };
     let (root, open) = if target.is_dir() { (target, None) } else { (target.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/")), Some(target)) };
+    onecoat_viewer::desktop::ensure_for_user();
+    let mut viewport = eframe::egui::ViewportBuilder::default().with_inner_size([1360.0, 860.0]).with_min_inner_size([640.0, 400.0]).with_title("OneCoat Viewer").with_app_id(onecoat_viewer::desktop::NAME);
+    if let Some(icon) = onecoat_viewer::desktop::icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1360.0, 860.0]).with_min_inner_size([640.0, 400.0]).with_title("OneCoat Viewer").with_app_id("onecoat-viewer"),
+        viewport,
         ..Default::default()
     };
     let o = Options { root, open, mode, poll, screenshot, screenshot_delay: delay, browse, chosen };

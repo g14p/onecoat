@@ -60,6 +60,25 @@ impl PdfDoc {
         self.pdf.pages().len()
     }
 
+    /// The text on page [page] (0-based), each character with its box as fractions of the page
+    /// (unturned, top left 0,0). Spaces are put in where the PDF leaves gaps between words and
+    /// line breaks where lines change. Empty for a page without text (a scan).
+    pub fn page_text(&self, page: usize) -> crate::search::PageText {
+        use hayro::hayro_interpret::{interpret_page, Context, InterpreterCache};
+        let pages = self.pdf.pages();
+        let Some(p) = pages.get(page) else { return Default::default() };
+        let (pw, ph) = p.render_dimensions();
+        if !(pw > 0.0 && ph > 0.0) {
+            return Default::default();
+        }
+        let transform = kurbo::Affine::scale_non_uniform(1.0 / pw as f64, 1.0 / ph as f64) * kurbo::Affine::new(p.initial_transform(true).as_coeffs());
+        let cache = InterpreterCache::new();
+        let mut ctx = Context::new(transform, kurbo::Rect::new(0.0, 0.0, 1.0, 1.0), &cache, p.xref(), InterpreterSettings::default());
+        let mut dev = TextDevice::default();
+        interpret_page(p, &mut ctx, &mut dev);
+        dev.out
+    }
+
     /// Page [page] (0-based) turned [turn] quarter turns clockwise and scaled to [width] × [height]
     /// pixels (the size after turning). None for a page the PDF does not have.
     pub fn render(&self, page: usize, turn: u8, width: usize, height: usize) -> Option<Rendered> {
@@ -100,4 +119,63 @@ fn turned(src: &[u8], w: usize, h: usize, turn: u8) -> Rendered {
         }
     }
     Rendered { width: nw, height: nh, rgba: out }
+}
+
+use hayro::hayro_interpret::kurbo;
+
+/// Collects the characters a page shows, with their boxes, in the order they are drawn.
+#[derive(Default)]
+struct TextDevice {
+    out: crate::search::PageText,
+    /// The last character's box, to tell word gaps and line changes.
+    last: Option<[f64; 4]>,
+}
+
+impl TextDevice {
+    fn push(&mut self, c: char, b: [f64; 4]) {
+        if let Some(l) = self.last {
+            let h = (l[3] - l[1]).max(b[3] - b[1]).max(1e-6);
+            let same_line = (b[1] + b[3]) / 2.0 > l[1] && (b[1] + b[3]) / 2.0 < l[3];
+            if !same_line {
+                self.out.text.push('\n');
+                self.out.boxes.push([0.0; 4]);
+            } else if b[0] - l[2] > 0.2 * h && !c.is_whitespace() && !self.out.text.ends_with(' ') {
+                self.out.text.push(' ');
+                self.out.boxes.push([0.0; 4]);
+            }
+        }
+        self.out.text.push(c);
+        self.out.boxes.push(b);
+        self.last = Some(b);
+    }
+}
+
+impl<'a> hayro::hayro_interpret::Device<'a> for TextDevice {
+    fn draw_path(&mut self, _: &kurbo::BezPath, _: hayro::hayro_interpret::DrawProps<'a>, _: &hayro::hayro_interpret::DrawMode) {}
+    fn push_clip_path(&mut self, _: &hayro::hayro_interpret::ClipPath) {}
+    fn push_transparency_group(&mut self, _: f32, _: Option<hayro::hayro_interpret::SoftMask<'a>>, _: hayro::hayro_interpret::BlendMode) {}
+    fn draw_image(&mut self, _: hayro::hayro_interpret::Image<'a, '_>, _: hayro::hayro_interpret::ImageDrawProps<'a>) {}
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+    fn draw_glyph_run(&mut self, run: &hayro::hayro_interpret::font::GlyphRun<'_, 'a>, props: hayro::hayro_interpret::DrawProps<'a>, _: &hayro::hayro_interpret::DrawMode) {
+        for g in run.glyphs() {
+            let Some(u) = g.as_unicode() else { continue };
+            let s = match u {
+                hayro::hayro_interpret::hayro_cmap::BfString::Char(c) => c.to_string(),
+                hayro::hayro_interpret::hayro_cmap::BfString::String(s) => s,
+            };
+            // A typical letter's box in page fractions: glyph space has 1000 units to the em, the
+            // letter about 600 wide, from 200 below the baseline to 800 above.
+            let t = props.transform * g.transform();
+            let pts = [kurbo::Point::new(0.0, -200.0), kurbo::Point::new(600.0, -200.0), kurbo::Point::new(0.0, 800.0), kurbo::Point::new(600.0, 800.0)].map(|p| t * p);
+            let (x0, x1) = pts.iter().map(|p| p.x).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+            let (y0, y1) = pts.iter().map(|p| p.y).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)));
+            if !(x0.is_finite() && y0.is_finite()) {
+                continue;
+            }
+            for c in s.chars() {
+                self.push(c, [x0, y0, x1, y1]);
+            }
+        }
+    }
 }

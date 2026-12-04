@@ -18,6 +18,10 @@ pub enum Op {
     Replace { page: usize, at: usize, old: Value, new: Value },
     /// An image's bytes, for the items that show it. Applying it twice is harmless.
     Asset { name: String, data: Arc<Vec<u8>> },
+    /// Put [page] (a whole page object) in at [at] (or last, when there are fewer pages now).
+    AddPage { at: usize, page: Value },
+    /// Take [page] out; [at] is where it was.
+    RemovePage { at: usize, page: Value },
 }
 
 /// Why an operation could not be applied.
@@ -49,14 +53,35 @@ impl Op {
     pub fn page(&self) -> Option<usize> {
         match self {
             Op::Add { page, .. } | Op::Remove { page, .. } | Op::Replace { page, .. } => Some(*page),
-            Op::Asset { .. } => None,
+            Op::Asset { .. } | Op::AddPage { .. } | Op::RemovePage { .. } => None,
         }
     }
 
+    /// Adds or removes a page (every page after it moves).
+    pub fn is_page_op(&self) -> bool {
+        matches!(self, Op::AddPage { .. } | Op::RemovePage { .. })
+    }
+
     pub fn apply(&self, doc: &mut Doc) -> Result<(), Miss> {
-        if let Op::Asset { name, data } = self {
-            doc.put_asset(name, data.clone());
-            return Ok(());
+        match self {
+            Op::Asset { name, data } => {
+                doc.put_asset(name, data.clone());
+                return Ok(());
+            }
+            Op::AddPage { at, page } => {
+                let pages = doc.pages_mut();
+                let at = (*at).min(pages.len());
+                pages.insert(at, page.clone());
+                shift_bookmarks(doc, at, 1);
+                return Ok(());
+            }
+            Op::RemovePage { at, page } => {
+                let i = locate(doc.pages(), *at, page).ok_or(Miss::NoPage(*at))?;
+                doc.pages_mut().remove(i);
+                shift_bookmarks(doc, i, -1);
+                return Ok(());
+            }
+            _ => {}
         }
         let page = self.page().unwrap_or(0);
         let items = doc.items_mut(page).ok_or(Miss::NoPage(page))?;
@@ -70,7 +95,7 @@ impl Op {
                 let i = locate(items, *at, old).ok_or(Miss::NoItem)?;
                 items[i] = new.clone();
             }
-            Op::Asset { .. } => unreachable!(),
+            Op::Asset { .. } | Op::AddPage { .. } | Op::RemovePage { .. } => unreachable!(),
         }
         Ok(())
     }
@@ -82,8 +107,33 @@ impl Op {
             Op::Remove { page, at, item } => Op::Add { page: *page, at: *at, item: item.clone() },
             Op::Replace { page, at, old, new } => Op::Replace { page: *page, at: *at, old: new.clone(), new: old.clone() },
             Op::Asset { .. } => self.clone(),
+            Op::AddPage { at, page } => Op::RemovePage { at: *at, page: page.clone() },
+            Op::RemovePage { at, page } => Op::AddPage { at: *at, page: page.clone() },
         }
     }
+}
+
+/// Bookmarks on pages from [from] on move by [by] (a page was put in or taken out there).
+fn shift_bookmarks(doc: &mut Doc, from: usize, by: i64) {
+    if let Some(b) = doc.manifest.get_mut("bookmarks").and_then(Value::as_array_mut) {
+        for m in b {
+            if let Some(p) = m.get("page").and_then(Value::as_u64) {
+                if p as usize > from || (by > 0 && p as usize == from) {
+                    m["page"] = Value::from((p as i64 + by).max(0));
+                }
+            }
+        }
+    }
+}
+
+/// A blank page the size of [like] (its paper style kept, its PDF page and items not).
+pub fn blank_page(like: Option<&Value>) -> Value {
+    let n = |k: &str, d: f64| like.and_then(|p| p.get(k)).and_then(Value::as_f64).unwrap_or(d);
+    let mut p = serde_json::json!({"width": n("width", 1240.157), "height": n("height", 1753.937), "pdf_page": null, "items": []});
+    if let Some(style) = like.and_then(|p| p.get("style")) {
+        p["style"] = style.clone();
+    }
+    p
 }
 
 /// Apply [ops] in order, all or nothing (what was applied is undone again on a miss, rather than
