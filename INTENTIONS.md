@@ -171,10 +171,16 @@ Defaults (Dec 4), **all changeable in Settings** ✅:
 The owner notices that a note can take a while to open after being clicked, especially PDFs with
 many pages, on a powerful laptop. Wanted, and an explanation of why it is slow:
 
-1. **Cache notes already opened**: opening A, then B, then A again shows A very fast. ⏳
-2. **Preload the first 4 pages of every note in the current folder** while in that folder. ⏳
+1. **Cache notes already opened**: opening A, then B, then A again shows A very fast. ✅ (0.11.0:
+   the last 8 notes are kept as they were)
+2. **Preload the first 4 pages of every note in the current folder** while in that folder. ✅
 3. **Preload the first page of every note in every subfolder** when a folder is opened with
-   File → Open. ⏳
+   File → Open. ✅ (rendered PDF pages kept within 1 GB; preloads only take free room, and never
+   delay the pages on screen)
+4. A powerful laptop should be used: rendering runs on several threads. ✅
+
+Why it was slow (answered Dec 4): PDF pages are drawn in software at screen size, 40–110 ms per
+simple page and more for scans, on a single thread, and nothing was kept when switching notes.
 
 ## 11. The OneNote mapping (for the README, Dec 4)
 

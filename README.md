@@ -72,7 +72,24 @@ imports a PDF. The terms are listed in [GLOSSARY.md](GLOSSARY.md).
   set for them. Text in a template uses egui's own fonts, so bold and italic draw regular.
 
 Large notes stay smooth: ink and PDF pages are prepared in the background, the pages
-nearest the screen first.
+nearest the screen first, on several threads at once.
+
+**Notes open fast**, PDFs included:
+
+* The **last 8 notes** you opened are kept as they were: going back to one (A → B → A) shows it
+  at once, with its undo history. Changes made to it elsewhere meanwhile are merged in as you
+  return.
+* The **first 4 pages of every note in the folder you are in** are rendered ahead, while nothing
+  on screen waits, so clicking a note shows its PDF right away.
+* When you **open a folder** (File → Open folder), the **first page of every note** in it and in
+  all its folders is rendered ahead too, after the folder shown.
+* Rendered PDF pages are kept within 1 GB; the pages seen longest ago make room. Pages rendered
+  ahead only take room that is free, so they never push out pages you have looked at.
+
+Why a big PDF can still take a moment: OneCoat draws PDF pages itself, in software (hayro, pure
+Rust), at the size they appear on screen: 40–110 ms for a simple page, more for scans and
+complicated drawings, and a page is drawn again, sharper, after zooming. Notes with very many
+strokes take a moment to read the first time (on the order of a second for 14 MB of ink).
 
 ## Moving around
 

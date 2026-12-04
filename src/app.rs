@@ -23,6 +23,13 @@ use std::time::{Duration, Instant};
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
 const BASE: f32 = 96.0 / 150.0;
+/// Memory kept for rendered PDF pages, of every note (see pagepool.rs).
+const PDF_MEMORY: usize = 1 << 30;
+/// Notes kept as they were shown, for going back to them at once.
+const KEPT_NOTES: usize = 8;
+/// Pages preloaded of each note in the folder shown, and of every other note in the root opened.
+const PRELOAD_FOLDER_PAGES: usize = 4;
+const PRELOAD_OTHER_PAGES: usize = 1;
 const PAGE_GAP: f32 = 28.0;
 const ACCENT: Color32 = Color32::from_rgb(0x77, 0x19, 0xaa);
 
@@ -68,11 +75,9 @@ struct Shown {
     /// Per page, per item: the anti-aliased mesh and the pixel size it was built for.
     aa: Vec<Vec<Option<(f32, ink::AaMesh)>>>,
     textures: HashMap<String, Option<egui::TextureHandle>>,
-    /// Identifies this note's PDF to the render thread (changes when the file does).
+    /// Names this note's PDF renders (`pdfwork::note_key`; changes when the file or its pages do).
+    /// The renders themselves are in [App::pdf_pool].
     pdf_key: u64,
-    /// Per note page: the PDF page rendered so far (its pixel width) and the width asked for.
-    pdf_tex: HashMap<usize, (usize, egui::TextureHandle)>,
-    pdf_asked: HashMap<usize, usize>,
     /// Painted page templates by page: what they were painted from (see `template_id`) and the
     /// texture; and what was last asked for.
     tpl_tex: HashMap<usize, (u64, egui::TextureHandle)>,
@@ -104,7 +109,7 @@ fn page_ink(p: &crate::note::Page) -> PageInk {
 impl Shown {
     fn new(path: &Path, session: Session, gen: u64) -> Shown {
         let note = session.doc().note();
-        let pdf_key = note.pdf.as_ref().map_or(0, |b| pdf_key(path, b));
+        let pdf_key = crate::pdfwork::note_key(path, &note);
         let mut s = Shown {
             canvas_origin: note.pages.first().map_or([0.0; 2], |p| p.origin),
             path: path.to_path_buf(),
@@ -119,8 +124,6 @@ impl Shown {
             aa: vec![],
             textures: HashMap::new(),
             pdf_key,
-            pdf_tex: HashMap::new(),
-            pdf_asked: HashMap::new(),
             tpl_tex: HashMap::new(),
             tpl_asked: HashMap::new(),
             cov: HashMap::new(),
@@ -145,16 +148,12 @@ impl Shown {
             self.aa = self.ink.iter().map(|p| p.iter().map(|_| None).collect()).collect();
             self.page_gen = vec![gen; note.pages.len()];
             self.cov.clear();
-            let key = note.pdf.as_ref().map_or(0, |b| pdf_key(&self.path, b));
+            // Pages added or removed give the renders new names (the key covers the page order).
+            let key = crate::pdfwork::note_key(&self.path, &note);
             if key != self.pdf_key {
+                self.pdf_key = key;
                 self.pdf_text = None;
                 self.pdf_text_rx = None;
-            }
-            // Renders are kept per note page: pages added or removed shift them.
-            if key != self.pdf_key || note.pages.len() != self.note.pages.len() {
-                self.pdf_key = key;
-                self.pdf_tex.clear();
-                self.pdf_asked.clear();
             }
         } else {
             let mut ink = (*self.ink).clone();
@@ -203,8 +202,20 @@ pub struct App {
     dialog: Option<(Receiver<Picked>, bool)>,
     /// The built-in folder browser, while it is open.
     browser: Option<Browser>,
-    /// Renders PDF pages off the UI thread.
+    /// Renders PDF pages off the UI thread, and preloads the first pages of other notes.
     pdf: crate::pdfwork::PdfWorker,
+    /// Rendered PDF pages of every note, kept within a memory budget (see pagepool.rs).
+    pdf_pool: crate::pagepool::Pool<egui::TextureHandle>,
+    /// PDF pages asked for and not back yet: (note key, note page, pixel width).
+    pdf_inflight: std::collections::HashSet<(u64, usize, usize)>,
+    /// Notes shown before, kept as they were (newest last), so going back to one is instant.
+    kept: Vec<Shown>,
+    /// What was last preloaded: the root opened (first pages of every note) and the folder shown
+    /// (the first pages of its notes).
+    preloaded_root: PathBuf,
+    preloaded_folder: PathBuf,
+    /// When the shown note was clicked, until its first PDF page is drawn (debug output).
+    opened_at: Option<Instant>,
     templates: crate::templatework::TemplateWorker,
     /// Builds stroke shapes off the UI thread.
     ink_worker: crate::inkwork::InkWorker,
@@ -430,7 +441,13 @@ impl App {
             recent: Recent::default_file().map(|f| Recent::load(&f)).unwrap_or_default(),
             dialog: None,
             browser: None,
-            pdf: crate::pdfwork::PdfWorker::start(cc.egui_ctx.clone()),
+            pdf: crate::pdfwork::PdfWorker::start(cc.egui_ctx.clone(), crate::pdfwork::threads()),
+            pdf_pool: crate::pagepool::Pool::new(PDF_MEMORY),
+            pdf_inflight: Default::default(),
+            kept: vec![],
+            preloaded_root: PathBuf::new(),
+            preloaded_folder: PathBuf::new(),
+            opened_at: None,
             templates: crate::templatework::TemplateWorker::start(cc.egui_ctx.clone()),
             finder: {
                 let c = cc.egui_ctx.clone();
@@ -583,10 +600,14 @@ impl App {
         if self.selected.as_ref() != Some(&path) {
             self.view.reset();
             self.leave_note();
+            self.keep_open();
         }
         let fresh = self.selected.as_ref() != Some(&path);
         self.selected = Some(path.clone());
-        self.load(ctx, &path);
+        self.opened_at = Some(Instant::now());
+        if !self.reopen_kept(&path) {
+            self.load(ctx, &path);
+        }
         if fresh {
             self.view_canvas_content();
         }
@@ -709,23 +730,103 @@ impl App {
             }
             return;
         }
-        match self.open.as_mut().filter(|s| s.path == sel) {
-            Some(shown) => {
-                let mut outcome = shown.session.check();
-                if shown.session.mode() == SyncMode::Smart && !matches!(outcome, Outcome::Busy(_) | Outcome::Gone) {
-                    let merged = shown.session.merge_copies();
-                    if !merged.is_empty() {
-                        self.lib = scan(&self.root);
-                        self.save_at = Some(Instant::now() + SAVE_DELAY);
-                        if outcome == Outcome::Unchanged {
-                            outcome = Outcome::Merged(shown.session.conflicts().len());
-                        }
-                    }
-                }
-                self.after_sync(outcome);
-            }
-            None => self.load(ctx, &sel),
+        match self.open.as_ref().is_some_and(|s| s.path == sel) {
+            true => self.check_open(),
+            false => self.load(ctx, &sel),
         }
+    }
+
+    /// PDF pages rendered since the last frame become textures in the pool; preloaded ones only if
+    /// there is room for them.
+    fn take_pdf_pages(&mut self, ctx: &egui::Context) {
+        self.pdf_pool.frame();
+        for done in self.pdf.finished() {
+            let bytes = done.width * done.height * 4;
+            self.pdf_inflight.remove(&(done.key, done.page, done.width));
+            if done.preload && !self.pdf_pool.takes(done.key, done.page, bytes) {
+                continue;
+            }
+            let tex = ctx.load_texture(format!("pdf-{}-{}", done.key, done.page), done.image, egui::TextureOptions::LINEAR);
+            if done.preload {
+                self.pdf_pool.offer(done.key, done.page, done.width, bytes, tex);
+            } else {
+                self.pdf_pool.put(done.key, done.page, done.width, bytes, tex);
+            }
+        }
+    }
+
+    /// Render ahead the first pages of the notes about to be opened: when a root is opened, the first
+    /// page of every note in it; when a folder is shown, the first pages of its notes, before anything
+    /// else waiting. They render at the current zoom, only while no page on screen waits.
+    fn preload(&mut self, ctx: &egui::Context) {
+        let px_per_pt = BASE * self.view.zoom * ctx.pixels_per_point();
+        if self.preloaded_root != self.root {
+            self.preloaded_root = self.root.clone();
+            self.preloaded_folder = PathBuf::new();
+            self.pdf.share_held(self.pdf_pool.held());
+            self.pdf.clear_preloads();
+            let mut notes = vec![];
+            all_notes(&self.lib, &mut notes);
+            self.pdf.preload_later(notes.into_iter().map(|p| crate::pdfwork::Preload::new(p, PRELOAD_OTHER_PAGES, px_per_pt)).collect());
+        }
+        if self.preloaded_folder != self.folder {
+            self.preloaded_folder = self.folder.clone();
+            let notes: Vec<PathBuf> = self.lib.find(&self.folder).map(|f| f.notes.iter().map(|n| n.path.clone()).collect()).unwrap_or_default();
+            self.pdf.preload_first(notes.into_iter().map(|p| crate::pdfwork::Preload::new(p, PRELOAD_FOLDER_PAGES, px_per_pt)).collect());
+        }
+    }
+
+    /// Bring the open note up to date with its file: changes made elsewhere and conflict copies a
+    /// sync client left next to it are merged in (smart sync), or offered (manual saving).
+    fn check_open(&mut self) {
+        let Some(shown) = self.open.as_mut() else { return };
+        let mut outcome = shown.session.check();
+        if shown.session.mode() == SyncMode::Smart && !matches!(outcome, Outcome::Busy(_) | Outcome::Gone) {
+            let merged = shown.session.merge_copies();
+            if !merged.is_empty() {
+                self.lib = scan(&self.root);
+                self.save_at = Some(Instant::now() + SAVE_DELAY);
+                if outcome == Outcome::Unchanged {
+                    outcome = Outcome::Merged(shown.session.conflicts().len());
+                }
+            }
+        }
+        self.after_sync(outcome);
+    }
+
+    /// Keep the note being left, as it is, for going back to it (see [App::kept]). Notes with
+    /// unsaved edits or open conflicts are not kept: they are read again from the file.
+    fn keep_open(&mut self) {
+        let Some(shown) = self.open.take() else { return };
+        if shown.session.dirty() || !shown.session.conflicts().is_empty() || shown.session.mode() != self.sync_mode() {
+            return;
+        }
+        self.kept.retain(|k| k.path != shown.path);
+        self.kept.push(shown);
+        if self.kept.len() > KEPT_NOTES {
+            self.kept.remove(0);
+        }
+    }
+
+    /// Show the note at [path] again from [App::kept], brought up to date with its file. False when
+    /// it is not kept (or its file is gone).
+    fn reopen_kept(&mut self, path: &Path) -> bool {
+        let Some(i) = self.kept.iter().position(|k| k.path == path) else { return false };
+        let mut shown = self.kept.remove(i);
+        if !path.exists() {
+            return false;
+        }
+        // Its stroke shapes are built again for this showing; ones still on their way from before are
+        // dropped (they carry an older generation).
+        self.ink_gen += 1;
+        shown.first_gen = self.ink_gen;
+        shown.ink_px = 0.0;
+        self.open = Some(shown);
+        self.status.clear();
+        self.retry_at = None;
+        self.sel = None;
+        self.check_open();
+        true
     }
 
     /// Smart sync: write the open note's unsaved edits now. (Manual saving writes only on Ctrl+S.)
@@ -877,6 +978,8 @@ impl eframe::App for App {
                 ctx.request_repaint_after(t - Instant::now());
             }
         }
+        self.take_pdf_pages(ctx);
+        self.preload(ctx);
         // Write the edits shortly after the last one, but not in the middle of a gesture.
         if let Some(t) = self.save_at {
             if Instant::now() >= t && self.gesture.is_none() {
@@ -1617,13 +1720,6 @@ impl App {
                         }
                     }
                 }
-                // PDF pages done since the last frame become textures.
-                for done in self.pdf.finished() {
-                    if done.key == shown.pdf_key {
-                        let tex = ui.ctx().load_texture(format!("pdf-{}-{}", done.key, done.page), done.image, egui::TextureOptions::LINEAR);
-                        shown.pdf_tex.insert(done.page, (done.width, tex));
-                    }
-                }
                 for done in self.templates.finished() {
                     if shown.tpl_asked.get(&done.page) == Some(&done.key) {
                         let tex = ui.ctx().load_texture(format!("template-{}", done.page), done.image, egui::TextureOptions::LINEAR);
@@ -1679,19 +1775,21 @@ impl App {
                     ruling(&painter, paper, s, &page.style, clip);
                     if let (Some(pdf_page), Some(bytes)) = (page.pdf_page, &shown.note.pdf) {
                         let (sw, sh) = page.source_size();
-                        // Pixel width wanted: the page as shown, in quarter-octave steps so small zoom
-                        // changes reuse the render, and at most ~16 megapixels.
-                        let want = (sw as f32 * s * ppp).max(16.0);
-                        let step = 2f32.powf((want.log2() * 4.0).round() / 4.0);
-                        let cap = (16_000_000.0 * sw as f32 / sh as f32).sqrt();
-                        let wpx = step.min(cap).round() as usize;
-                        let hpx = ((wpx as f64) * sh / sw).round().max(1.0) as usize;
-                        if shown.pdf_tex.get(&pi).map(|t| t.0) != Some(wpx) && shown.pdf_asked.get(&pi) != Some(&wpx) && !(zooming && shown.pdf_tex.contains_key(&pi)) {
-                            shown.pdf_asked.insert(pi, wpx);
-                            self.pdf.ask(crate::pdfwork::Job { key: shown.pdf_key, bytes: bytes.clone(), note_page: pi, pdf_page, turn: page.pdf_turn, width: wpx, height: hpx });
+                        // The pixel size wanted: the page as shown (pdfwork::render_size).
+                        let (wpx, hpx) = crate::pdfwork::render_size(sw, sh, s * ppp);
+                        let key = shown.pdf_key;
+                        let have = self.pdf_pool.width(key, pi);
+                        if have != Some(wpx) && !self.pdf_inflight.contains(&(key, pi, wpx)) && !(zooming && have.is_some()) {
+                            self.pdf_inflight.retain(|f| !(f.0 == key && f.1 == pi)); // a newer ask replaces it
+                            self.pdf_inflight.insert((key, pi, wpx));
+                            self.pdf.ask(crate::pdfwork::Job { key, bytes: bytes.clone(), note_page: pi, pdf_page, turn: page.pdf_turn, width: wpx, height: hpx });
                         }
-                        match shown.pdf_tex.get(&pi) {
-                            Some((_, tex)) => {
+                        // The last render stays up until the new one is ready.
+                        match self.pdf_pool.get(key, pi) {
+                            Some((w, tex)) => {
+                                if let Some(t) = self.opened_at.take().filter(|_| debug()) {
+                                    eprintln!("onecoat: the PDF showed {:.0} ms after the note was clicked (page {}, {w} px wide{})", t.elapsed().as_secs_f64() * 1000.0, pi + 1, if w == wpx { "" } else { ", sharper one coming" });
+                                }
                                 // Cut where room was inserted: each band of the source shown pushed apart.
                                 for bx in crate::pdf::bands(&page.rooms, sw, true) {
                                     for by in crate::pdf::bands(&page.rooms, sh, false) {
@@ -2071,17 +2169,6 @@ fn template_id(t: &Arc<crate::template::Template>, spec: &crate::template::PageS
 }
 
 /// A cheap fingerprint of a note's PDF: its path, length and a sample of its bytes.
-fn pdf_key(path: &Path, bytes: &[u8]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    path.hash(&mut h);
-    bytes.len().hash(&mut h);
-    for chunk in bytes.chunks(4096).step_by(16) {
-        chunk[..chunk.len().min(64)].hash(&mut h);
-    }
-    h.finish().max(1)
-}
-
 /// [text] at [pos], [size] points, wrapped at [wrap]. While [zooming] it is laid out at one of a few
 /// sizes and scaled to [size], so the font atlas is not filled anew every frame (see zoomtext.rs).
 #[allow(clippy::too_many_arguments)]

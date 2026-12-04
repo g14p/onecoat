@@ -24,6 +24,7 @@ pub mod files;
 pub mod ops;
 pub mod sync;
 pub mod pdfwork;
+pub mod pagepool;
 pub mod pinch;
 pub mod watch;
 pub mod app;
