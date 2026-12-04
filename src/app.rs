@@ -234,6 +234,7 @@ pub struct App {
     /// The search bar (Ctrl+F, /), while it is open.
     search: Option<Search>,
     renaming: Option<Renaming>,
+    deleting: Option<Deleting>,
     /// The file dialog for Insert picture, while it is open.
     picture_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
     /// Import PDF: the desktop's file dialog, answering on a thread.
@@ -301,6 +302,29 @@ struct Find {
 
 /// A row of the folder list: depth, name, path, colour, notes in it and below, its first note.
 type FolderRow = (usize, String, PathBuf, Option<[u8; 4]>, usize, Option<PathBuf>);
+
+/// Colours offered for folders (like OneNote's section colours), with their names.
+const FOLDER_COLORS: [([u8; 4], &str, &str); 10] = [
+    ([0x1e, 0x88, 0xe5, 255], "Blue", "Blau"),
+    ([0x00, 0xac, 0xc1, 255], "Turquoise", "Türkis"),
+    ([0x43, 0xa0, 0x47, 255], "Green", "Grün"),
+    ([0xfd, 0xd8, 0x35, 255], "Yellow", "Gelb"),
+    ([0xfb, 0x8c, 0x00, 255], "Orange", "Orange"),
+    ([0xe5, 0x39, 0x35, 255], "Red", "Rot"),
+    ([0xd8, 0x1b, 0x60, 255], "Magenta", "Magenta"),
+    ([0x8e, 0x24, 0xaa, 255], "Purple", "Lila"),
+    ([0x6d, 0x4c, 0x41, 255], "Brown", "Braun"),
+    ([0x75, 0x75, 0x75, 255], "Grey", "Grau"),
+];
+
+/// A note or folder waiting for "Delete" to be confirmed.
+struct Deleting {
+    path: PathBuf,
+    folder: bool,
+    name: String,
+    /// Notes in it and below (a folder).
+    notes: usize,
+}
 
 /// A note or folder being renamed in the side panels.
 struct Renaming {
@@ -438,6 +462,7 @@ impl App {
             may_close: false,
             search: None,
             renaming: None,
+            deleting: None,
             picture_dialog: None,
             layout: vec![],
             scale: BASE,
@@ -958,6 +983,7 @@ impl eframe::App for App {
         self.browser_window(ctx);
         self.settings_window(ctx);
         self.pending_dialog(ctx);
+        self.delete_dialog(ctx);
         self.screenshot(ctx);
         if debug() {
             let t = ctx.input(|i| i.time);
@@ -1135,8 +1161,26 @@ impl App {
                             self.start_rename(path.clone(), true, &name);
                         }
                         resp.context_menu(|ui| {
-                            if ui.button("Rename…").clicked() {
+                            if ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
                                 self.start_rename(path.clone(), true, &name);
+                                ui.close();
+                            }
+                            ui.menu_button(self.tr("Colour", "Farbe"), |ui| {
+                                for (c, en, de) in FOLDER_COLORS {
+                                    if swatch_row(ui, color(c), self.tr(en, de), col == Some(c)).clicked() {
+                                        self.color_folder(&path, Some(c));
+                                        ui.close();
+                                    }
+                                }
+                                ui.separator();
+                                if ui.selectable_label(col.is_none(), self.tr("No colour", "Keine Farbe")).clicked() {
+                                    self.color_folder(&path, None);
+                                    ui.close();
+                                }
+                            });
+                            ui.separator();
+                            if ui.button(self.tr("Delete…", "Löschen…")).clicked() {
+                                self.deleting = Some(Deleting { path: path.clone(), folder: true, name: name.clone(), notes: count });
                                 ui.close();
                             }
                         });
@@ -1206,8 +1250,13 @@ impl App {
                         self.start_rename(n.path.clone(), false, &n.title);
                     }
                     resp.context_menu(|ui| {
-                        if ui.button("Rename…").clicked() {
+                        if ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
                             self.start_rename(n.path.clone(), false, &n.title);
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button(self.tr("Delete…", "Löschen…")).clicked() {
+                            self.deleting = Some(Deleting { path: n.path.clone(), folder: false, name: n.title.clone(), notes: 1 });
                             ui.close();
                         }
                     });
@@ -1217,6 +1266,65 @@ impl App {
                 }
             });
         });
+    }
+
+    fn color_folder(&mut self, path: &Path, c: Option<[u8; 4]>) {
+        match crate::files::set_color(path, c) {
+            Ok(()) => self.lib = scan(&self.root),
+            Err(e) => self.status = e,
+        }
+    }
+
+    /// "Delete…" from a list's menu, asked first: the note or folder goes to the desktop's trash.
+    fn delete_dialog(&mut self, ctx: &egui::Context) {
+        let Some(d) = self.deleting.as_ref() else { return };
+        let (mut yes, mut no) = (false, false);
+        let question = match (d.folder, self.settings.language == crate::when::Language::German) {
+            (true, false) => format!("Delete the folder \"{}\" and the {} note{} in it?", d.name, d.notes, if d.notes == 1 { "" } else { "s" }),
+            (true, true) => format!("Den Ordner \"{}\" und {} darin löschen?", d.name, if d.notes == 1 { "die Notiz".to_string() } else { format!("die {} Notizen", d.notes) }),
+            (false, false) => format!("Delete the note \"{}\"?", d.name),
+            (false, true) => format!("Die Notiz \"{}\" löschen?", d.name),
+        };
+        let modal = egui::Modal::new(egui::Id::unique("delete")).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.heading(self.tr("Delete", "Löschen"));
+            ui.label(question);
+            ui.label(egui::RichText::new(self.tr("It goes to the trash, from where the file manager can restore it.", "Es kommt in den Papierkorb, aus dem der Dateimanager es wiederherstellen kann.")).color(Color32::from_gray(100)));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(egui::RichText::new(self.tr("Delete", "Löschen")).strong().color(Color32::from_rgb(0xc6, 0x28, 0x28))).clicked() {
+                    yes = true;
+                }
+                if ui.button(self.tr("Cancel", "Abbrechen")).clicked() {
+                    no = true;
+                }
+            });
+        });
+        if no || modal.should_close() {
+            self.deleting = None;
+            return;
+        }
+        if !yes {
+            return;
+        }
+        let Some(d) = self.deleting.take() else { return };
+        // The note shown goes too: its unsaved edits are written first, then it is closed, so
+        // nothing writes it back after it is gone.
+        if self.open.as_ref().is_some_and(|s| s.path.starts_with(&d.path)) {
+            self.leave_note();
+            self.open = None;
+            self.selected = None;
+        }
+        match crate::files::trash(&d.path) {
+            Ok(_) => {
+                if self.folder.starts_with(&d.path) {
+                    self.folder = d.path.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
+                }
+                self.lib = scan(&self.root);
+                self.status = format!("\"{}\" {}", d.name, self.tr("moved to the trash", "in den Papierkorb verschoben"));
+            }
+            Err(e) => self.status = e,
+        }
     }
 
     fn start_rename(&mut self, path: PathBuf, folder: bool, name: &str) {
@@ -1829,6 +1937,18 @@ impl App {
             c.request_repaint();
         })));
     }
+}
+
+/// A menu row with a colour swatch before [text], marked when [on].
+fn swatch_row(ui: &mut egui::Ui, c: Color32, text: &str, on: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(150.0, 22.0), Sense::click());
+    if on || resp.hovered() {
+        ui.painter().rect_filled(rect, 3.0, if on { Color32::from_black_alpha(22) } else { Color32::from_black_alpha(12) });
+    }
+    let sw = Rect::from_center_size(rect.left_center() + Vec2::new(14.0, 0.0), Vec2::new(14.0, 14.0));
+    ui.painter().rect_filled(sw, 3.0, c);
+    ui.painter().text(rect.left_center() + Vec2::new(30.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(14.0), Color32::from_gray(30));
+    resp
 }
 
 /// A "+ Add …" row at the top of a list, in the accent colour.

@@ -67,19 +67,141 @@ fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
 /// Move the colour tag [old] → [new] in [dir]'s sidecar, when there is one. A sidecar that cannot
 /// be updated only costs the colour, so failures are ignored.
 fn move_color(dir: &Path, old: &str, new: &str) {
+    if !dir.join(".xnote").join("colors.json").exists() {
+        return;
+    }
+    let _ = update_colors(dir, |colors| {
+        if let Some(c) = colors.remove(old) {
+            colors.insert(new.to_string(), c);
+        }
+    });
+}
+
+/// Change the colour tags in [dir]'s sidecar `.xnote/colors.json` (made when missing), written whole.
+fn update_colors(dir: &Path, f: impl FnOnce(&mut serde_json::Map<String, Value>)) -> Result<(), String> {
     let file = dir.join(".xnote").join("colors.json");
-    let Ok(text) = std::fs::read_to_string(&file) else { return };
-    let Ok(mut v) = serde_json::from_str::<Value>(&text) else { return };
-    let Some(colors) = v.get_mut("colors").and_then(Value::as_object_mut) else { return };
-    let Some(c) = colors.remove(old) else { return };
-    colors.insert(new.to_string(), c);
+    let mut v = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+    if !v.get("colors").is_some_and(Value::is_object) {
+        v["colors"] = json!({});
+    }
+    f(v["colors"].as_object_mut().expect("an object"));
     if v.get("version").is_none() {
         v["version"] = json!(1);
     }
-    if let Ok(out) = serde_json::to_string(&v) {
-        let tmp = file.with_file_name(".colors.json.~onecoat");
-        if std::fs::write(&tmp, out).is_ok() {
-            let _ = std::fs::rename(&tmp, &file);
+    std::fs::create_dir_all(dir.join(".xnote")).map_err(|e| format!("cannot keep the colour: {e}"))?;
+    let tmp = file.with_file_name(".colors.json.~onecoat");
+    std::fs::write(&tmp, v.to_string()).map_err(|e| format!("cannot keep the colour: {e}"))?;
+    std::fs::rename(&tmp, &file).map_err(|e| format!("cannot keep the colour: {e}"))
+}
+
+/// Give the folder (or note) at [path] the colour [rgba], or none, in its parent's
+/// `.xnote/colors.json` as xnotes writes it (`#rrggbb`).
+pub fn set_color(path: &Path, rgba: Option<[u8; 4]>) -> Result<(), String> {
+    let parent = path.parent().ok_or("this has no colour")?;
+    let name = path.file_name().ok_or("this has no colour")?.to_string_lossy().into_owned();
+    update_colors(parent, |colors| match rgba {
+        Some([r, g, b, _]) => {
+            colors.insert(name, json!(format!("#{r:02x}{g:02x}{b:02x}")));
+        }
+        None => {
+            colors.remove(&name);
+        }
+    })
+}
+
+/// The desktop's trash (freedesktop.org Trash spec): `$XDG_DATA_HOME/Trash`, else
+/// `~/.local/share/Trash`.
+pub fn home_trash() -> Option<PathBuf> {
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    Some(data.join("Trash"))
+}
+
+/// Put the note or folder at [path] in the desktop's trash, from where the file manager restores
+/// it. Returns where it went.
+pub fn trash(path: &Path) -> Result<PathBuf, String> {
+    trash_in(path, &home_trash().ok_or("no trash folder (HOME is not set)")?)
+}
+
+/// [path] moved into the trash folder [trash] (`files/` and `info/` inside it), its colour tag
+/// forgotten. A name already in the trash is never replaced.
+pub fn trash_in(path: &Path, trash: &Path) -> Result<PathBuf, String> {
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    let name = path.file_name().ok_or("this cannot be deleted")?.to_string_lossy().into_owned();
+    let (files, info) = (trash.join("files"), trash.join("info"));
+    std::fs::create_dir_all(&files).and_then(|_| std::fs::create_dir_all(&info)).map_err(|e| format!("cannot use the trash: {e}"))?;
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 && !path.is_dir() => (&name[..i], &name[i..]),
+        _ => (name.as_str(), ""),
+    };
+    let when = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S");
+    let body = format!("[Trash Info]\nPath={}\nDeletionDate={when}\n", url_path(&path));
+    // The info file first, made so that it fails when taken: that reserves the name.
+    let mut n = 1;
+    let target = loop {
+        let candidate = if n == 1 { name.clone() } else { format!("{stem} {n}{ext}") };
+        let info_file = info.join(format!("{candidate}.trashinfo"));
+        let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&info_file);
+        match made {
+            Ok(mut f) if !files.join(&candidate).exists() => {
+                use std::io::Write;
+                f.write_all(body.as_bytes()).map_err(|e| format!("cannot use the trash: {e}"))?;
+                break (files.join(&candidate), info_file);
+            }
+            Ok(_) => {
+                let _ = std::fs::remove_file(&info_file);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("cannot use the trash: {e}")),
+        }
+        n += 1;
+    };
+    let (target, info_file) = target;
+    if let Err(e) = move_over(&path, &target) {
+        let _ = std::fs::remove_file(&info_file);
+        return Err(format!("cannot move it to the trash: {e}"));
+    }
+    if let Some(parent) = path.parent() {
+        if parent.join(".xnote").join("colors.json").exists() {
+            let _ = update_colors(parent, |c| {
+                c.remove(&name);
+            });
         }
     }
+    Ok(target)
+}
+
+/// Rename, or where that cannot cross file systems, copy and then remove.
+fn move_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    copy_all(from, to)?;
+    if from.is_dir() { std::fs::remove_dir_all(from) } else { std::fs::remove_file(from) }
+}
+
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            copy_all(&e.path(), &to.join(e.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// [p] as the Trash spec's `Path=`: percent-encoded bytes, slashes kept.
+fn url_path(p: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::new();
+    for &b in p.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }

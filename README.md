@@ -2,7 +2,7 @@
 
 The first piece of OneCoat: a native viewer for xnotes `.xnote` files, written
 entirely in Rust. It is its own app, not a browser page, and it edits too: move, delete
-and resize what is on a page, add pictures and text, rename pages and folders. Point it
+and resize what is on a page, add pictures and text, rename, colour and delete notes and folders. Point it
 at a folder (for example your Nextcloud or other cloud folder) and it shows every
 note in it. When a file is added, changed or removed (the phone syncs a page, say),
 the window **updates by itself** within about a second. You can watch strokes appear while
@@ -112,7 +112,9 @@ Moving around works like in the xnotes app:
 | Delete / Backspace | Deletes the selection |
 | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z | Undo, redo |
 | Ctrl+V | Pastes a picture (or a copied picture file) under the pointer, or text as a new text box |
-| Double-click a page or folder, or right-click → Rename… | Renames it. A folder keeps its colour |
+| Double-click a note or folder, or right-click → Rename… | Renames it. A folder keeps its colour |
+| Right-click a folder → Colour | Gives the folder one of ten colours (its bar in the list), or none. Kept in the parent folder's `.xnote/colors.json`, as the xnotes app keeps it, so the phone shows it too |
+| Right-click a note or folder → Delete… | Asks first, then moves it to the desktop's trash (`~/.local/share/Trash`), from where a file manager restores it. A folder goes with every note in it |
 
 ## Search
 

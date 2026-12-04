@@ -70,3 +70,46 @@ fn a_folder_is_renamed_with_everything_in_it_and_keeps_its_colour() {
     assert!(!e.join(".xnote").exists());
     assert!(rename_folder(&e.join("y"), "a/b").is_err());
 }
+
+#[test]
+fn a_folder_gets_a_colour_as_xnotes_keeps_it() {
+    let d = tmp("colour");
+    fs::create_dir_all(d.join("Uni")).unwrap();
+    onecoat_viewer::files::set_color(&d.join("Uni"), Some([0x1e, 0x88, 0xe5, 255])).unwrap();
+    assert_eq!(colors(&d)["colors"]["Uni"], "#1e88e5");
+    assert_eq!(colors(&d)["version"], 1);
+    let lib = onecoat_viewer::library::scan(&d);
+    assert_eq!(lib.children[0].color, Some([0x1e, 0x88, 0xe5, 255]));
+    // Others' colours stay; none takes it off.
+    fs::write(d.join(".xnote/colors.json"), r##"{"version":1,"colors":{"Uni":"#1e88e5","Work":"#e53935"}}"##).unwrap();
+    onecoat_viewer::files::set_color(&d.join("Uni"), None).unwrap();
+    assert!(colors(&d)["colors"].get("Uni").is_none());
+    assert_eq!(colors(&d)["colors"]["Work"], "#e53935");
+}
+
+#[test]
+fn deleting_puts_things_in_the_trash_where_they_can_be_restored() {
+    let d = tmp("trash");
+    let trash = d.join("Trash");
+    fs::create_dir_all(d.join("lib/Uni")).unwrap();
+    fs::write(d.join("lib/Uni/A.xnote"), b"a").unwrap();
+    fs::write(d.join("lib/B.xcanvas"), b"b").unwrap();
+    fs::create_dir_all(d.join("lib/.xnote")).unwrap();
+    fs::write(d.join("lib/.xnote/colors.json"), r##"{"version":1,"colors":{"Uni":"#1e88e5"}}"##).unwrap();
+
+    let t = onecoat_viewer::files::trash_in(&d.join("lib/B.xcanvas"), &trash).unwrap();
+    assert!(!d.join("lib/B.xcanvas").exists());
+    assert_eq!(fs::read(&t).unwrap(), b"b");
+    let info = fs::read_to_string(trash.join("info/B.xcanvas.trashinfo")).unwrap();
+    assert!(info.starts_with("[Trash Info]\nPath="), "{info}");
+    assert!(info.contains("lib/B.xcanvas") && info.contains("DeletionDate="), "{info}");
+
+    // A folder goes whole; its colour is forgotten. The same name again does not replace the first.
+    onecoat_viewer::files::trash_in(&d.join("lib/Uni"), &trash).unwrap();
+    assert!(!d.join("lib/Uni").exists() && trash.join("files/Uni/A.xnote").exists());
+    assert!(colors(&d.join("lib"))["colors"].get("Uni").is_none());
+    fs::write(d.join("lib/B.xcanvas"), b"b2").unwrap();
+    let t2 = onecoat_viewer::files::trash_in(&d.join("lib/B.xcanvas"), &trash).unwrap();
+    assert_ne!(t, t2);
+    assert_eq!(fs::read(&t).unwrap(), b"b");
+}
