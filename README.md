@@ -19,7 +19,10 @@ nix run . -- ~/Nextcloud/Notes          # a folder
 nix run . -- ~/Nextcloud/Notes/Uni/Lecture\ 3.xnote   # or one note
 ```
 
-The first run builds it and runs its tests, which takes a few minutes. Flakes must
+The first run builds it and runs its tests, which takes a few minutes: every crate it uses is
+compiled once. The flake builds with [crane](https://crane.dev), which keeps those crates as a
+package of their own, so after a code change only OneCoat itself is compiled again (until
+`Cargo.lock` changes). Flakes must
 be enabled (`nix.settings.experimental-features = [ "nix-command" "flakes" ];`).
 To install it, run `nix profile install .`. It then runs as `onecoat-viewer` and
 appears in your app menu as **OneCoat Viewer**. Or add the flake's
