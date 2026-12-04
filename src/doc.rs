@@ -52,8 +52,15 @@ impl Doc {
             }
         }
         let manifest = manifest.ok_or_else(|| not_note("no manifest.json"))?;
-        if manifest.get("format").and_then(Value::as_str) != Some("xnote") {
-            return Err(not_note("format is not \"xnote\""));
+        let mut manifest = manifest;
+        match manifest.get("format").and_then(Value::as_str) {
+            Some("xnote") => {}
+            // An infinite canvas is edited as one page holding its items (see [Doc::is_canvas]).
+            Some("xcanvas") => {
+                let items = manifest.as_object_mut().and_then(|m| m.remove("items")).filter(Value::is_array).unwrap_or_else(|| json!([]));
+                manifest["pages"] = json!([{ "items": items }]);
+            }
+            _ => return Err(not_note("format is neither \"xnote\" nor \"xcanvas\"")),
         }
         let mut d = Doc { manifest, entries };
         // A note always has a page list to edit.
@@ -83,8 +90,25 @@ impl Doc {
             z.write_all(&e.data).map_err(|e| e.to_string())?;
         }
         z.start_file(MANIFEST, deflated).map_err(io)?;
-        serde_json::to_writer(&mut z, &self.manifest).map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut z, &self.written_manifest()).map_err(|e| e.to_string())?;
         Ok(z.finish().map_err(io)?.into_inner())
+    }
+
+    /// An `.xcanvas`: one page here (so editing, undo and sync treat it like a note), written back
+    /// as the canvas's own flat item list.
+    pub fn is_canvas(&self) -> bool {
+        self.manifest.get("format").and_then(Value::as_str) == Some("xcanvas")
+    }
+
+    /// The manifest as it goes into the file.
+    fn written_manifest(&self) -> std::borrow::Cow<'_, Value> {
+        if !self.is_canvas() {
+            return std::borrow::Cow::Borrowed(&self.manifest);
+        }
+        let mut m = self.manifest.clone();
+        let items = m.as_object_mut().and_then(|o| o.remove("pages")).and_then(|p| p.get(0).and_then(|p| p.get("items")).cloned()).unwrap_or_else(|| json!([]));
+        m["items"] = items;
+        std::borrow::Cow::Owned(m)
     }
 
     /// The note as the window draws it.

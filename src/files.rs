@@ -21,10 +21,12 @@ fn clean(raw: &str) -> Result<String, String> {
     Ok(name.to_string())
 }
 
-/// Rename the note at [path] to [title] (`.xnote` is added unless typed). Returns the new path.
+/// Rename the note at [path] to [title], keeping its kind (`.xnote` or `.xcanvas` is added unless
+/// typed). Returns the new path.
 pub fn rename_note(path: &Path, title: &str) -> Result<PathBuf, String> {
     let name = clean(title)?;
-    let file = if name.to_ascii_lowercase().ends_with(".xnote") { name } else { format!("{name}.xnote") };
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("xnote");
+    let file = if name.to_ascii_lowercase().ends_with(&format!(".{}", ext.to_ascii_lowercase())) { name } else { format!("{name}.{ext}") };
     rename(path, &file)
 }
 

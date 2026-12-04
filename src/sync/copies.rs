@@ -3,10 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-/// The note [file_name] is a conflict copy of (`Name.xnote`), if it is one.
+/// The note [file_name] is a conflict copy of (`Name.xnote`, `Name.xcanvas`), if it is one.
 pub fn original_of(file_name: &str) -> Option<String> {
-    let stem = file_name.strip_suffix(".xnote")?;
-    let cut = |at: Option<usize>| at.filter(|&i| i > 0).map(|i| format!("{}.xnote", stem[..i].trim_end()));
+    let ext = [".xnote", ".xcanvas"].into_iter().find(|e| file_name.ends_with(e))?;
+    let stem = file_name.strip_suffix(ext)?;
+    let cut = |at: Option<usize>| at.filter(|&i| i > 0).map(|i| format!("{}{ext}", stem[..i].trim_end()));
     // Nextcloud desktop: "Name (conflicted copy 2026-12-04 093012)"; Dropbox: "Name (Ann's conflicted copy 2026-12-04)".
     if let Some(i) = stem.find("conflicted copy") {
         return cut(stem[..i].rfind(" ("));

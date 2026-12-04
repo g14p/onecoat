@@ -39,8 +39,25 @@ impl Folder {
     }
 }
 
+/// The file kinds shown as notes: paged notes and infinite canvases.
+pub const NOTE_EXTS: [&str; 2] = ["xnote", "xcanvas"];
+
 pub fn is_note(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("xnote"))
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| NOTE_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// A note's title: its file name without `.xnote` or `.xcanvas` (in any case).
+pub fn title_of(file_name: &str) -> String {
+    for ext in NOTE_EXTS {
+        let n = file_name.len();
+        if n > ext.len() + 1 && file_name.is_char_boundary(n - ext.len() - 1) {
+            let (stem, tail) = file_name.split_at(n - ext.len() - 1);
+            if tail[1..].eq_ignore_ascii_case(ext) && tail.starts_with('.') {
+                return stem.to_string();
+            }
+        }
+    }
+    file_name.to_string()
 }
 
 fn hidden(p: &Path) -> bool {
@@ -102,8 +119,7 @@ fn scan_dir(dir: &Path, name: String, color: Option<[u8; 4]>) -> Folder {
                 children.push(f);
             }
         } else if is_note(&p) {
-            let stem = p.file_name().unwrap().to_string_lossy();
-            let title = stem[..stem.len() - ".xnote".len()].to_string();
+            let title = title_of(&p.file_name().unwrap().to_string_lossy());
             notes.push(NoteRef { title, path: p });
         }
     }

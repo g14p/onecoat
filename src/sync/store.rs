@@ -33,10 +33,11 @@ pub trait Store: Send {
 /// A file name next to [path] that is not taken: "Name (label).xnote", then "(label 2)", ….
 pub fn free_sibling(path: &Path, label: &str) -> PathBuf {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("xnote").to_string();
     (1..)
         .map(|n| {
             let tag = if n == 1 { label.to_string() } else { format!("{label} {n}") };
-            path.with_file_name(format!("{stem} ({tag}).xnote"))
+            path.with_file_name(format!("{stem} ({tag}).{ext}"))
         })
         .find(|p| !p.exists())
         .expect("some name is free")

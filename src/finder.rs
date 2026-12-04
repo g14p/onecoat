@@ -46,7 +46,7 @@ fn fold(s: &str) -> String {
 
 fn title_of(path: &Path) -> String {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    name.strip_suffix(".xnote").or_else(|| name.strip_suffix(".XNOTE")).unwrap_or(&name).to_string()
+    crate::library::title_of(&name)
 }
 
 impl Doc {

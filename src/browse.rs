@@ -76,9 +76,21 @@ pub fn list_notes(dir: &Path) -> Vec<(String, PathBuf)> {
         .filter(|p| p.is_file() && is_note(p))
         .map(|p| {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            (name[..name.len() - ".xnote".len()].to_string(), p)
+            (crate::library::title_of(&name), p)
         })
         .collect();
     out.sort_by_key(|(t, _)| t.to_lowercase());
+    out
+}
+
+/// The files directly in [dir] ending in one of [exts] (any case), by name, for picking one (a PDF
+/// to import, a picture to insert) when the desktop has no file dialog.
+pub fn list_files(dir: &Path, exts: &[&str]) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = children(dir)
+        .into_iter()
+        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()).is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x))))
+        .map(|p| (p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), p))
+        .collect();
+    out.sort_by_key(|(n, _)| n.to_lowercase());
     out
 }

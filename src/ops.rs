@@ -68,6 +68,7 @@ impl Op {
                 doc.put_asset(name, data.clone());
                 return Ok(());
             }
+            Op::AddPage { at, .. } | Op::RemovePage { at, .. } if doc.is_canvas() => return Err(Miss::NoPage(*at)),
             Op::AddPage { at, page } => {
                 let pages = doc.pages_mut();
                 let at = (*at).min(pages.len());

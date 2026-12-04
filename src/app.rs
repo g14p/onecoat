@@ -47,6 +47,9 @@ type CovTex = (f32, egui::TextureHandle, Rect);
 /// ink shaped once per page, its pictures uploaded once.
 struct Shown {
     path: PathBuf,
+    /// A canvas's page origin when last drawn: when it moves (the page grew left or up), the view
+    /// moves with it.
+    canvas_origin: [f64; 2],
     session: Session,
     note: Note,
     /// Per page, per item: the ink's centreline and widths (None for non-ink items).
@@ -103,6 +106,7 @@ impl Shown {
         let note = session.doc().note();
         let pdf_key = note.pdf.as_ref().map_or(0, |b| pdf_key(path, b));
         let mut s = Shown {
+            canvas_origin: note.pages.first().map_or([0.0; 2], |p| p.origin),
             path: path.to_path_buf(),
             session,
             note,
@@ -231,9 +235,9 @@ pub struct App {
     search: Option<Search>,
     renaming: Option<Renaming>,
     /// The file dialog for Insert picture, while it is open.
-    picture_dialog: Option<Receiver<Option<PathBuf>>>,
+    picture_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
     /// Import PDF: the desktop's file dialog, answering on a thread.
-    pdf_dialog: Option<Receiver<Option<PathBuf>>>,
+    pdf_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
     /// The folder and note lists are shown (the books in the rail).
     sidebar: bool,
     /// Finding notes in a folder (the magnifier in the rail), in place of the lists.
@@ -313,7 +317,29 @@ const SAVE_DELAY: Duration = Duration::from_millis(800);
 type Picked = (Option<PathBuf>, Duration);
 
 /// The built-in folder browser's state.
+/// What the built-in browser is for.
+#[derive(Clone, Copy, PartialEq)]
+enum Pick {
+    /// A folder or a note to open (File → Open).
+    Library,
+    /// A PDF to import as a new note.
+    Pdf,
+    /// A picture to put on the page.
+    Picture,
+}
+
+impl Pick {
+    fn exts(self) -> &'static [&'static str] {
+        match self {
+            Pick::Library => &[],
+            Pick::Pdf => &["pdf"],
+            Pick::Picture => &["png", "jpg", "jpeg", "webp"],
+        }
+    }
+}
+
 struct Browser {
+    pick: Pick,
     dir: PathBuf,
     dirs: Vec<Entry>,
     notes: usize,
@@ -323,7 +349,13 @@ struct Browser {
 
 impl Browser {
     fn at(dir: PathBuf) -> Browser {
-        Browser { dirs: browse::list_dirs(&dir), notes: browse::notes_here(&dir), files: browse::list_notes(&dir), dir }
+        Browser::picking(dir, Pick::Library)
+    }
+
+    /// The browser at [dir] for [pick]: its files are the notes there, or the PDFs or pictures.
+    fn picking(dir: PathBuf, pick: Pick) -> Browser {
+        let files = if pick == Pick::Library { browse::list_notes(&dir) } else { browse::list_files(&dir, pick.exts()) };
+        Browser { pick, dirs: browse::list_dirs(&dir), notes: browse::notes_here(&dir), files, dir }
     }
 }
 
@@ -502,7 +534,7 @@ impl App {
             let t = Instant::now();
             let d = rfd::FileDialog::new().set_directory(start);
             let picked = if note {
-                d.set_title("Open note").add_filter("xnotes note", &["xnote", "XNOTE"]).pick_file()
+                d.set_title("Open note").add_filter("xnotes note or canvas", &["xnote", "XNOTE", "xcanvas", "XCANVAS"]).pick_file()
             } else {
                 d.set_title("Open folder").pick_folder()
             };
@@ -527,8 +559,23 @@ impl App {
             self.view.reset();
             self.leave_note();
         }
+        let fresh = self.selected.as_ref() != Some(&path);
         self.selected = Some(path.clone());
         self.load(ctx, &path);
+        if fresh {
+            self.view_canvas_content();
+        }
+    }
+
+    /// A canvas just opened: its drawing in view, rather than the room left around it.
+    fn view_canvas_content(&mut self) {
+        let Some(page) = self.open.as_ref().filter(|s| s.note.canvas).and_then(|s| s.note.pages.first()) else { return };
+        let Some([cx, cy, _, _]) = page.content else { return };
+        let s = BASE * self.view.zoom;
+        let z = self.view.zoom;
+        let x = ((cx - page.origin[0]) as f32 * s + 40.0 * z - 60.0).max(0.0);
+        let y = ((cy - page.origin[1]) as f32 * s + 96.0 * z - 60.0).max(0.0);
+        self.view.set_offset([x, y]);
     }
 
     fn sync_mode(&self) -> SyncMode {
@@ -813,24 +860,18 @@ impl eframe::App for App {
                 ctx.request_repaint_after(t.saturating_duration_since(Instant::now()).max(Duration::from_millis(50)));
             }
         }
-        if let Some(rx) = &self.picture_dialog {
-            match rx.try_recv() {
-                Ok(Some(p)) => {
-                    self.picture_dialog = None;
-                    self.insert_picture_file(&p, None);
-                }
-                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picture_dialog = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+        if let Some(rx) = self.picture_dialog.take() {
+            match self.dialog_answer(ctx, &rx, Pick::Picture) {
+                None => self.picture_dialog = Some(rx),
+                Some(Some(p)) => self.insert_picture_file(&p, None),
+                Some(None) => {}
             }
         }
-        if let Some(rx) = &self.pdf_dialog {
-            match rx.try_recv() {
-                Ok(Some(p)) => {
-                    self.pdf_dialog = None;
-                    self.import_pdf(ctx, &p);
-                }
-                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.pdf_dialog = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+        if let Some(rx) = self.pdf_dialog.take() {
+            match self.dialog_answer(ctx, &rx, Pick::Pdf) {
+                None => self.pdf_dialog = Some(rx),
+                Some(Some(p)) => self.import_pdf(ctx, &p),
+                Some(None) => {}
             }
         }
         if let Some((rx, note)) = &self.dialog {
@@ -986,10 +1027,11 @@ impl App {
                     if ui.button("Picture…").on_hover_text(format!("Insert a picture from a file ({}). You can also paste one (Ctrl+V) or drop a file onto the page", self.settings.binding(Action::InsertPicture).label())).clicked() {
                         self.ask_picture();
                     }
-                    if ui.button("New page").on_hover_text(format!("Insert an empty page after the one in view ({})", self.settings.binding(Action::InsertPage).label())).clicked() {
+                    let paged = !self.open.as_ref().is_some_and(|s| s.note.canvas);
+                    if paged && ui.button("New page").on_hover_text(format!("Insert an empty page after the one in view ({})", self.settings.binding(Action::InsertPage).label())).clicked() {
                         self.insert_page();
                     }
-                    if ui.button("Delete page").on_hover_text(format!("Delete the page in view ({}); Undo brings it back", self.settings.binding(Action::DeletePage).label())).clicked() {
+                    if paged && ui.button("Delete page").on_hover_text(format!("Delete the page in view ({}); Undo brings it back", self.settings.binding(Action::DeletePage).label())).clicked() {
                         self.delete_page();
                     }
                     ui.separator();
@@ -1122,11 +1164,15 @@ impl App {
             let add = add_row(ui, self.tr("Add note", "Notiz hinzufügen"));
             let tip = format!(
                 "{} ({})",
-                self.tr("A new empty note. Right-click: import a PDF", "Eine neue leere Notiz. Rechtsklick: PDF importieren"),
+                self.tr("A new canvas to draw on, endless in every direction. Right-click: a note with pages, or import a PDF", "Eine neue Leinwand, endlos in alle Richtungen. Rechtsklick: Notiz mit Seiten oder PDF importieren"),
                 self.settings.binding(Action::NewNote).label()
             );
             add.context_menu(|ui| {
-                if ui.button(self.tr("New empty note", "Neue leere Notiz")).clicked() {
+                if ui.button(self.tr("New canvas", "Neue Leinwand")).clicked() {
+                    ui.close();
+                    self.new_canvas(ctx);
+                }
+                if ui.button(self.tr("New note with pages", "Neue Notiz mit Seiten")).clicked() {
                     ui.close();
                     self.new_note(ctx);
                 }
@@ -1136,7 +1182,7 @@ impl App {
                 }
             });
             if add.on_hover_text(tip).clicked() {
-                self.new_note(ctx);
+                self.new_canvas(ctx);
             }
             ui.add_space(4.0);
             if notes.is_empty() {
@@ -1245,6 +1291,18 @@ impl App {
             // Everything on the canvas scales with the zoom, so zooming about a point is exact.
             let z = self.view.zoom;
             let s = BASE * z;
+            let canvas = shown.note.canvas;
+            if canvas {
+                let o = shown.note.pages.first().map_or([0.0; 2], |p| p.origin);
+                if o != shown.canvas_origin {
+                    let d = [((shown.canvas_origin[0] - o[0]) as f32) * s, ((shown.canvas_origin[1] - o[1]) as f32) * s];
+                    self.view.shift(d);
+                    if let Some(sh) = self.open.as_mut() {
+                        sh.canvas_origin = o;
+                    }
+                }
+            }
+            let Some(shown) = self.open.as_ref() else { return };
             let ppp = ui.ctx().pixels_per_point();
             let (header, margin, gap) = (96.0 * z, 40.0 * z, PAGE_GAP * z);
             let cw = shown.note.pages.iter().map(|p| (p.width + p.insets[0] + p.insets[2]) as f32).fold(0.0, f32::max) * s + 2.0 * margin;
@@ -1391,7 +1449,8 @@ impl App {
             let off = self.view.offset;
             let mut layout = Vec::with_capacity(shown.note.pages.len());
             self.scale = s;
-            let x0 = area.min.x + ((area.width() - cw) / 2.0).max(0.0) - off[0];
+            // A paged note is centred when narrower than the window; a canvas starts at the left.
+            let x0 = area.min.x + if canvas { 0.0 } else { ((area.width() - cw) / 2.0).max(0.0) } - off[0];
             let origin = Pos2::new(x0 + margin, area.min.y - off[1]);
             self.content_origin = Pos2::new(x0, area.min.y - off[1]);
             // Title and date, the way OneNote heads a page.
@@ -1474,7 +1533,9 @@ impl App {
                     // where its content and its PDF page are (PageMargins.kt: margins add paper outside).
                     let [ml, mt, mr, mb] = page.insets.map(|v| v as f32);
                     let paper = Rect::from_min_size(Pos2::new(origin.x, y), Vec2::new((page.width as f32 + ml + mr) * s, (page.height as f32 + mt + mb) * s));
-                    let rect = Rect::from_min_size(paper.min + Vec2::new(ml * s, mt * s), Vec2::new(page.width as f32 * s, page.height as f32 * s));
+                    // Content px (0, 0) is at [rect]'s corner: a canvas page may reach left of and above it.
+                    let [ox, oy] = page.origin.map(|v| v as f32);
+                    let rect = Rect::from_min_size(paper.min + Vec2::new((ml - ox) * s, (mt - oy) * s), Vec2::new((page.width as f32 + ox) * s, (page.height as f32 + oy) * s));
                     y += paper.height() + gap;
                     layout.push(rect);
                     if !paper.intersects(clip) {
@@ -1668,7 +1729,11 @@ impl App {
         let r = egui::Modal::new(egui::Id::unique("open-folder")).show(ctx, |ui| {
             ui.set_width(560.0);
             ui.set_max_width(560.0);
-            ui.heading("Open folder or note");
+            ui.heading(match b.pick {
+                Pick::Library => "Open folder or note",
+                Pick::Pdf => "Import PDF",
+                Pick::Picture => "Insert picture",
+            });
             ui.horizontal_wrapped(|ui| {
                 for (label, path) in &places {
                     if ui.selectable_label(b.dir == *path, label).clicked() {
@@ -1696,18 +1761,23 @@ impl App {
                     }
                 }
                 for (title, path) in &b.files {
-                    let resp = ui.selectable_label(false, egui::RichText::new(format!("{title}    · note")).color(ACCENT)).on_hover_text("Open this note");
+                    let (label, tip) = if b.pick == Pick::Library { (format!("{title}    · note"), "Open this note") } else { (title.clone(), "Choose this file") };
+                    let resp = ui.selectable_label(false, egui::RichText::new(label).color(ACCENT)).on_hover_text(tip);
                     if resp.clicked() {
                         open_one = Some(path.clone());
                     }
                 }
             });
             ui.separator();
+            if b.pick == Pick::Library {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{} note{} directly in this folder (subfolders are included when opened)", b.notes, if b.notes == 1 { "" } else { "s" }));
+                });
+            } else {
+                ui.label(egui::RichText::new("The desktop has no file dialog to offer (xdg-desktop-portal without a file chooser), so this one is shown.").color(Color32::from_gray(110)));
+            }
             ui.horizontal(|ui| {
-                ui.label(format!("{} note{} directly in this folder (subfolders are included when opened)", b.notes, if b.notes == 1 { "" } else { "s" }));
-            });
-            ui.horizontal(|ui| {
-                if ui.button(egui::RichText::new("Open this folder").strong()).clicked() {
+                if b.pick == Pick::Library && ui.button(egui::RichText::new("Open this folder").strong()).clicked() {
                     open = Some(b.dir.clone());
                 }
                 if ui.button("Cancel").clicked() {
@@ -1715,8 +1785,9 @@ impl App {
                 }
             });
         });
+        let pick = b.pick;
         if let Some(d) = go {
-            *b = Browser::at(d);
+            *b = Browser::picking(d, pick);
         }
         if r.should_close() || cancel {
             self.browser = None;
@@ -1727,7 +1798,11 @@ impl App {
         }
         if let Some(n) = open_one {
             self.browser = None;
-            self.open_note(ctx, n);
+            match pick {
+                Pick::Library => self.open_note(ctx, n),
+                Pick::Pdf => self.import_pdf(ctx, &n),
+                Pick::Picture => self.insert_picture_file(&n, None),
+            }
         }
     }
 
@@ -1981,17 +2056,54 @@ impl App {
 
     /// Insert picture: the desktop's file dialog, on a thread.
     fn ask_picture(&mut self) {
+        let start = self.target_folder();
+        self.picture_dialog = self.file_dialog(start, "Insert picture", "Pictures", Pick::Picture);
+    }
+
+    /// The desktop's file dialog for one file of kind [pick], on a thread; without one, the
+    /// built-in browser. The answer comes back with how long it took (see [App::dialog_answer]).
+    fn file_dialog(&mut self, start: PathBuf, title: &'static str, filter: &'static str, pick: Pick) -> Option<Receiver<(Option<PathBuf>, Duration)>> {
         if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
-            self.status = "No desktop file dialog here: drop a picture file onto the page, or paste one with Ctrl+V".into();
-            return;
+            self.browser = Some(Browser::picking(start, pick));
+            return None;
         }
+        let exts: Vec<String> = pick.exts().iter().flat_map(|e| [e.to_string(), e.to_uppercase()]).collect();
         let (tx, rx) = channel();
-        let start = self.folder.clone();
         std::thread::spawn(move || {
-            let p = rfd::FileDialog::new().set_directory(start).set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "PNG", "JPG", "JPEG", "WEBP"]).pick_file();
-            let _ = tx.send(p);
+            let t = Instant::now();
+            let p = rfd::FileDialog::new().set_directory(start).set_title(title).add_filter(filter, &exts).pick_file();
+            if debug() {
+                eprintln!("onecoat: file dialog returned {p:?} after {:?}", t.elapsed());
+            }
+            let _ = tx.send((p, t.elapsed()));
         });
-        self.picture_dialog = Some(rx);
+        self.status = "Waiting for the file dialog…".into();
+        Some(rx)
+    }
+
+    /// What a file dialog asked for by [App::file_dialog] answered, if it has: the file picked.
+    /// An empty answer almost at once means nobody was asked (the portal has no file chooser):
+    /// the built-in browser opens instead.
+    fn dialog_answer(&mut self, ctx: &egui::Context, rx: &Receiver<(Option<PathBuf>, Duration)>, pick: Pick) -> Option<Option<PathBuf>> {
+        match rx.try_recv() {
+            Ok((Some(p), _)) => {
+                self.status.clear();
+                Some(Some(p))
+            }
+            Ok((None, took)) if took < Duration::from_millis(700) => {
+                self.browser = Some(Browser::picking(self.target_folder(), pick));
+                self.status.clear();
+                Some(None)
+            }
+            Ok((None, _)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.status.clear();
+                Some(None)
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(100));
+                None
+            }
+        }
     }
 
     /// Pasted text that is not a picture's file: a new text box in the middle of the view.
@@ -2489,8 +2601,12 @@ impl App {
         let values = shown.session.doc().items(page);
         let hit = crate::select::hit(&p.items, values, c, 6.0 / self.scale as f64);
         let is_text = |i: usize| matches!(p.items.get(i), Some(Item::Text(_)));
+        let p_canvas = shown.note.canvas;
         match (self.tool, hit) {
             (Tool::Text, Some(i)) if is_text(i) => self.start_typing(page, Some(i), c),
+            (Tool::Text, _) if p_canvas => {
+                self.status = "A canvas holds no text boxes (the xnotes app would drop them): write by hand, or use a note with pages".into();
+            }
             (Tool::Text, _) => {
                 // A click that only ends typing does not open another box.
                 if !typing_before {
@@ -2596,7 +2712,7 @@ impl App {
             Action::InsertPicture if has_note => self.ask_picture(),
             Action::InsertPage if has_note => self.insert_page(),
             Action::DeletePage if has_note => self.delete_page(),
-            Action::NewNote => self.new_note(ctx),
+            Action::NewNote => self.new_canvas(ctx),
             Action::NewFolder => self.new_folder(),
             Action::ToggleSidebar => self.toggle_sidebar(),
             Action::FindNotes => self.open_find(),
@@ -2682,6 +2798,10 @@ impl App {
     fn delete_page(&mut self) {
         self.commit_typing();
         let Some(shown) = self.open.as_ref() else { return };
+        if shown.note.canvas {
+            self.status = "A canvas has no pages to delete".into();
+            return;
+        }
         let n = shown.session.doc().page_count();
         if n <= 1 {
             self.status = "A note keeps at least one page".into();
@@ -2719,7 +2839,16 @@ impl App {
         }
     }
 
-    /// "+ Add note": an empty note in the folder chosen.
+    /// "+ Add note" (and Ctrl+N): an empty infinite canvas in the folder chosen.
+    fn new_canvas(&mut self, ctx: &egui::Context) {
+        let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        match crate::create::write_canvas(&self.target_folder(), self.tr("Untitled", "Unbenannt"), &crate::create::blank_canvas(&created)) {
+            Ok(p) => self.show_new_note(ctx, p, true),
+            Err(e) => self.status = format!("Cannot add a canvas: {e}"),
+        }
+    }
+
+    /// Right-click on "+ Add note": an empty note with one A4 page, in the folder chosen.
     fn new_note(&mut self, ctx: &egui::Context) {
         let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         match crate::create::write_note(&self.target_folder(), self.tr("Untitled", "Unbenannt"), &crate::create::blank_note(&created)) {
@@ -2730,18 +2859,9 @@ impl App {
 
     /// Right-click on "+ Add note": a note showing a PDF, picked in the desktop's file dialog.
     fn ask_pdf(&mut self) {
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
-            self.status = "No desktop file dialog here: drop a PDF file onto the window to import it".into();
-            return;
-        }
-        let (tx, rx) = channel();
         let start = self.target_folder();
         let title = self.tr("Import PDF", "PDF importieren");
-        std::thread::spawn(move || {
-            let p = rfd::FileDialog::new().set_directory(start).set_title(title).add_filter("PDF", &["pdf", "PDF"]).pick_file();
-            let _ = tx.send(p);
-        });
-        self.pdf_dialog = Some(rx);
+        self.pdf_dialog = self.file_dialog(start, title, "PDF", Pick::Pdf);
     }
 
     /// A new note in the folder chosen showing the PDF at [pdf], named after it.
@@ -2914,6 +3034,10 @@ impl App {
     fn insert_page(&mut self) {
         self.commit_typing();
         let Some(shown) = self.open.as_ref() else { return };
+        if shown.note.canvas {
+            self.status = "A canvas has no pages: it grows as you draw past its edges".into();
+            return;
+        }
         let n = shown.session.doc().page_count();
         let cur = self.current_page().min(n.saturating_sub(1));
         let at = if n == 0 { 0 } else { cur + 1 };

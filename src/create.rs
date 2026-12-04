@@ -28,6 +28,13 @@ fn zip(manifest: &Value, pdf: Option<&[u8]>) -> Vec<u8> {
     z.finish().expect("in memory").into_inner()
 }
 
+/// An empty infinite canvas (docs/xnote-format/05-xcanvas.md), on a grid like the app's.
+pub fn blank_canvas(created: &str) -> Vec<u8> {
+    let m = json!({"format": "xcanvas", "version": 1, "created": created, "dpi": DPI,
+        "background": {"pattern": "grid", "pattern_color": [150, 150, 150, 128], "spacing": 64.0}, "items": []});
+    zip(&m, None)
+}
+
 /// A note with one empty A4 page. [created] is an ISO 8601 time.
 pub fn blank_note(created: &str) -> Vec<u8> {
     zip(&manifest(created, false, vec![json!({"width": A4.0, "height": A4.1, "pdf_page": null, "items": []})]), None)
@@ -72,12 +79,29 @@ pub fn free_name(dir: &Path, base: &str, ext: &str) -> String {
 /// Write [bytes] as a new note called [title] in [dir], under a free name. The file appears whole
 /// or not at all (written beside it first), and an existing note is never replaced.
 pub fn write_note(dir: &Path, title: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    write_file(dir, title, ".xnote", bytes)
+}
+
+/// Like [write_note], for an infinite canvas (`.xcanvas`).
+pub fn write_canvas(dir: &Path, title: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    write_file(dir, title, ".xcanvas", bytes)
+}
+
+/// The first of [base], `base 2`, ... that no note or canvas in [dir] has as its title.
+fn free_title(dir: &Path, base: &str) -> String {
+    (1..)
+        .map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") })
+        .find(|t| crate::library::NOTE_EXTS.iter().all(|e| !dir.join(format!("{t}.{e}")).exists()))
+        .expect("some name is free")
+}
+
+fn write_file(dir: &Path, title: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let title = clean(title, "Untitled");
-    let title = title.strip_suffix(".xnote").unwrap_or(&title).to_string();
+    let title = crate::library::title_of(&title);
     let tmp = dir.join(format!(".{}.~onecoat-new", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| format!("cannot write in {}: {e}", dir.display()))?;
     let result = loop {
-        let target = dir.join(free_name(dir, &title, ".xnote"));
+        let target = dir.join(format!("{}{ext}", free_title(dir, &title)));
         // A hard link fails when the name was taken meanwhile, where a rename would replace it.
         match std::fs::hard_link(&tmp, &target) {
             Ok(()) => break Ok(target),

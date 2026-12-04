@@ -142,11 +142,18 @@ pub struct Page {
     pub insets: [f64; 4],
     pub style: Style,
     pub items: Vec<Item>,
+    /// Where the page's top left corner is in content px: (0, 0), except on a canvas, whose page
+    /// reaches to the left of and above its origin when something is drawn there.
+    pub origin: [f64; 2],
+    /// On a canvas, the box `[x0, y0, x1, y1]` around what is on it (None when empty or paged).
+    pub content: Option<[f64; 4]>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Note {
     pub created: Option<String>,
+    /// An `.xcanvas`: one page without bounds of its own (see [canvas_extent]).
+    pub canvas: bool,
     pub pages: Vec<Page>,
     /// ZIP entries other than the manifest, by name (shared with the document being edited).
     pub assets: HashMap<String, std::sync::Arc<Vec<u8>>>,
@@ -202,8 +209,13 @@ impl Note {
     /// The note in manifest [m], with the ZIP's other entries [assets].
     pub fn from_parts(m: &Value, mut assets: HashMap<String, std::sync::Arc<Vec<u8>>>) -> Result<Note, String> {
         let bad = |why: &str| format!("not an xnotes document ({why})");
-        if m.get("format").and_then(Value::as_str) != Some("xnote") {
-            return Err(bad("format is not \"xnote\""));
+        let canvas = match m.get("format").and_then(Value::as_str) {
+            Some("xnote") => false,
+            Some("xcanvas") => true,
+            _ => return Err(bad("format is neither \"xnote\" nor \"xcanvas\"")),
+        };
+        if canvas {
+            return Ok(canvas_note(m, assets));
         }
         let doc_style = m.get("style");
         // Notes from xnotes builds before 67 let pages borrow the note's template settings.
@@ -218,12 +230,12 @@ impl Note {
             let pdf_page = p.get("pdf_page").and_then(Value::as_f64).filter(|v| *v >= 0.0 && v.fract() == 0.0).map(|v| v as usize);
             let pdf_turn = if pdf_page.is_some() { (f(p.get("pdf_turn")).unwrap_or(0.0) as i64).rem_euclid(4) as u8 } else { 0 };
             let rooms = rooms(p.get("rooms"), w, h);
-            let mut page = Page { width: w, height: h, pdf_page, pdf_turn, rooms, insets: [0.0; 4], style: style(p.get("style"), doc_style, legacy), items };
+            let mut page = Page { width: w, height: h, pdf_page, pdf_turn, rooms, insets: [0.0; 4], style: style(p.get("style"), doc_style, legacy), items, origin: [0.0; 2], content: None };
             page.insets = insets(p.get("margins"), m.get("margins"), page.source_size());
             pages.push(page);
         }
         if pages.is_empty() {
-            pages.push(Page { width: A4.0, height: A4.1, pdf_page: None, pdf_turn: 0, rooms: vec![], insets: [0.0; 4], style: style(None, doc_style, legacy), items: vec![] });
+            pages.push(Page { width: A4.0, height: A4.1, pdf_page: None, pdf_turn: 0, rooms: vec![], insets: [0.0; 4], style: style(None, doc_style, legacy), items: vec![], origin: [0.0; 2], content: None });
         }
         // The PDF only counts when the manifest says the note has one (a stray file is ignored).
         let pdf = if m.get("has_pdf").and_then(Value::as_bool) == Some(true) { assets.remove("assets/source.pdf") } else { None };
@@ -236,7 +248,7 @@ impl Note {
             }
         }
         let dpi = f(m.get("dpi")).filter(|d| *d > 0.0).unwrap_or(150.0);
-        Ok(Note { created: m.get("created").and_then(Value::as_str).map(String::from), pages, assets, pdf, dpi, templates })
+        Ok(Note { created: m.get("created").and_then(Value::as_str).map(String::from), canvas: false, pages, assets, pdf, dpi, templates })
     }
 
     /// The template page [i] shows and the page it is laid out for, or None for a plain page or a
@@ -514,4 +526,56 @@ fn insets(page: Option<&Value>, doc: Option<&Value>, (sw, sh): (f64, f64)) -> [f
         f(v).unwrap_or(0.0).clamp(0.0, 1.0) * of
     };
     [edge("left", sw), edge("top", sh), edge("right", sw), edge("bottom", sh)]
+}
+
+/// Room left around what is on a canvas, to draw on (content px).
+const CANVAS_ROOM: f64 = 600.0;
+/// A canvas page's edges move in steps of this, so they stay put while drawing near them.
+const CANVAS_STEP: f64 = 256.0;
+/// The smallest canvas page: a landscape sheet's worth to start on.
+const CANVAS_MIN: [f64; 2] = [2048.0, 1536.0];
+
+/// The page a canvas is shown as, `[x0, y0, x1, y1]` in content px: from (0, 0), or further left or
+/// up when something is drawn there, to past everything on it, with room around to draw on.
+pub fn canvas_extent(bounds: Option<[f64; 4]>) -> [f64; 4] {
+    let Some([bx0, by0, bx1, by1]) = bounds else { return [0.0, 0.0, CANVAS_MIN[0], CANVAS_MIN[1]] };
+    let lo = |b: f64| if b < 0.0 { ((b - CANVAS_ROOM) / CANVAS_STEP).floor() * CANVAS_STEP } else { 0.0 };
+    let hi = |b: f64, min: f64| (((b + CANVAS_ROOM) / CANVAS_STEP).ceil() * CANVAS_STEP).max(min);
+    [lo(bx0), lo(by0), hi(bx1, CANVAS_MIN[0]), hi(by1, CANVAS_MIN[1])]
+}
+
+/// A canvas manifest (`items` at the top, or the one page [crate::doc::Doc] edits it as) as a note
+/// of one page.
+fn canvas_note(m: &Value, assets: HashMap<String, std::sync::Arc<Vec<u8>>>) -> Note {
+    let raw: &[Value] = m
+        .get("items")
+        .or_else(|| m.get("pages").and_then(|p| p.get(0)).and_then(|p| p.get("items")))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut bounds: Option<[f64; 4]> = None;
+    for it in raw {
+        if let Some([x, y, w, h]) = crate::doc::bbox(it) {
+            let b = bounds.get_or_insert([x, y, x + w, y + h]);
+            *b = [b[0].min(x), b[1].min(y), b[2].max(x + w), b[3].max(y + h)];
+        }
+    }
+    let [x0, y0, x1, y1] = canvas_extent(bounds);
+    let bg = m.get("background");
+    let get = |k: &str| bg.and_then(|b| b.get(k)).cloned().unwrap_or(Value::Null);
+    let level = serde_json::json!({"pattern": get("pattern"), "spacing": get("spacing"), "pattern_color": get("pattern_color"), "page_color": get("paper_color")});
+    let page = Page {
+        width: x1 - x0,
+        height: y1 - y0,
+        pdf_page: None,
+        pdf_turn: 0,
+        rooms: vec![],
+        insets: [0.0; 4],
+        style: style(Some(&level), None, false),
+        items: raw.iter().map(item).collect(),
+        origin: [x0, y0],
+        content: bounds,
+    };
+    let dpi = f(m.get("dpi")).filter(|d| *d > 0.0).unwrap_or(150.0);
+    Note { created: m.get("created").and_then(Value::as_str).map(String::from), canvas: true, pages: vec![page], assets, pdf: None, dpi, templates: HashMap::new() }
 }

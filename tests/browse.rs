@@ -98,3 +98,17 @@ fn single_notes_are_listed_for_opening() {
     assert_eq!(n.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["A first", "b lecture"]);
     assert_eq!(n[0].1, d.join("A first.XNOTE"));
 }
+
+#[test]
+fn files_of_a_kind_are_listed_for_picking() {
+    let d = std::env::temp_dir().join(format!("onecoat-browse-pick-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("sub")).unwrap();
+    for n in ["b.pdf", "A.PDF", "c.txt", ".hidden.pdf", "photo.JPG", "x.xnote"] {
+        std::fs::write(d.join(n), b"x").unwrap();
+    }
+    let names = |exts: &[&str]| onecoat_viewer::browse::list_files(&d, exts).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+    assert_eq!(names(&["pdf"]), ["A.PDF", "b.pdf"], "any case, sorted, no hidden files or folders");
+    assert_eq!(names(&["png", "jpg"]), ["photo.JPG"]);
+    std::fs::remove_dir_all(&d).unwrap();
+}

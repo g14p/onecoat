@@ -183,3 +183,19 @@ fn a_fling_glides_like_on_the_phone() {
     let glide = v.offset[1] - start;
     assert!(glide > 400.0 && glide < 700.0, "glide {glide}");
 }
+
+#[test]
+fn a_shift_moves_the_view_with_the_content_even_mid_glide() {
+    let mut v = View::new();
+    v.set_offset([0.0, 500.0]);
+    v.step(0.0, [4000.0, 9000.0], [800.0, 600.0]);
+    v.scroll_lines([0.0, 3.0]); // gliding down
+    v.step(0.016, [4000.0, 9000.0], [800.0, 600.0]);
+    let (before, goal) = (v.offset, v.goal());
+    v.shift([300.0, 200.0]); // the page grew left and up: everything on it moved right and down
+    assert_eq!(v.offset, [before[0] + 300.0, before[1] + 200.0]);
+    assert_eq!(v.goal(), [goal[0] + 300.0, goal[1] + 200.0]);
+    let t = run(&mut v, 0.016, 2.0);
+    assert!(t > 0.0);
+    assert!((v.offset[1] - (goal[1] + 200.0)).abs() < 1.0, "the glide ends where it was going, shifted: {:?}", v.offset);
+}

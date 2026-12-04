@@ -277,6 +277,20 @@ impl View {
         self.max = [f32::MAX; 2]; // the content size changed with the zoom; the next step clamps
     }
 
+    /// The content moved by [d] points on screen (a canvas page grew to the left or up): move the
+    /// view with it, a glide included, so nothing seems to jump.
+    #[allow(clippy::needless_range_loop)] // both axes alike
+    pub fn shift(&mut self, d: [f32; 2]) {
+        self.adopt_offset();
+        for i in 0..2 {
+            self.offset[i] += d[i];
+            self.goal[i] += d[i];
+            let di = d[i] as f64;
+            self.filter[i].map(|s| s + di);
+        }
+        self.max = [f32::MAX; 2]; // the next step clamps to the new content
+    }
+
     /// Page Down / Up: most of a screen.
     pub fn page(&mut self, pages: f32) {
         self.adopt_offset();

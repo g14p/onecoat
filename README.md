@@ -39,6 +39,21 @@ with its icon, to `~/.local/share/applications` and `~/.local/share/icons`, so t
 shows instead of the generic Wayland one. An entry you wrote yourself, or one a package
 installed, is left alone.
 
+## Folders and notes (coming from OneNote)
+
+OneCoat is laid out like OneNote, with one difference in naming:
+
+| OneNote | OneCoat | On disk |
+|---|---|---|
+| Notebook | the folder you open (File → Open folder) | a folder, e.g. `~/Nextcloud/Notes` |
+| Section | **folder** (left list) | a subfolder |
+| Page | **note** (middle list) | an `.xnote` or `.xcanvas` file |
+
+A note is either a **canvas** (`.xcanvas`): one endless area that grows in every direction,
+like a OneNote page, or a **note with pages** (`.xnote`): sheets stacked one under another, as
+a PDF's pages are. **+ Add note** makes a canvas; its right-click menu makes a note with pages or
+imports a PDF. The terms are listed in [GLOSSARY.md](GLOSSARY.md).
+
 ## What it shows
 
 * **Ink:** pen, pencil, calligraphy and taper strokes, shaped like the xnotes app shapes them,
@@ -48,6 +63,10 @@ installed, is left alone.
   [hayro](https://github.com/LaurenzV/hayro), in pure Rust. The viewer follows the page's turn,
   the space inserted into it and its margins, and re-renders sharply when you zoom.
 * **Shapes, text boxes, images, tape** and the page ruling (lines, grid, dots).
+* **Canvases** (`.xcanvas`): shown as one sheet reaching past everything drawn on it, with room
+  around it, on the canvas's grid, dots or lines. It grows as things are put past its edges, and
+  opens with its drawing in view. A canvas holds no text boxes (the xnotes app has none on a
+  canvas and would drop them), and has no pages to add or delete.
 * **Page templates and covers**: the xtemplate templates a note carries (Cornell notes, planners,
   hexagons, the photo covers, ...) draw under the page, with the parameters and colours the note
   set for them. Text in a template uses egui's own fonts, so bold and italic draw regular.
@@ -86,7 +105,7 @@ Moving around works like in the xnotes app:
 | **Picture…** (I) | Inserts PNG, JPEG or WebP; so does dropping a picture file. Pictures are stored as PNG, as xnotes does |
 | **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
 | **Delete page** (Shift+D) | Deletes the page in view; Undo brings it back. A note keeps at least one page |
-| **+ Add note** (Ctrl+N) | A new empty note in the folder chosen, its name ready to be typed. Right-click it to **import a PDF** instead (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too |
+| **+ Add note** (Ctrl+N) | A new empty **canvas** in the folder chosen, its name ready to be typed. Right-click it for a **new note with pages** (one A4 page to start) or to **import a PDF** (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too. Where the desktop has no file dialog, a built-in one opens |
 | **+ Add folder** (Ctrl+Shift+N) | A new folder inside the one chosen, its name ready to be typed |
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch) |
