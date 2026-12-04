@@ -70,6 +70,10 @@ struct Shown {
     /// Per note page: the PDF page rendered so far (its pixel width) and the width asked for.
     pdf_tex: HashMap<usize, (usize, egui::TextureHandle)>,
     pdf_asked: HashMap<usize, usize>,
+    /// Painted page templates by page: what they were painted from (see `template_id`) and the
+    /// texture; and what was last asked for.
+    tpl_tex: HashMap<usize, (u64, egui::TextureHandle)>,
+    tpl_asked: HashMap<usize, u64>,
     /// Translucent strokes' coverage textures, by (page, item): the pixel size they were built for,
     /// the texture and the content area it covers.
     cov: HashMap<(usize, usize), Option<CovTex>>,
@@ -113,6 +117,8 @@ impl Shown {
             pdf_key,
             pdf_tex: HashMap::new(),
             pdf_asked: HashMap::new(),
+            tpl_tex: HashMap::new(),
+            tpl_asked: HashMap::new(),
             cov: HashMap::new(),
             pdf_text: None,
             pdf_text_rx: None,
@@ -195,6 +201,7 @@ pub struct App {
     browser: Option<Browser>,
     /// Renders PDF pages off the UI thread.
     pdf: crate::pdfwork::PdfWorker,
+    templates: crate::templatework::TemplateWorker,
     /// Builds stroke shapes off the UI thread.
     ink_worker: crate::inkwork::InkWorker,
     ink_gen: u64,
@@ -348,6 +355,7 @@ impl App {
             dialog: None,
             browser: None,
             pdf: crate::pdfwork::PdfWorker::start(cc.egui_ctx.clone()),
+            templates: crate::templatework::TemplateWorker::start(cc.egui_ctx.clone()),
             ink_worker: {
                 let c = cc.egui_ctx.clone();
                 crate::inkwork::InkWorker::start(move || c.request_repaint())
@@ -1368,6 +1376,13 @@ impl App {
                         shown.pdf_tex.insert(done.page, (done.width, tex));
                     }
                 }
+                for done in self.templates.finished() {
+                    if shown.tpl_asked.get(&done.page) == Some(&done.key) {
+                        let ci = egui::ColorImage::from_rgba_premultiplied([done.width, done.height], &done.rgba);
+                        let tex = ui.ctx().load_texture(format!("template-{}", done.page), ci, egui::TextureOptions::LINEAR);
+                        shown.tpl_tex.insert(done.page, (done.key, tex));
+                    }
+                }
                 let typing_item = self.typing.as_ref().and_then(|t| t.index.map(|i| (t.page, i)));
                 let (mv_page, mv_shift) = match &self.gesture {
                     Some(Gesture::Move { page, delta, .. }) => (Some(*page), Vec2::new(delta[0] as f32 * s, delta[1] as f32 * s)),
@@ -1392,6 +1407,26 @@ impl App {
                     }
                     painter.rect_filled(paper.translate(Vec2::new(2.0, 3.0)), 2.0, Color32::from_black_alpha(30));
                     painter.rect_filled(paper, 0.0, page.style.page_color.map(color).unwrap_or(Color32::WHITE));
+                    if let Some((t, spec)) = shown.note.template_page(pi) {
+                        // Painted for the paper as shown, in quarter-octave steps so small zoom changes
+                        // reuse it, and at most ~12 megapixels.
+                        let want = (paper.width() * ppp).max(16.0);
+                        let cap = (12_000_000.0 * paper.width() / paper.height()).sqrt();
+                        let wpx = 2f32.powf((want.log2() * 4.0).round() / 4.0).min(cap).round() as usize;
+                        let id = template_id(&t, &spec, wpx);
+                        if shown.tpl_tex.get(&pi).map(|t| t.0) != Some(id) && shown.tpl_asked.get(&pi) != Some(&id) {
+                            shown.tpl_asked.insert(pi, id);
+                            let scale = wpx as f64 / spec.paper[2];
+                            self.templates.ask(crate::templatework::Job { key: id, page: pi, template: t, spec, scale, width: wpx });
+                        }
+                        // The last painting stays up until the new one is ready.
+                        if let Some((_, tex)) = shown.tpl_tex.get(&pi) {
+                            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                            painter.with_clip_rect(paper.intersect(clip)).image(tex.id(), paper, uv, Color32::WHITE);
+                        }
+                    } else {
+                        shown.tpl_tex.remove(&pi);
+                    }
                     ruling(&painter, paper, s, &page.style, clip);
                     if let (Some(pdf_page), Some(bytes)) = (page.pdf_page, &shown.note.pdf) {
                         let (sw, sh) = page.source_size();
@@ -1693,6 +1728,25 @@ fn ruling(p: &egui::Painter, page: Rect, s: f32, style: &crate::note::Style, cli
             y += step;
         }
     }
+}
+
+/// What a page's template painting depends on: the template, the page it is laid out for and the
+/// pixel width.
+fn template_id(t: &Arc<crate::template::Template>, spec: &crate::template::PageSpec, width: usize) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (Arc::as_ptr(t) as usize, width).hash(&mut h);
+    for v in [spec.width, spec.height, spec.paper[0], spec.paper[1], spec.paper[2], spec.paper[3]] {
+        v.to_bits().hash(&mut h);
+    }
+    (spec.ink, spec.accent).hash(&mut h);
+    let mut numbers: Vec<_> = spec.numbers.iter().map(|(k, v)| (k, v.to_bits())).collect();
+    numbers.sort();
+    numbers.hash(&mut h);
+    let mut colors: Vec<_> = spec.colors.iter().collect();
+    colors.sort();
+    colors.hash(&mut h);
+    h.finish()
 }
 
 /// A cheap fingerprint of a note's PDF: its path, length and a sample of its bytes.

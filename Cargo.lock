@@ -1965,16 +1965,19 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "onecoat-viewer"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "eframe",
+ "epaint_default_fonts",
  "hayro",
  "image",
+ "kurbo",
  "notify",
  "raw-window-handle",
  "rfd",
  "serde_json",
+ "skrifa 0.49.0",
  "tiny-skia",
  "wayland-backend",
  "wayland-client",

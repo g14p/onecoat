@@ -48,6 +48,9 @@ installed, is left alone.
   [hayro](https://github.com/LaurenzV/hayro), in pure Rust. The viewer follows the page's turn,
   the space inserted into it and its margins, and re-renders sharply when you zoom.
 * **Shapes, text boxes, images, tape** and the page ruling (lines, grid, dots).
+* **Page templates and covers**: the xtemplate templates a note carries (Cornell notes, planners,
+  hexagons, the photo covers, ...) draw under the page, with the parameters and colours the note
+  set for them. Text in a template uses egui's own fonts, so bold and italic draw regular.
 
 Large notes stay smooth: ink and PDF pages are prepared in the background, the pages
 nearest the screen first.
@@ -185,7 +188,7 @@ is only half-downloaded keeps the old picture on screen until it is complete.
 
 * Folders that contain notes, at any depth, with the colours set in xnotes. Pages are listed by file name.
 * Ink, drawn with the xnotes stroke engine's maths: pressure curve, smoothing, held ends and the calligraphy nib. Pen, highlighter and calligraphy all show.
-* Text boxes, shapes (the shape types that xnotes stores only as `points` draw as their outline), images, tape, and page rulings (lines, dots, grid) with page colours.
+* Text boxes, shapes (the shape types that xnotes stores only as `points` draw as their outline), images, tape, page rulings (lines, dots, grid) with page colours, and the xtemplate page templates and covers a note carries (painted on a thread of their own, see `src/template.rs`).
 * **Not yet:**
   * PDF backgrounds (annotated PDFs show the ink only)
   * typed text from `flow.xml`

@@ -35,3 +35,5 @@ pub mod smooth;
 pub mod settings;
 pub mod search;
 pub mod when;
+pub mod template;
+pub mod templatework;

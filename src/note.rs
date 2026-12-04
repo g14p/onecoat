@@ -25,6 +25,15 @@ pub struct Style {
     pub pattern_color: Rgba,
     /// None: the viewer's paper colour.
     pub page_color: Option<Rgba>,
+    /// The key of the embedded template the page shows (not a built-in ruling), if any.
+    pub template: Option<String>,
+    /// The template's `accent` colour.
+    pub accent: Rgba,
+    /// The template's spacing parameter in content px, when a level sets it.
+    pub template_spacing: Option<f64>,
+    /// The template's other parameters (numbers, lengths in mm) and colour parameters.
+    pub params: HashMap<String, f64>,
+    pub colors: HashMap<String, Rgba>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +151,11 @@ pub struct Note {
     /// ZIP entries other than the manifest, by name (shared with the document being edited).
     pub assets: HashMap<String, std::sync::Arc<Vec<u8>>>,
     pub pdf: Option<std::sync::Arc<Vec<u8>>>,
+    /// Content px per inch (the manifest's `dpi`).
+    pub dpi: f64,
+    /// The templates the note carries (`templates/<key>.xtemplate` and packaged
+    /// `assets/template-<key>.xtemplate`), by key. One that does not read is left out.
+    pub templates: HashMap<String, std::sync::Arc<crate::template::Template>>,
 }
 
 const A4: (f64, f64) = (210.0 / 25.4 * 150.0, 297.0 / 25.4 * 150.0);
@@ -192,6 +206,8 @@ impl Note {
             return Err(bad("format is not \"xnote\""));
         }
         let doc_style = m.get("style");
+        // Notes from xnotes builds before 67 let pages borrow the note's template settings.
+        let legacy = f(m.get("writer")).unwrap_or(0.0) < 67.0;
         let mut pages: Vec<Page> = Vec::new();
         for p in m.get("pages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
             let (mut w, mut h) = (f(p.get("width")).unwrap_or(A4.0), f(p.get("height")).unwrap_or(A4.1));
@@ -202,16 +218,45 @@ impl Note {
             let pdf_page = p.get("pdf_page").and_then(Value::as_f64).filter(|v| *v >= 0.0 && v.fract() == 0.0).map(|v| v as usize);
             let pdf_turn = if pdf_page.is_some() { (f(p.get("pdf_turn")).unwrap_or(0.0) as i64).rem_euclid(4) as u8 } else { 0 };
             let rooms = rooms(p.get("rooms"), w, h);
-            let mut page = Page { width: w, height: h, pdf_page, pdf_turn, rooms, insets: [0.0; 4], style: style(p.get("style"), doc_style), items };
+            let mut page = Page { width: w, height: h, pdf_page, pdf_turn, rooms, insets: [0.0; 4], style: style(p.get("style"), doc_style, legacy), items };
             page.insets = insets(p.get("margins"), m.get("margins"), page.source_size());
             pages.push(page);
         }
         if pages.is_empty() {
-            pages.push(Page { width: A4.0, height: A4.1, pdf_page: None, pdf_turn: 0, rooms: vec![], insets: [0.0; 4], style: style(None, doc_style), items: vec![] });
+            pages.push(Page { width: A4.0, height: A4.1, pdf_page: None, pdf_turn: 0, rooms: vec![], insets: [0.0; 4], style: style(None, doc_style, legacy), items: vec![] });
         }
         // The PDF only counts when the manifest says the note has one (a stray file is ignored).
         let pdf = if m.get("has_pdf").and_then(Value::as_bool) == Some(true) { assets.remove("assets/source.pdf") } else { None };
-        Ok(Note { created: m.get("created").and_then(Value::as_str).map(String::from), pages, assets, pdf })
+        let mut templates = HashMap::new();
+        for (name, bytes) in &assets {
+            let key = name.strip_prefix("templates/").or_else(|| name.strip_prefix("assets/template-")).and_then(|k| k.strip_suffix(".xtemplate"));
+            let Some(key) = key.filter(|k| template_key(k)) else { continue };
+            if let Some(t) = read_template(bytes) {
+                templates.insert(key.to_string(), t);
+            }
+        }
+        let dpi = f(m.get("dpi")).filter(|d| *d > 0.0).unwrap_or(150.0);
+        Ok(Note { created: m.get("created").and_then(Value::as_str).map(String::from), pages, assets, pdf, dpi, templates })
+    }
+
+    /// The template page [i] shows and the page it is laid out for, or None for a plain page or a
+    /// built-in ruling (drawn by the viewer itself).
+    pub fn template_page(&self, i: usize) -> Option<(std::sync::Arc<crate::template::Template>, crate::template::PageSpec)> {
+        let page = self.pages.get(i)?;
+        let st = &page.style;
+        let t = self.templates.get(st.template.as_deref()?)?.clone();
+        let mm = self.dpi / 25.4;
+        let [ml, mt, mr, mb] = page.insets;
+        let mut spec = crate::template::PageSpec::new(page.width / mm, page.height / mm);
+        spec.paper = [-ml / mm, -mt / mm, (page.width + ml + mr) / mm, (page.height + mt + mb) / mm];
+        spec.ink = st.pattern_color;
+        spec.accent = st.accent;
+        spec.numbers = st.params.clone();
+        if let (Some(px), Some(p)) = (st.template_spacing, t.spacing_param()) {
+            spec.numbers.insert(p.name.clone(), px / mm);
+        }
+        spec.colors = st.colors.clone();
+        Some((t, spec))
     }
 }
 
@@ -257,20 +302,80 @@ fn pts(v: Option<&Value>) -> Option<Vec<[f64; 2]>> {
     (out.len() >= 2).then_some(out)
 }
 
-fn style(page: Option<&Value>, doc: Option<&Value>) -> Style {
-    // Each field: the page's, else the note's, else the default (PageStyle.kt).
-    let get = |k: &str| page.and_then(|p| p.get(k)).filter(|v| !v.is_null()).or_else(|| doc.and_then(|d| d.get(k)).filter(|v| !v.is_null()));
-    let pattern = match get("pattern").and_then(Value::as_str) {
-        Some("lines") => Pattern::Lines,
-        Some("dots") => Pattern::Dots,
-        Some("grid") => Pattern::Grid,
+/// [bytes] read as a template. The note is read again after every edit, so templates are kept by
+/// content: the same file gives the same template, its decoded pictures included.
+fn read_template(bytes: &[u8]) -> Option<std::sync::Arc<crate::template::Template>> {
+    use std::hash::{Hash, Hasher};
+    type Cache = std::sync::Mutex<HashMap<(u64, usize), Option<std::sync::Arc<crate::template::Template>>>>;
+    static CACHE: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    let key = (h.finish(), bytes.len());
+    let mut cache = CACHE.get_or_init(Default::default).lock().ok()?;
+    if let Some(t) = cache.get(&key) {
+        return t.clone();
+    }
+    if cache.len() >= 32 {
+        cache.clear();
+    }
+    let t = crate::template::Template::from_bytes(bytes).ok().map(std::sync::Arc::new);
+    cache.insert(key, t.clone());
+    t
+}
+
+/// What a template key may look like (DocumentCodec.TEMPLATE_KEY).
+fn template_key(k: &str) -> bool {
+    (1..=64).contains(&k.len()) && k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The template a style level names: its `template`, else its built-in `pattern`.
+fn level_key(v: Option<&Value>) -> Option<String> {
+    let v = v?;
+    let t = v.get("template").and_then(Value::as_str).filter(|k| template_key(k));
+    let p = v.get("pattern").and_then(Value::as_str).filter(|k| matches!(*k, "none" | "lines" | "dots" | "grid"));
+    t.or(p).map(String::from)
+}
+
+fn builtin(k: &str) -> bool {
+    matches!(k, "lines" | "dots" | "grid")
+}
+
+fn style(page: Option<&Value>, doc: Option<&Value>, legacy: bool) -> Style {
+    // The page's template, else the note's (PageStyle.kt: resolvedTemplate).
+    let doc_key = level_key(doc).unwrap_or_else(|| "none".into());
+    let key = level_key(page).unwrap_or_else(|| doc_key.clone());
+    // A level's template settings belong to the template it shows: the note's reach a page only
+    // while the page shows the same one. Older notes borrowed the colours always, and the spacing
+    // and parameters between built-in rulings or from a note with none (keepBorrowedTemplateSettings).
+    let same = doc_key == key;
+    let doc_has_template = doc.and_then(|d| d.get("template").or_else(|| d.get("pattern"))).is_some_and(|v| !v.is_null());
+    let borrow_colours = same || (legacy && key != "none");
+    let borrow_rest = same || (legacy && key != "none" && (!doc_has_template || (builtin(&key) && builtin(&doc_key))));
+    let field = |k: &str, borrow: bool| {
+        page.and_then(|p| p.get(k)).filter(|v| !v.is_null()).or_else(|| if borrow { doc.and_then(|d| d.get(k)).filter(|v| !v.is_null()) } else { None })
+    };
+    let numbers = |v: Option<&Value>| -> HashMap<String, f64> { v.and_then(|v| v.get("params")).and_then(Value::as_object).map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), f(Some(v))?))).collect()).unwrap_or_default() };
+    let colours = |v: Option<&Value>| -> HashMap<String, Rgba> { v.and_then(|v| v.get("colors")).and_then(Value::as_object).map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), rgba(Some(v))?))).collect()).unwrap_or_default() };
+    let (mut params, mut colors) = if borrow_rest { (numbers(doc), colours(doc)) } else { (HashMap::new(), HashMap::new()) };
+    params.extend(numbers(page));
+    colors.extend(colours(page));
+    let pattern = match key.as_str() {
+        "lines" => Pattern::Lines,
+        "dots" => Pattern::Dots,
+        "grid" => Pattern::Grid,
         _ => Pattern::None,
     };
+    let spacing = f(field("spacing", borrow_rest));
     Style {
         pattern,
-        spacing: f(get("spacing")).filter(|s| *s >= 4.0).unwrap_or(64.0),
-        pattern_color: rgba(get("pattern_color")).unwrap_or([150, 150, 150, 128]),
-        page_color: rgba(get("page_color")),
+        spacing: spacing.filter(|s| *s >= 4.0).unwrap_or(64.0),
+        pattern_color: rgba(field("pattern_color", borrow_colours)).unwrap_or(crate::template::DEFAULT_INK),
+        page_color: rgba(page.and_then(|p| p.get("page_color")).filter(|v| !v.is_null()).or_else(|| doc.and_then(|d| d.get("page_color")).filter(|v| !v.is_null()))),
+        template: (!builtin(&key) && key != "none").then_some(key),
+        accent: rgba(field("accent_color", borrow_colours)).unwrap_or(crate::template::DEFAULT_ACCENT),
+        template_spacing: spacing,
+        params,
+        colors,
     }
 }
 
