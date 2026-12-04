@@ -102,7 +102,7 @@ pub fn write_canvas(dir: &Path, title: &str, bytes: &[u8]) -> Result<PathBuf, St
 }
 
 /// The first of [base], `base 2`, ... that no note or canvas in [dir] has as its title.
-fn free_title(dir: &Path, base: &str) -> String {
+pub(crate) fn free_title(dir: &Path, base: &str) -> String {
     (1..)
         .map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") })
         .find(|t| crate::library::NOTE_EXTS.iter().all(|e| !dir.join(format!("{t}.{e}")).exists()))

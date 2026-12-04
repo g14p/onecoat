@@ -193,7 +193,7 @@ fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// [p] as the Trash spec's `Path=`: percent-encoded bytes, slashes kept.
-fn url_path(p: &Path) -> String {
+pub(crate) fn url_path(p: &Path) -> String {
     use std::os::unix::ffi::OsStrExt;
     let mut out = String::new();
     for &b in p.as_os_str().as_bytes() {
@@ -204,4 +204,43 @@ fn url_path(p: &Path) -> String {
         }
     }
     out
+}
+
+/// The note at [path] with a free name in [dir]: its own name, else `name 2`, `name 3`, ...
+fn free_target(path: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let name = path.file_name().ok_or("not a note")?.to_string_lossy().into_owned();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    Ok(dir.join(format!("{}{ext}", crate::create::free_title(dir, &crate::library::title_of(&name)))))
+}
+
+/// A copy of the note at [path] in the folder [dir], under a name no note there has. Returns
+/// the copy's path.
+pub fn copy_note(path: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let target = free_target(path, dir)?;
+    // Written under a hidden name first, so nobody reads a half copy.
+    let tmp = dir.join(format!(".{}.~onecoat-copy", std::process::id()));
+    std::fs::copy(path, &tmp).map_err(|e| format!("cannot copy into {}: {e}", dir.display()))?;
+    std::fs::rename(&tmp, &target).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("cannot copy: {e}")
+    })?;
+    Ok(target)
+}
+
+/// The note at [path] moved into the folder [dir], under a name no note there has (none is
+/// replaced). Already there: left as it is. Returns the new path.
+pub fn move_note(path: &Path, dir: &Path) -> Result<PathBuf, String> {
+    if path.parent() == Some(dir) {
+        return Ok(path.to_path_buf());
+    }
+    let target = free_target(path, dir)?;
+    match std::fs::rename(path, &target) {
+        Ok(()) => Ok(target),
+        // Another file system: copy, then remove the original.
+        Err(_) => {
+            let t = copy_note(path, dir)?;
+            std::fs::remove_file(path).map_err(|e| format!("copied, but cannot remove the original: {e}"))?;
+            Ok(t)
+        }
+    }
 }

@@ -32,10 +32,13 @@ pub enum Action {
     NewFolder,
     ToggleSidebar,
     FindNotes,
+    Pen,
+    Pencil,
+    Highlighter,
 }
 
 impl Action {
-    pub const ALL: [Action; 21] = [
+    pub const ALL: [Action; 24] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -57,6 +60,9 @@ impl Action {
         Action::NewFolder,
         Action::ToggleSidebar,
         Action::FindNotes,
+        Action::Pen,
+        Action::Pencil,
+        Action::Highlighter,
     ];
 
     /// Its name in settings.json.
@@ -83,6 +89,9 @@ impl Action {
             Action::NewFolder => "new_folder",
             Action::ToggleSidebar => "toggle_sidebar",
             Action::FindNotes => "find_notes",
+            Action::Pen => "pen",
+            Action::Pencil => "pencil",
+            Action::Highlighter => "highlighter",
         }
     }
 
@@ -107,9 +116,12 @@ impl Action {
             Action::Fullscreen => "Full screen",
             Action::DeletePage => "Delete the page in view",
             Action::NewNote => "Add note (A4 landscape)",
-            Action::NewFolder => "New folder",
+            Action::NewFolder => "New subfolder",
             Action::ToggleSidebar => "Show or hide the folder and note lists",
             Action::FindNotes => "Find notes in the folder",
+            Action::Pen => "Pen",
+            Action::Pencil => "Pencil",
+            Action::Highlighter => "Highlighter",
         }
     }
 
@@ -138,6 +150,9 @@ impl Action {
             Action::NewFolder => Binding { key: Key::N, ctrl: true, shift: true, alt: false },
             Action::ToggleSidebar => Binding { key: Key::B, ctrl: true, shift: true, alt: false },
             Action::FindNotes => Binding { key: Key::F, ctrl: true, shift: true, alt: false },
+            Action::Pen => k(Key::P),
+            Action::Pencil => Binding { key: Key::P, ctrl: false, shift: true, alt: false },
+            Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false },
         }
     }
 

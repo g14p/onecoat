@@ -23,6 +23,8 @@ pub struct Job {
     pub px: f32,
     pub ribbons: Pages<Option<Ribbon>>,
     pub translucent: Pages<bool>,
+    /// Drawn as pencil: the coverage thinned by the paper grain (pencil.rs).
+    pub pencil: Pages<bool>,
     pub order: Vec<(usize, usize)>,
 }
 
@@ -62,9 +64,15 @@ impl InkWorker {
                         }
                         let Some(Some(r)) = job.ribbons.get(page).and_then(|p| p.get(item)) else { continue };
                         let translucent = job.translucent.get(page).and_then(|p| p.get(item)).copied().unwrap_or(false);
-                        let built = if translucent {
+                        let pencil = job.pencil.get(page).and_then(|p| p.get(item)).copied().unwrap_or(false);
+                        let built = if translucent || pencil {
                             match coverage(r, job.px) {
-                                Some(c) => Built::Coverage(c),
+                                Some(mut c) => {
+                                    if pencil {
+                                        crate::pencil::grain_on(&mut c);
+                                    }
+                                    Built::Coverage(c)
+                                }
                                 None => continue,
                             }
                         } else {

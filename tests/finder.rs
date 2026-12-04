@@ -140,3 +140,31 @@ fn broken_notes_are_found_by_name_only() {
     ix.refresh(&d);
     assert_eq!(titles(&search(&ix.docs(), &d, "scrap", 50)), ["Scrap"]);
 }
+
+#[test]
+fn a_pdf_note_added_later_is_found_after_the_next_update() {
+    // The magnifier's index runs on its thread: a note imported while OneCoat runs must be found
+    // without opening the folder again.
+    let d = library("added-later");
+    let cache = d.join("cache-index.json");
+    let f = onecoat_viewer::finder::Finder::start(Some(cache), || {});
+    let wait = |f: &onecoat_viewer::finder::Finder, v0: usize| {
+        let t = std::time::Instant::now();
+        while (f.version() <= v0 || f.busy()) && t.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    let v = f.version();
+    f.update(&d);
+    wait(&f, v);
+    let pdf = std::fs::read(format!("{FIX}/source.pdf")).unwrap();
+    write_note(&d, "Imported", &pdf_note(pdf, "x").unwrap()).unwrap();
+    let v = f.version();
+    f.update(&d);
+    wait(&f, v);
+    let h = search(&f.docs(), &d, "Imported", 50);
+    assert_eq!(titles(&h), ["Imported"], "by name");
+    let docs = f.docs();
+    let doc = docs.iter().find(|x| x.path.ends_with("Imported.xnote")).expect("indexed");
+    assert!(!doc.pdf.is_empty(), "its PDF text was read");
+}

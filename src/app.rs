@@ -3,6 +3,7 @@
 //! step with its file whenever the folder changes on disk (through src/sync, and only through it).
 
 use crate::browse::{self, Entry};
+use crate::draw::{Brush, Kind};
 use crate::editor::{Gesture, Selection, Tool, Typing};
 use crate::ink;
 use crate::inkwork::Pages;
@@ -63,6 +64,8 @@ struct Shown {
     ink: Pages<Option<ink::Ribbon>>,
     /// Per page, per item: drawn translucent (its coverage image) rather than as a mesh.
     translucent: Pages<bool>,
+    /// Per page, per item: a pen stroke drawn as pencil (pencil.rs).
+    pencil: Pages<bool>,
     /// The pixel size shapes were last asked for, and the first build generation of this note
     /// (shapes from older generations belong to a note shown before).
     ink_px: f32,
@@ -91,7 +94,7 @@ struct Shown {
 }
 
 /// A page's ink: ribbons, which are translucent, and their bounds.
-type PageInk = (Vec<Option<ink::Ribbon>>, Vec<bool>, Vec<[f32; 4]>);
+type PageInk = (Vec<Option<ink::Ribbon>>, Vec<bool>, Vec<[f32; 4]>, Vec<bool>);
 
 fn page_ink(p: &crate::note::Page) -> PageInk {
     let ribbons: Vec<Option<ink::Ribbon>> = p.items.iter().map(|it| if let Item::Stroke(s) = it { Some(ink::ribbon(s)) } else { None }).collect();
@@ -103,7 +106,8 @@ fn page_ink(p: &crate::note::Page) -> PageInk {
             None => [0.0; 4],
         })
         .collect();
-    (ribbons, translucent, bounds)
+    let pencil = p.items.iter().map(|it| matches!(it, Item::Stroke(s) if crate::pencil::is_pencil(s))).collect();
+    (ribbons, translucent, bounds, pencil)
 }
 
 impl Shown {
@@ -117,6 +121,7 @@ impl Shown {
             note,
             ink: Arc::new(vec![]),
             translucent: Arc::new(vec![]),
+            pencil: Arc::new(vec![]),
             ink_px: 0.0,
             first_gen: gen,
             page_gen: vec![],
@@ -144,6 +149,7 @@ impl Shown {
             let built: Vec<PageInk> = note.pages.iter().map(page_ink).collect();
             self.ink = Arc::new(built.iter().map(|b| Arc::new(b.0.clone())).collect());
             self.translucent = Arc::new(built.iter().map(|b| Arc::new(b.1.clone())).collect());
+            self.pencil = Arc::new(built.iter().map(|b| Arc::new(b.3.clone())).collect());
             self.ink_bounds = built.into_iter().map(|b| b.2).collect();
             self.aa = self.ink.iter().map(|p| p.iter().map(|_| None).collect()).collect();
             self.page_gen = vec![gen; note.pages.len()];
@@ -158,18 +164,26 @@ impl Shown {
         } else {
             let mut ink = (*self.ink).clone();
             let mut tr = (*self.translucent).clone();
+            let mut pen = (*self.pencil).clone();
             for &p in pages.unwrap_or(&[]) {
                 let Some(page) = note.pages.get(p) else { continue };
-                let (r, t, b) = page_ink(page);
-                self.aa[p] = r.iter().map(|_| None).collect();
+                let (r, t, b, pc) = page_ink(page);
+                // Items that did not change (a stroke was only added after them) keep their shapes,
+                // so the page does not flicker while they are built again.
+                let old_items = self.note.pages.get(p).map(|q| q.items.as_slice()).unwrap_or(&[]);
+                let same = |i: usize| old_items.get(i).is_some_and(|o| page.items.get(i) == Some(o));
+                let mut old_aa = std::mem::take(&mut self.aa[p]);
+                self.aa[p] = (0..r.len()).map(|i| if same(i) { old_aa.get_mut(i).and_then(Option::take) } else { None }).collect();
+                self.cov.retain(|(cp, ci), _| *cp != p || same(*ci));
                 ink[p] = Arc::new(r);
                 tr[p] = Arc::new(t);
+                pen[p] = Arc::new(pc);
                 self.ink_bounds[p] = b;
                 self.page_gen[p] = gen;
-                self.cov.retain(|(cp, _), _| *cp != p);
             }
             self.ink = Arc::new(ink);
             self.translucent = Arc::new(tr);
+            self.pencil = Arc::new(pen);
         }
         self.note = note;
         self.ink_px = 0.0; // ask the worker again
@@ -182,6 +196,16 @@ pub struct App {
     folder: PathBuf,
     open: Option<Shown>,
     selected: Option<PathBuf>,
+    /// The notes picked in the notes list (one or several), see notepick.rs.
+    picks: crate::notepick::Picks,
+    /// The notes list was clicked last: arrow keys, Ctrl+C/X/V and Delete are its.
+    list_focus: bool,
+    /// Where the notes list is on screen.
+    list_rect: Rect,
+    /// Notes copied (false) or cut (true) from the list, with the clipboard text that names them.
+    note_clip: Option<(String, bool)>,
+    /// Where the title above the note's content is on screen.
+    title_rect: Option<Rect>,
     /// Scroll position, zoom and their motion.
     view: View,
     /// Where the page view was last drawn, for zooming about its centre from the buttons.
@@ -224,6 +248,8 @@ pub struct App {
     pinch: Option<(std::sync::mpsc::Receiver<crate::pinch::PinchEvent>, crate::pinch::Pinch)>,
     // --- editing ---
     tool: Tool,
+    /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
+    brushes: [Brush; 3],
     sel: Option<Selection>,
     gesture: Option<Gesture>,
     typing: Option<Typing>,
@@ -331,6 +357,8 @@ const FOLDER_COLORS: [([u8; 4], &str, &str); 10] = [
 /// A note or folder waiting for "Delete" to be confirmed.
 struct Deleting {
     path: PathBuf,
+    /// More notes picked with it (several notes deleted at once).
+    more: Vec<PathBuf>,
     folder: bool,
     name: String,
     /// Notes in it and below (a folder).
@@ -341,6 +369,8 @@ struct Deleting {
 struct Renaming {
     path: PathBuf,
     folder: bool,
+    /// Typed over the title above the note's content, not in the notes list.
+    heading: bool,
     text: String,
     focus: bool,
 }
@@ -427,6 +457,11 @@ impl App {
             root: o.root.clone(),
             open: None,
             selected: None,
+            picks: Default::default(),
+            list_focus: false,
+            list_rect: Rect::NOTHING,
+            note_clip: None,
+            title_rect: None,
             view: View::new(),
             canvas_rect: Rect::NOTHING,
             changed,
@@ -466,6 +501,7 @@ impl App {
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
             },
             tool: Tool::Hand,
+            brushes: [Kind::Pen.default_brush(), Kind::Pencil.default_brush(), Kind::Highlighter.default_brush()],
             sel: None,
             gesture: None,
             typing: None,
@@ -590,6 +626,9 @@ impl App {
     }
 
     fn select(&mut self, ctx: &egui::Context, path: PathBuf) {
+        if !self.picks.is_marked(&path) {
+            self.picks.only(path.clone());
+        }
         if self.open.as_ref().is_some_and(|s| s.path == path) {
             self.selected = Some(path);
             return; // already open: keep its edits and their undo history
@@ -687,9 +726,8 @@ impl App {
 
     fn refresh(&mut self, ctx: &egui::Context) {
         self.lib = scan(&self.root);
-        if self.find.is_some() {
-            self.finder.update(&self.root);
-        }
+        // Kept current even while the magnifier is closed (only changed notes are read again).
+        self.finder.update(&self.root);
         self.refreshed = clock();
         if self.lib.find(&self.folder).is_none() {
             self.folder = first_with_notes(&self.lib).unwrap_or(&self.lib).path.clone();
@@ -956,6 +994,25 @@ fn all_notes(f: &Folder, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Start reading the PDF text of [shown] on a thread, unless it is read or being read.
+fn read_pdf_text(shown: &mut Shown, ctx: &egui::Context) {
+    if shown.pdf_text.is_some() || shown.pdf_text_rx.is_some() {
+        return;
+    }
+    let Some(bytes) = shown.note.pdf.clone() else { return };
+    let (tx, rx) = channel();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let texts = match crate::pdf::PdfDoc::open(bytes.to_vec()) {
+            Ok(d) => (0..d.page_count()).map(|i| d.page_text(i)).collect(),
+            Err(_) => vec![],
+        };
+        let _ = tx.send(texts);
+        ctx.request_repaint();
+    });
+    shown.pdf_text_rx = Some(rx);
+}
+
 fn first_with_notes(f: &Folder) -> Option<&Folder> {
     if !f.notes.is_empty() {
         return Some(f);
@@ -1060,6 +1117,7 @@ impl eframe::App for App {
                 self.status = format!("{} is not a folder, an .xnote file or a picture", p.display());
             }
         }
+        self.list_keys(ctx);
         self.shortcuts(ctx);
         self.edit_keys(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
@@ -1082,6 +1140,7 @@ impl eframe::App for App {
         self.sync_bar(ui);
         self.conflict_panel(ui);
         self.canvas(ui);
+        self.heading_rename(ctx);
         self.typing_box(ctx);
         self.browser_window(ctx);
         self.settings_window(ctx);
@@ -1146,12 +1205,18 @@ impl App {
                         (Tool::Hand, "Hand", "Scroll by dragging; click an item to select it, drag the selection to move it", Action::Hand),
                         (Tool::Lasso, "Lasso", "Draw a loop round items to select them", Action::Lasso),
                         (Tool::Text, "Text", "Click to write a text box, or click into one to change it", Action::Text),
+                        (Tool::Draw(Kind::Pen), "Pen", "Draw with the pen", Action::Pen),
+                        (Tool::Draw(Kind::Pencil), "Pencil", "Draw with the pencil: grey graphite on the paper's grain", Action::Pencil),
+                        (Tool::Draw(Kind::Highlighter), "Highlighter", "Mark with the highlighter", Action::Highlighter),
                     ] {
                         let tip = format!("{tip} ({})", self.settings.binding(key).label());
                         if ui.selectable_label(self.tool == t, label).on_hover_text(tip).clicked() {
                             self.commit_typing();
                             self.tool = t;
                         }
+                    }
+                    if let Tool::Draw(kind) = self.tool {
+                        self.brush_menu(ui, kind);
                     }
                     if ui.button("Picture…").on_hover_text(format!("Insert a picture from a file ({}). You can also paste one (Ctrl+V) or drop a file onto the page", self.settings.binding(Action::InsertPicture).label())).clicked() {
                         self.ask_picture();
@@ -1230,16 +1295,24 @@ impl App {
         let ctx = &root.ctx().clone();
         egui::Panel::left("folders").default_size(230.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xe9, 0xe8, 0xe7))).show(root, |ui| {
             ui.add_space(6.0);
-            let add = add_row(ui, self.tr("Add folder", "Ordner hinzufügen"));
-            if add.on_hover_text(format!("{} ({})", self.tr("A new folder inside the one chosen", "Ein neuer Ordner in dem gewählten"), self.settings.binding(Action::NewFolder).label())).clicked() {
+            let add = add_row(ui, self.tr("Add subfolder", "Unterordner hinzufügen"));
+            if add.on_hover_text(format!("{} ({})", self.tr("A new subfolder inside the one chosen (OneNote: a section)", "Ein neuer Unterordner in dem gewählten (OneNote: ein Abschnitt)"), self.settings.binding(Action::NewFolder).label())).clicked() {
                 self.new_folder();
             }
             ui.add_space(4.0);
+            self.list_rect = ui.max_rect();
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let mut rows = Vec::new();
                 flatten(&self.lib, 0, &mut rows);
-                let rows: Vec<FolderRow> =
-                    rows.into_iter().map(|(d, f)| (d, f.name.clone(), f.path.clone(), f.color, f.count(), f.notes.first().map(|n| n.path.clone()))).collect();
+                // The opened folder's own notes, outside every subfolder, show as "Quick notes" (as
+                // in OneNote); the row is left out while there are none and subfolders exist.
+                let quick = self.tr("Quick notes", "Schnellnotizen").to_string();
+                let rows: Vec<FolderRow> = rows
+                    .into_iter()
+                    .filter(|(d, f)| *d > 0 || !f.notes.is_empty() || f.children.is_empty() || self.folder == f.path)
+                    .map(|(d, f)| (d, if d == 0 { quick.clone() } else { f.name.clone() }, f.path.clone(), f.color, if d == 0 { f.notes.len() } else { f.count() }, f.notes.first().map(|n| n.path.clone())))
+                    .collect();
+                let clip = self.clipboard_notes();
                 let mut picked: Option<(PathBuf, Option<PathBuf>)> = None;
                 for (depth, name, path, col, count, first) in rows {
                     let sel = path == self.folder;
@@ -1253,11 +1326,19 @@ impl App {
                     ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 6.0), Vec2::new(4.0, 20.0)), 2.0, bar);
                     let indent = 14.0 + 14.0 * depth.saturating_sub(1) as f32;
                     if self.renaming.as_ref().is_some_and(|r| r.path == path) {
-                        self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(indent - 4.0, 3.0), rect.max - Vec2::new(8.0, 3.0)));
+                        self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(indent - 4.0, 3.0), rect.max - Vec2::new(8.0, 3.0)), 14.0);
                         continue;
                     }
-                    let label = format!("{}  ({count})", if depth == 0 { "All notes" } else { &name });
+                    let label = format!("{name}  ({count})");
                     ui.painter().text(rect.left_center() + Vec2::new(indent, 0.0), egui::Align2::LEFT_CENTER, label, FontId::proportional(14.0), if sel { Color32::BLACK } else { Color32::from_gray(50) });
+                    if depth == 0 && !clip.0.is_empty() {
+                        resp.context_menu(|ui| {
+                            if ui.button(self.paste_label(clip.0.len())).clicked() {
+                                self.paste_notes(ctx, &clip.0, clip.1, &path);
+                                ui.close();
+                            }
+                        });
+                    }
                     // The opened folder itself is not renamed from here: it is where the library starts.
                     if depth > 0 {
                         if resp.double_clicked() {
@@ -1281,18 +1362,24 @@ impl App {
                                     ui.close();
                                 }
                             });
+                            if !clip.0.is_empty() && ui.button(self.paste_label(clip.0.len())).clicked() {
+                                self.paste_notes(ctx, &clip.0, clip.1, &path);
+                                ui.close();
+                            }
                             ui.separator();
                             if ui.button(self.tr("Delete…", "Löschen…")).clicked() {
-                                self.deleting = Some(Deleting { path: path.clone(), folder: true, name: name.clone(), notes: count });
+                                self.deleting = Some(Deleting { path: path.clone(), more: vec![], folder: true, name: name.clone(), notes: count });
                                 ui.close();
                             }
                         });
                     }
                     if resp.clicked() {
                         picked = Some((path.clone(), first));
+                        self.list_focus = true; // Ctrl+V right after pastes into this subfolder
                     }
                 }
                 if let Some((folder, note)) = picked {
+                    self.picks.clear();
                     self.folder = folder;
                     if let Some(n) = note {
                         self.select(ctx, n);
@@ -1337,41 +1424,273 @@ impl App {
             }
             ui.add_space(4.0);
             if notes.is_empty() {
-                ui.label(egui::RichText::new(format!("   {}", self.tr("No notes in this folder", "Keine Notizen in diesem Ordner"))).color(Color32::from_gray(110)));
+                ui.label(egui::RichText::new(format!("   {}", self.tr("No notes in this subfolder", "Keine Notizen in diesem Unterordner"))).color(Color32::from_gray(110)));
             }
+            let list: Vec<PathBuf> = notes.iter().map(|n| n.path.clone()).collect();
+            self.picks.keep(&list);
+            let clip = self.clipboard_notes();
+            let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
             egui::ScrollArea::vertical().show(ui, |ui| {
-                for n in notes {
-                    let sel = self.selected.as_ref() == Some(&n.path);
+                for (i, n) in notes.iter().enumerate() {
+                    let marked = self.picks.is_marked(&n.path);
+                    let shown = self.selected.as_ref() == Some(&n.path);
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
-                    if sel {
-                        ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(0xde, 0xdc, 0xda));
+                    if marked {
+                        // Picked: a darker grey, darker still while the list has the keyboard.
+                        let g = if self.list_focus { 0xd2 } else { 0xde };
+                        ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(g, g - 2, g - 4));
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
                     }
-                    if self.renaming.as_ref().is_some_and(|r| r.path == n.path) {
-                        self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(8.0, 4.0)));
+                    if shown {
+                        // The note on the right: a bar at the row's left edge.
+                        ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 7.0), Vec2::new(3.0, 20.0)), 1.5, Color32::from_rgb(0x7a, 0x3e, 0xb8));
+                    }
+                    if self.renaming.as_ref().is_some_and(|r| r.path == n.path && !r.heading) {
+                        self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(8.0, 4.0)), 14.0);
                         continue;
                     }
                     ui.painter().text(rect.left_center() + Vec2::new(14.0, 0.0), egui::Align2::LEFT_CENTER, &n.title, FontId::proportional(14.0), Color32::from_gray(30));
-                    if resp.double_clicked() {
+                    if resp.double_clicked() && !ctrl && !shift {
                         self.start_rename(n.path.clone(), false, &n.title);
                     }
+                    if resp.secondary_clicked() {
+                        self.list_focus = true;
+                        if !marked {
+                            self.picks.click(&list, i, crate::notepick::How::Only);
+                        }
+                    }
+                    let picked = self.picks.marked.clone();
                     resp.context_menu(|ui| {
-                        if ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
+                        let many = picked.len() > 1;
+                        if !many && ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
                             self.start_rename(n.path.clone(), false, &n.title);
                             ui.close();
                         }
+                        let k = if many { format!(" ({})", picked.len()) } else { String::new() };
+                        if ui.button(format!("{}{k}    Ctrl+C", self.tr("Copy", "Kopieren"))).clicked() {
+                            self.copy_notes(ctx, false);
+                            ui.close();
+                        }
+                        if ui.button(format!("{}{k}    Ctrl+X", self.tr("Cut", "Ausschneiden"))).clicked() {
+                            self.copy_notes(ctx, true);
+                            ui.close();
+                        }
+                        if !clip.0.is_empty() && ui.button(format!("{}    Ctrl+V", self.paste_label(clip.0.len()))).clicked() {
+                            let here = self.folder.clone();
+                            self.paste_notes(ctx, &clip.0, clip.1, &here);
+                            ui.close();
+                        }
                         ui.separator();
-                        if ui.button(self.tr("Delete…", "Löschen…")).clicked() {
-                            self.deleting = Some(Deleting { path: n.path.clone(), folder: false, name: n.title.clone(), notes: 1 });
+                        if ui.button(format!("{}{k}", self.tr("Delete…", "Löschen…"))).clicked() {
+                            self.delete_picked();
                             ui.close();
                         }
                     });
-                    if resp.on_hover_text(format!("{}\nDouble-click to rename", n.path.display())).clicked() {
-                        self.select(ctx, n.path.clone());
+                    if resp.on_hover_text(format!("{}\n{}", n.path.display(), self.tr("Double-click to rename. Ctrl+click or Shift+click picks several.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere."))).clicked() {
+                        self.list_focus = true;
+                        let how = crate::notepick::How::from(ctrl, shift);
+                        self.picks.click(&list, i, how);
+                        if how == crate::notepick::How::Only {
+                            self.select(ctx, n.path.clone());
+                        }
                     }
                 }
             });
+            self.list_rect = self.list_rect.union(ui.max_rect());
+        });
+    }
+
+    /// The notes on the clipboard (copied here or in a file manager), and whether they were cut
+    /// here (moved when pasted).
+    fn clipboard_notes(&self) -> (Vec<PathBuf>, bool) {
+        match &self.note_clip {
+            Some((text, cut)) => (crate::notepick::from_clipboard(text), *cut),
+            None => (vec![], false),
+        }
+    }
+
+    fn paste_label(&self, n: usize) -> String {
+        match (n, self.settings.language == crate::when::Language::German) {
+            (1, false) => "Paste the note here".into(),
+            (1, true) => "Notiz hier einfügen".into(),
+            (n, false) => format!("Paste the {n} notes here"),
+            (n, true) => format!("Die {n} Notizen hier einfügen"),
+        }
+    }
+
+    /// Ctrl+C / Ctrl+X in the notes list: the picked notes onto the clipboard, as `file://` lines.
+    fn copy_notes(&mut self, ctx: &egui::Context, cut: bool) {
+        if self.picks.marked.is_empty() {
+            return;
+        }
+        let text = crate::notepick::to_clipboard(&self.picks.marked);
+        ctx.copy_text(text.clone());
+        let n = self.picks.marked.len();
+        self.note_clip = Some((text, cut));
+        self.status = match (cut, self.settings.language == crate::when::Language::German) {
+            (false, false) => format!("{n} note{} copied: choose a subfolder and press Ctrl+V", if n == 1 { "" } else { "s" }),
+            (false, true) => format!("{n} {} kopiert: Unterordner wählen und Strg+V drücken", if n == 1 { "Notiz" } else { "Notizen" }),
+            (true, false) => format!("{n} note{} cut: choose a subfolder and press Ctrl+V to move {}", if n == 1 { "" } else { "s" }, if n == 1 { "it" } else { "them" }),
+            (true, true) => format!("{n} {} ausgeschnitten: Unterordner wählen und mit Strg+V verschieben", if n == 1 { "Notiz" } else { "Notizen" }),
+        };
+    }
+
+    /// Copy (or move, [cut]) the notes [paths] into the subfolder [dir]; they end up picked.
+    fn paste_notes(&mut self, ctx: &egui::Context, paths: &[PathBuf], cut: bool, dir: &Path) {
+        let mut made = Vec::new();
+        let mut problem = None;
+        for p in paths {
+            let r = if cut {
+                let shown = self.open.as_ref().is_some_and(|s| &s.path == p);
+                if shown {
+                    self.commit_typing();
+                    self.save_now(); // the note is written before it moves
+                }
+                let r = crate::files::move_note(p, dir);
+                if let (Ok(new), true) = (&r, shown) {
+                    if let Some(s) = self.open.as_mut() {
+                        s.session.moved(Box::new(FileStore::new(new)));
+                        s.path = new.clone();
+                    }
+                    self.selected = Some(new.clone());
+                }
+                r
+            } else {
+                crate::files::copy_note(p, dir)
+            };
+            match r {
+                Ok(n) => made.push(n),
+                Err(e) => problem = Some(e),
+            }
+        }
+        if cut {
+            self.note_clip = None; // moved: pasting again has nothing left to move
+        }
+        self.lib = scan(&self.root);
+        self.finder.update(&self.root);
+        self.folder = dir.to_path_buf();
+        self.picks.clear();
+        let n = made.len();
+        if let Some(first) = made.first().cloned() {
+            let list: Vec<PathBuf> = self.lib.find(dir).map(|f| f.notes.iter().map(|n| n.path.clone()).collect()).unwrap_or_default();
+            for (i, p) in list.iter().enumerate() {
+                if made.contains(p) {
+                    self.picks.click(&list, i, crate::notepick::How::Toggle);
+                }
+            }
+            self.list_focus = true;
+            if !made.iter().any(|m| self.selected.as_ref() == Some(m)) {
+                self.select(ctx, first);
+            }
+        }
+        self.status = match problem {
+            Some(e) => format!("Cannot paste: {e}"),
+            None => match (cut, self.settings.language == crate::when::Language::German) {
+                (false, false) => format!("{n} note{} pasted", if n == 1 { "" } else { "s" }),
+                (false, true) => format!("{n} {} eingefügt", if n == 1 { "Notiz" } else { "Notizen" }),
+                (true, false) => format!("{n} note{} moved", if n == 1 { "" } else { "s" }),
+                (true, true) => format!("{n} {} verschoben", if n == 1 { "Notiz" } else { "Notizen" }),
+            },
+        };
+    }
+
+    /// "Delete…" for the picked notes (asked first).
+    fn delete_picked(&mut self) {
+        let picked = self.picks.marked.clone();
+        let Some(first) = picked.first().cloned() else { return };
+        let name = crate::library::title_of(&first.file_name().unwrap_or_default().to_string_lossy());
+        self.deleting = Some(Deleting { path: first, more: picked[1..].to_vec(), folder: false, name, notes: picked.len() });
+    }
+
+    /// The notes list's keys, while it was clicked last: arrows (with Shift or Ctrl to pick
+    /// several), Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, Delete and F2.
+    fn list_keys(&mut self, ctx: &egui::Context) {
+        // A press anywhere else gives the keys back to the note.
+        if ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !self.list_rect.contains(p)) {
+            self.list_focus = false;
+        }
+        if !self.list_focus || !self.sidebar || self.find.is_some() || ctx.memory(|m| m.focused().is_some()) || self.renaming.is_some() {
+            return;
+        }
+        let list: Vec<PathBuf> = self.lib.find(&self.folder).map(|f| f.notes.iter().map(|n| n.path.clone()).collect()).unwrap_or_default();
+        use egui::{Key, Modifiers as M};
+        let mut steps: Vec<(isize, crate::notepick::How)> = Vec::new();
+        let (mut all, mut delete, mut rename) = (false, false, false);
+        let mut clip: Vec<egui::Event> = Vec::new();
+        ctx.input_mut(|i| {
+            // With Shift or Ctrl first: a key asked for without Shift also takes Shift+key.
+            for (m, how) in [(M::SHIFT, crate::notepick::How::Range), (M::COMMAND, crate::notepick::How::Toggle), (M::NONE, crate::notepick::How::Only)] {
+                if i.consume_key(m, Key::ArrowDown) {
+                    steps.push((1, how));
+                }
+                if i.consume_key(m, Key::ArrowUp) {
+                    steps.push((-1, how));
+                }
+            }
+            all = i.consume_key(M::COMMAND, Key::A);
+            delete = i.consume_key(M::NONE, Key::Delete);
+            rename = i.consume_key(M::NONE, Key::F2);
+            // Copy, cut and paste are the list's, not the note's.
+            i.events.retain(|e| {
+                let mine = matches!(e, egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_));
+                if mine {
+                    clip.push(e.clone());
+                }
+                !mine
+            });
+        });
+        for (d, how) in steps {
+            if let Some(p) = self.picks.step(&list, d, how) {
+                if how == crate::notepick::How::Only {
+                    self.select(ctx, p);
+                }
+            }
+        }
+        if all {
+            for i in 0..list.len() {
+                if !self.picks.is_marked(&list[i]) {
+                    self.picks.click(&list, i, crate::notepick::How::Toggle);
+                }
+            }
+        }
+        for e in clip {
+            match e {
+                egui::Event::Copy => self.copy_notes(ctx, false),
+                egui::Event::Cut => self.copy_notes(ctx, true),
+                egui::Event::Paste(text) => {
+                    let paths = crate::notepick::from_clipboard(&text);
+                    if paths.is_empty() {
+                        self.status = self.tr("Nothing to paste here: copy notes first (Ctrl+C in the notes list)", "Hier gibt es nichts einzufügen: zuerst Notizen kopieren (Strg+C in der Notizliste)").into();
+                    } else {
+                        // Cut here (not in a file manager): moved, else copied.
+                        let cut = self.note_clip.as_ref().is_some_and(|(t, c)| *c && *t == text);
+                        let here = self.folder.clone();
+                        self.paste_notes(ctx, &paths, cut, &here);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if delete {
+            self.delete_picked();
+        }
+        if rename && self.picks.marked.len() == 1 {
+            let p = self.picks.marked[0].clone();
+            let t = crate::library::title_of(&p.file_name().unwrap_or_default().to_string_lossy());
+            self.start_rename(p, false, &t);
+        }
+    }
+
+    /// Double-click on the title above the note's content: renamed right there.
+    fn heading_rename(&mut self, ctx: &egui::Context) {
+        let Some(rect) = self.title_rect else { return };
+        if !self.renaming.as_ref().is_some_and(|r| r.heading) {
+            return;
+        }
+        let size = (26.0 * self.view.zoom).clamp(12.0, 60.0);
+        egui::Area::new(egui::Id::unique("heading-rename")).fixed_pos(rect.min).order(egui::Order::Foreground).show(ctx, |ui| {
+            self.rename_field(ui, rect, size);
         });
     }
 
@@ -1387,8 +1706,10 @@ impl App {
         let Some(d) = self.deleting.as_ref() else { return };
         let (mut yes, mut no) = (false, false);
         let question = match (d.folder, self.settings.language == crate::when::Language::German) {
-            (true, false) => format!("Delete the folder \"{}\" and the {} note{} in it?", d.name, d.notes, if d.notes == 1 { "" } else { "s" }),
-            (true, true) => format!("Den Ordner \"{}\" und {} darin löschen?", d.name, if d.notes == 1 { "die Notiz".to_string() } else { format!("die {} Notizen", d.notes) }),
+            (true, false) => format!("Delete the subfolder \"{}\" and the {} note{} in it?", d.name, d.notes, if d.notes == 1 { "" } else { "s" }),
+            (true, true) => format!("Den Unterordner \"{}\" und {} darin löschen?", d.name, if d.notes == 1 { "die Notiz".to_string() } else { format!("die {} Notizen", d.notes) }),
+            (false, false) if d.notes > 1 => format!("Delete the {} notes picked?", d.notes),
+            (false, true) if d.notes > 1 => format!("Die {} gewählten Notizen löschen?", d.notes),
             (false, false) => format!("Delete the note \"{}\"?", d.name),
             (false, true) => format!("Die Notiz \"{}\" löschen?", d.name),
         };
@@ -1417,31 +1738,38 @@ impl App {
         let Some(d) = self.deleting.take() else { return };
         // The note shown goes too: its unsaved edits are written first, then it is closed, so
         // nothing writes it back after it is gone.
-        if self.open.as_ref().is_some_and(|s| s.path.starts_with(&d.path)) {
+        let all: Vec<PathBuf> = std::iter::once(d.path.clone()).chain(d.more.iter().cloned()).collect();
+        if self.open.as_ref().is_some_and(|s| all.iter().any(|p| s.path.starts_with(p))) {
             self.leave_note();
             self.open = None;
             self.selected = None;
         }
-        match crate::files::trash(&d.path) {
-            Ok(_) => {
-                if self.folder.starts_with(&d.path) {
-                    self.folder = d.path.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
-                }
-                self.lib = scan(&self.root);
-                self.status = format!("\"{}\" {}", d.name, self.tr("moved to the trash", "in den Papierkorb verschoben"));
+        let mut problem = None;
+        for p in &all {
+            if let Err(e) = crate::files::trash(p) {
+                problem = Some(e);
             }
-            Err(e) => self.status = e,
         }
+        if self.folder.starts_with(&d.path) {
+            self.folder = d.path.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
+        }
+        self.lib = scan(&self.root);
+        self.picks.clear();
+        self.status = match problem {
+            Some(e) => e,
+            None if all.len() > 1 => format!("{} {}", all.len(), self.tr("notes moved to the trash", "Notizen in den Papierkorb verschoben")),
+            None => format!("\"{}\" {}", d.name, self.tr("moved to the trash", "in den Papierkorb verschoben")),
+        };
     }
 
     fn start_rename(&mut self, path: PathBuf, folder: bool, name: &str) {
-        self.renaming = Some(Renaming { path, folder, text: name.to_string(), focus: true });
+        self.renaming = Some(Renaming { path, folder, heading: false, text: name.to_string(), focus: true });
     }
 
     /// The name being edited, in place of its row: Enter renames, Escape leaves it as it was.
-    fn rename_field(&mut self, ui: &mut egui::Ui, rect: Rect) {
+    fn rename_field(&mut self, ui: &mut egui::Ui, rect: Rect, size: f32) {
         let Some(r) = self.renaming.as_mut() else { return };
-        let resp = ui.put(rect, egui::TextEdit::singleline(&mut r.text).font(FontId::proportional(14.0)));
+        let resp = ui.put(rect, egui::TextEdit::singleline(&mut r.text).font(FontId::proportional(size)));
         if std::mem::take(&mut r.focus) {
             resp.request_focus();
             // Select the whole name, ready to be typed over.
@@ -1476,6 +1804,9 @@ impl App {
                 }
                 if let Some(p) = moved(&self.folder) {
                     self.folder = p;
+                }
+                if !r.folder {
+                    self.picks.moved(&r.path, &new);
                 }
                 if let Some(shown) = self.open.as_mut() {
                     if let Some(p) = moved(&shown.path) {
@@ -1527,6 +1858,19 @@ impl App {
             self.canvas_rect = area;
             // Editing: selecting, moving, resizing, typing. Decides whether a drag scrolls.
             let pan = self.edit_input(&resp, ui);
+            self.selection_menu(&resp);
+            // Over a selected picture's corner or while resizing it: the resize arrows; over the
+            // selection or moving it: the move cross.
+            let edit_cursor = match &self.gesture {
+                Some(Gesture::Resize { corner, .. }) => Some(Self::resize_cursor(*corner)),
+                Some(Gesture::Move { .. }) => Some(egui::CursorIcon::Move),
+                Some(_) => None,
+                None if matches!(self.tool, Tool::Draw(_)) => None,
+                None => resp.hover_pos().and_then(|p| match self.handle_under(p) {
+                    Some((_, corner, _)) => Some(Self::resize_cursor(corner)),
+                    None => self.in_selection(p).then_some(egui::CursorIcon::Move),
+                }),
+            };
             let typing = ui.ctx().memory(|m| m.focused().is_some());
             // The zoom is moving: text is drawn scaled and no sharper renders are asked for yet.
             let zooming;
@@ -1615,11 +1959,14 @@ impl App {
                     let d = resp.drag_delta();
                     view.drag([d.x, d.y], now);
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                } else if let Some(c) = edit_cursor {
+                    ui.ctx().set_cursor_icon(c);
                 } else if resp.hovered() {
                     ui.ctx().set_cursor_icon(match self.tool {
                         Tool::Hand => egui::CursorIcon::Grab,
                         Tool::Lasso => egui::CursorIcon::Crosshair,
                         Tool::Text => egui::CursorIcon::Text,
+                        Tool::Draw(_) => egui::CursorIcon::Crosshair,
                     });
                 }
                 if resp.drag_stopped() {
@@ -1676,7 +2023,15 @@ impl App {
             // Title and date, the way OneNote heads a page.
             {
                 let title = shown.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                let tr = Rect::from_min_size(origin + Vec2::new(-6.0 * z, 14.0 * z), Vec2::new((600.0 * z).min(area.max.x - origin.x - 8.0).max(120.0), 42.0 * z));
+                self.title_rect = Some(tr);
+                if resp.double_clicked() && resp.interact_pointer_pos().is_some_and(|p| tr.contains(p)) {
+                    self.renaming = Some(Renaming { path: shown.path.clone(), folder: false, heading: true, text: title.clone(), focus: true });
+                }
+                let renaming_here = self.renaming.as_ref().is_some_and(|r| r.heading && r.path == shown.path);
+                if !renaming_here {
                 zoom_text(&painter, origin + Vec2::new(0.0, 22.0 * z), title, false, 26.0 * z, Color32::from_gray(40), f32::INFINITY, zooming);
+                }
                 painter.line_segment([origin + Vec2::new(0.0, 60.0 * z), origin + Vec2::new(420.0 * z, 60.0 * z)], Stroke::new(1.0, Color32::from_gray(190)));
                 // When the note was made, in local time; else when its file was.
                 let lang = self.settings.language;
@@ -1708,17 +2063,17 @@ impl App {
                     let mut pages: Vec<usize> = (0..shown.note.pages.len()).collect();
                     pages.sort_by(|a, b| tops[*a].total_cmp(&tops[*b]));
                     let order = pages.into_iter().flat_map(|p| (0..shown.ink[p].len()).map(move |i| (p, i))).filter(|(p, i)| shown.ink[*p][*i].is_some()).collect();
-                    self.ink_worker.submit(crate::inkwork::Job { gen: self.ink_gen, px, ribbons: shown.ink.clone(), translucent: shown.translucent.clone(), order });
+                    self.ink_worker.submit(crate::inkwork::Job { gen: self.ink_gen, px, ribbons: shown.ink.clone(), translucent: shown.translucent.clone(), pencil: shown.pencil.clone(), order });
                 }
                 for d in self.ink_worker.finished() {
-                    if d.gen < shown.first_gen || d.page >= shown.aa.len() || d.item >= shown.aa[d.page].len() {
-                        continue; // made for a note shown before
+                    if d.gen < shown.first_gen || d.page >= shown.aa.len() || d.item >= shown.aa[d.page].len() || d.gen < shown.page_gen[d.page] {
+                        continue; // made for a note shown before, or for the page before an edit
                     }
                     match d.built {
                         crate::inkwork::Built::Mesh(m) => shown.aa[d.page][d.item] = Some((d.px, m)),
                         crate::inkwork::Built::Coverage(c) => {
                             let pixels: Vec<Color32> = c.alpha.iter().map(|&a| Color32::from_rgba_premultiplied(a, a, a, a)).collect();
-                            let tex = ui.ctx().load_texture(format!("ink-{}-{}", d.page, d.item), egui::ColorImage::new([c.width, c.height], pixels), egui::TextureOptions::LINEAR);
+                            let tex = ui.ctx().load_texture(format!("ink-{}-{}", d.page, d.item), egui::ColorImage::new([c.width, c.height], pixels), egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR });
                             let area = Rect::from_min_size(Pos2::new(c.x0, c.y0), Vec2::new(c.width as f32 * c.px, c.height as f32 * c.px));
                             shown.cov.insert((d.page, d.item), Some((d.px, tex, area)));
                         }
@@ -1830,7 +2185,7 @@ impl App {
                                 let Some(rib) = &shown.ink[pi][ii] else { continue };
                                 let alpha = st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0;
                                 let to_screen = |p: [f32; 2]| Pos2::new(rect.min.x + p[0] * s, rect.min.y + p[1] * s);
-                                if shown.translucent[pi][ii] {
+                                if shown.translucent[pi][ii] || shown.pencil[pi][ii] {
                                     // Translucent ink: its union coverage drawn once, so a stroke
                                     // crossing itself stays one even layer.
                                     if let Some(Some((_, tex, area))) = shown.cov.get(&(pi, ii)) {
@@ -1902,7 +2257,11 @@ impl App {
                             Item::Unknown(_) => {}
                         }
                     }
-                    chrome(&page_painter, shown, &self.sel, &self.gesture, self.hot_conflict, pi, page_rect, s);
+                    let brush = match self.tool {
+                        Tool::Draw(k) => Some(self.brushes[k as usize]),
+                        _ => None,
+                    };
+                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.hot_conflict, pi, page_rect, s);
                     if let Some(search) = &self.search {
                         for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
                             let r = Rect::from_min_max(page_rect.min + Vec2::new(h.rect[0] as f32 * s, h.rect[1] as f32 * s), page_rect.min + Vec2::new(h.rect[2] as f32 * s, h.rect[3] as f32 * s)).expand(2.0);
@@ -2357,6 +2716,14 @@ impl App {
                         Err(e) => self.status = format!("Cannot paste the picture: {e}"),
                     }
                 }
+                egui::Event::Copy => {
+                    self.copy_picture(ctx);
+                }
+                egui::Event::Cut => {
+                    if self.copy_picture(ctx) {
+                        self.delete_selection();
+                    }
+                }
                 egui::Event::Paste(text) => match crate::editor::pasted_path(&text) {
                     Some(p) if crate::editor::is_picture(&p) => self.insert_picture_file(&p, pointer),
                     _ if !text.trim().is_empty() => self.paste_text(&text, pointer),
@@ -2618,6 +2985,59 @@ const THEIRS: Color32 = Color32::from_rgb(0x15, 0x65, 0xc0);
 /// Screen points from an image's corner within which a press grabs its resize handle.
 const HANDLE: f32 = 9.0;
 
+/// How a colour shows on a swatch: highlighters at their strength over white.
+fn swatch_color(kind: Kind, c: [u8; 3]) -> Color32 {
+    match kind {
+        Kind::Highlighter => {
+            let k = crate::draw::HIGHLIGHTER_ALPHA as f32;
+            let mix = |v: u8| (255.0 * (1.0 - k) + v as f32 * k).round() as u8;
+            Color32::from_rgb(mix(c[0]), mix(c[1]), mix(c[2]))
+        }
+        _ => Color32::from_rgb(c[0], c[1], c[2]),
+    }
+}
+
+/// Colour swatches, eight to a row, each named on hover; [current] is ringed. Returns the one clicked.
+fn swatch_grid(ui: &mut egui::Ui, kind: Kind, colors: &[([u8; 3], String)], current: [u8; 3]) -> Option<[u8; 3]> {
+    let mut clicked = None;
+    for row in colors.chunks(8) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (c, name) in row {
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                let sw = r.shrink(3.0);
+                ui.painter().rect_filled(sw, 3.0, swatch_color(kind, *c));
+                ui.painter().rect_stroke(sw, 3.0, Stroke::new(1.0, Color32::from_gray(170)), StrokeKind::Inside);
+                if *c == current {
+                    ui.painter().rect_stroke(r, 4.0, Stroke::new(2.0, ACCENT), StrokeKind::Inside);
+                } else if resp.hovered() {
+                    ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, Color32::from_gray(120)), StrokeKind::Inside);
+                }
+                if resp.on_hover_text(name).clicked() {
+                    clicked = Some(*c);
+                }
+            }
+        });
+    }
+    clicked
+}
+
+/// The stroke being drawn, as it will look (the pencil's grain comes once it is put down).
+fn wet_stroke(p: &egui::Painter, b: &Brush, points: &[[f64; 3]], rect: Rect, s: f32) {
+    let item = crate::draw::stroke(b, points);
+    let Ok(note) = Note::from_parts(&serde_json::json!({"format": "xnote", "pages": [{"width": 1.0, "height": 1.0, "items": [item]}]}), HashMap::new()) else { return };
+    let Some(Item::Stroke(st)) = note.pages.first().and_then(|pg| pg.items.first()) else { return };
+    let alpha = st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0;
+    let mesh_of = ink::aa_mesh(&ink::ribbon(st), 1.0 / s);
+    let mut mesh = Mesh::default();
+    for (q, cov) in mesh_of.pos.iter().zip(&mesh_of.cov) {
+        let a = (alpha * cov * 255.0).round().clamp(0.0, 255.0) as u8;
+        mesh.colored_vertex(Pos2::new(rect.min.x + q[0] * s, rect.min.y + q[1] * s), Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], a));
+    }
+    mesh.indices.extend_from_slice(&mesh_of.idx);
+    p.add(Shape::mesh(mesh));
+}
+
 fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
     let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
     p.add(Shape::dashed_line(&pts, stroke, 5.0, 4.0));
@@ -2626,7 +3046,12 @@ fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
 /// The selection's box on screen, its resize handles (one picture selected), the lasso being
 /// drawn, and the items in conflict, for page [pi] whose content box is [rect].
 #[allow(clippy::too_many_arguments)]
-fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &Option<Gesture>, hot: Option<usize>, pi: usize, rect: Rect, s: f32) {
+fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &Option<Gesture>, brush: Option<Brush>, hot: Option<usize>, pi: usize, rect: Rect, s: f32) {
+    if let (Some(Gesture::Draw { page, points }), Some(b)) = (gesture, brush) {
+        if *page == pi {
+            wet_stroke(p, &b, points, rect, s);
+        }
+    }
     let to = |b: [f64; 4]| Rect::from_min_max(Pos2::new(rect.min.x + b[0] as f32 * s, rect.min.y + b[1] as f32 * s), Pos2::new(rect.min.x + b[2] as f32 * s, rect.min.y + b[3] as f32 * s));
     if let Some(sel) = sel.as_ref().filter(|x| x.page == pi) {
         let (shift, resized) = match gesture {
@@ -2684,6 +3109,97 @@ fn single_image(shown: &Shown, sel: &Selection) -> Option<(usize, [f64; 4])> {
 }
 
 impl App {
+    /// The picture selected alone whose corner handle is under [at]: (item, corner 0–3 clockwise
+    /// from the top left, its rect).
+    fn handle_under(&self, at: Pos2) -> Option<(usize, usize, [f64; 4])> {
+        let (page, c) = self.page_at(at)?;
+        let sel = self.sel.as_ref().filter(|x| x.page == page)?;
+        let (item, r) = single_image(self.open.as_ref()?, sel)?;
+        let corners = [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]];
+        let grab = (HANDLE + 4.0) / self.scale;
+        let corner = corners.iter().position(|k| (k[0] - c[0]).abs() as f32 <= grab && (k[1] - c[1]).abs() as f32 <= grab)?;
+        Some((item, corner, r))
+    }
+
+    /// Whether [at] is inside the selection's box (where a drag moves it).
+    fn in_selection(&self, at: Pos2) -> bool {
+        let Some((page, c)) = self.page_at(at) else { return false };
+        let (Some(sel), Some(shown)) = (self.sel.as_ref().filter(|x| x.page == page), self.open.as_ref()) else { return false };
+        let pad = 6.0 / self.scale as f64;
+        union(sel.items.iter().filter_map(|&i| item_box(shown, page, i))).is_some_and(|b| c[0] >= b[0] - pad && c[0] <= b[2] + pad && c[1] >= b[1] - pad && c[1] <= b[3] + pad)
+    }
+
+    /// The resize cursor for corner [corner] (0 top left, clockwise).
+    fn resize_cursor(corner: usize) -> egui::CursorIcon {
+        if corner.is_multiple_of(2) {
+            egui::CursorIcon::ResizeNwSe
+        } else {
+            egui::CursorIcon::ResizeNeSw
+        }
+    }
+
+    /// Right-click on the page: the item under the pointer is selected (unless it is in the
+    /// selection already), for the menu of [selection_menu].
+    fn right_click(&mut self, at: Pos2) {
+        if self.in_selection(at) {
+            return;
+        }
+        self.commit_typing();
+        let Some((page, c)) = self.page_at(at) else { return };
+        let Some(shown) = self.open.as_ref() else { return };
+        let Some(p) = shown.note.pages.get(page) else { return };
+        let values = shown.session.doc().items(page);
+        self.sel = crate::select::hit(&p.items, values, c, 6.0 / self.scale as f64).map(|i| {
+            let mut items = vec![i];
+            crate::select::with_groups(values, &mut items);
+            Selection { page, items }
+        });
+    }
+
+    /// The right-click menu of what is selected: copy, cut and delete (copy and cut for a
+    /// picture alone).
+    fn selection_menu(&mut self, resp: &egui::Response) {
+        if self.sel.is_none() {
+            return;
+        }
+        let picture = self.open.as_ref().zip(self.sel.as_ref()).and_then(|(sh, sel)| single_image(sh, sel)).is_some();
+        let ctx = resp.ctx.clone();
+        resp.context_menu(|ui| {
+            if picture {
+                if ui.button(format!("{}    Ctrl+C", self.tr("Copy picture", "Bild kopieren"))).clicked() {
+                    self.copy_picture(&ctx);
+                    ui.close();
+                }
+                if ui.button(format!("{}    Ctrl+X", self.tr("Cut picture", "Bild ausschneiden"))).clicked() {
+                    if self.copy_picture(&ctx) {
+                        self.delete_selection();
+                    }
+                    ui.close();
+                }
+                ui.separator();
+            }
+            if ui.button(format!("{}    {}", self.tr("Delete", "Löschen"), self.tr("Del", "Entf"))).clicked() {
+                self.delete_selection();
+                ui.close();
+            }
+        });
+    }
+
+    /// The picture selected alone onto the system clipboard (Ctrl+V pastes it back, here or in
+    /// other programs). False when there is none or it cannot be read.
+    fn copy_picture(&mut self, ctx: &egui::Context) -> bool {
+        let Some((shown, sel)) = self.open.as_ref().zip(self.sel.as_ref()) else { return false };
+        let Some((item, _)) = single_image(shown, sel) else { return false };
+        let Some(Item::Image(img)) = shown.note.pages.get(sel.page).and_then(|p| p.items.get(item)) else { return false };
+        let Some(rgba) = shown.note.assets.get(&img.asset).and_then(|b| image::load_from_memory(b).ok()).map(|i| i.to_rgba8()) else {
+            self.status = "Cannot copy the picture: it does not read".into();
+            return false;
+        };
+        ctx.copy_image(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()));
+        self.status = self.tr("Picture copied", "Bild kopiert").into();
+        true
+    }
+
     /// [pos] in the content px of [page] (even outside it).
     fn to_page(&self, page: usize, pos: Pos2) -> [f64; 2] {
         let r = self.layout.get(page).copied().unwrap_or(Rect::ZERO);
@@ -2708,6 +3224,9 @@ impl App {
         if resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down())) {
             self.finish_gesture();
         }
+        if let (Some(p), true) = (pos, resp.secondary_clicked()) {
+            self.right_click(p);
+        }
         if let Some(p) = pos {
             if resp.double_clicked() {
                 self.click(p, true);
@@ -2715,28 +3234,23 @@ impl App {
                 self.click(p, false);
             }
         }
-        self.gesture.is_none() && self.tool != Tool::Lasso
+        self.gesture.is_none() && matches!(self.tool, Tool::Hand | Tool::Text)
     }
 
     fn begin_gesture(&mut self, at: Pos2) -> Option<Gesture> {
         let (page, c) = self.page_at(at)?;
-        let shown = self.open.as_ref()?;
-        if let Some(sel) = self.sel.as_ref().filter(|x| x.page == page) {
-            // A picture's corner handle: resize it.
-            if let Some((item, r)) = single_image(shown, sel) {
-                let corners = [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]];
-                let grab = (HANDLE + 4.0) / self.scale;
-                if let Some(corner) = corners.iter().position(|k| (k[0] - c[0]).abs() as f32 <= grab && (k[1] - c[1]).abs() as f32 <= grab) {
-                    return Some(Gesture::Resize { page, item, corner, rect: r });
-                }
-            }
-            // Inside the selection's box: move it.
-            let pad = 6.0 / self.scale as f64;
-            if let Some(b) = union(sel.items.iter().filter_map(|&i| item_box(shown, page, i))) {
-                if c[0] >= b[0] - pad && c[0] <= b[2] + pad && c[1] >= b[1] - pad && c[1] <= b[3] + pad {
-                    return Some(Gesture::Move { page, from: c, delta: [0.0, 0.0] });
-                }
-            }
+        if let Tool::Draw(_) = self.tool {
+            // Drawing goes over anything, the selection too.
+            self.sel = None;
+            return Some(Gesture::Draw { page, points: vec![[c[0], c[1], 0.5]] });
+        }
+        // A picture's corner handle: resize it.
+        if let Some((item, corner, rect)) = self.handle_under(at) {
+            return Some(Gesture::Resize { page, item, corner, rect });
+        }
+        // Inside the selection's box: move it.
+        if self.in_selection(at) {
+            return Some(Gesture::Move { page, from: c, delta: [0.0, 0.0] });
         }
         match self.tool {
             Tool::Lasso => {
@@ -2744,13 +3258,13 @@ impl App {
                 Some(Gesture::Lasso { page, points: vec![c] })
             }
             // The hand scrolls; the text tool too, when dragged.
-            Tool::Hand | Tool::Text => None,
+            Tool::Hand | Tool::Text | Tool::Draw(_) => None,
         }
     }
 
     fn follow_gesture(&mut self, p: Pos2, free: bool) {
         let page = match &self.gesture {
-            Some(Gesture::Lasso { page, .. } | Gesture::Move { page, .. } | Gesture::Resize { page, .. }) => *page,
+            Some(Gesture::Lasso { page, .. } | Gesture::Move { page, .. } | Gesture::Resize { page, .. } | Gesture::Draw { page, .. }) => *page,
             None => return,
         };
         let c = self.to_page(page, p);
@@ -2766,6 +3280,13 @@ impl App {
             Some(Gesture::Lasso { points, .. }) => {
                 if points.last().is_none_or(|l| (l[0] - c[0]).hypot(l[1] - c[1]) >= min_step) {
                     points.push(c);
+                }
+            }
+            Some(Gesture::Draw { points, .. }) => {
+                // Every half screen pixel the pointer moves: smooth ink, few samples.
+                let step = 0.5 / self.scale as f64;
+                if points.last().is_none_or(|l| (l[0] - c[0]).hypot(l[1] - c[1]) >= step) {
+                    points.push([c[0], c[1], 0.5]);
                 }
             }
             Some(Gesture::Move { from, delta, .. }) => *delta = [c[0] - from[0], c[1] - from[1]],
@@ -2787,6 +3308,11 @@ impl App {
                 let items = shown.note.pages.get(page).map(|p| crate::select::lasso(&p.items, doc.items(page), &points)).unwrap_or_default();
                 self.sel = (!items.is_empty()).then_some(Selection { page, items });
             }
+            Gesture::Draw { page, points } => {
+                if let Tool::Draw(kind) = self.tool {
+                    self.add_stroke(page, kind, &points);
+                }
+            }
             Gesture::Move { page, delta, .. } => {
                 if delta[0].abs() + delta[1].abs() > 1e-3 {
                     if let Some(sel) = self.sel.clone() {
@@ -2806,6 +3332,60 @@ impl App {
         }
     }
 
+    /// Put down a stroke drawn with [kind] through [points] on [page], over everything on it.
+    fn add_stroke(&mut self, page: usize, kind: Kind, points: &[[f64; 3]]) {
+        let Some(shown) = self.open.as_ref() else { return };
+        let at = shown.session.doc().items(page).len();
+        let item = crate::draw::stroke(&self.brushes[kind as usize], points);
+        self.edit(vec![crate::ops::Op::Add { page, at, item }]);
+    }
+
+    /// The colour and width of the drawing tool [kind]: a swatch in the toolbar that opens the
+    /// palette (the pen: OneNote's colours and the colours in this note).
+    fn brush_menu(&mut self, ui: &mut egui::Ui, kind: Kind) {
+        let b = self.brushes[kind as usize];
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(54.0, 24.0), Sense::click());
+        let bg = if resp.hovered() { Color32::from_gray(222) } else { Color32::from_gray(232) };
+        ui.painter().rect_filled(rect, 4.0, bg);
+        let dot = Rect::from_center_size(rect.left_center() + Vec2::new(14.0, 0.0), Vec2::splat(14.0));
+        ui.painter().rect_filled(dot, 7.0, swatch_color(kind, [b.rgba[0], b.rgba[1], b.rgba[2]]));
+        ui.painter().rect_stroke(dot, 7.0, Stroke::new(1.0, Color32::from_gray(150)), StrokeKind::Outside);
+        ui.painter().text(rect.left_center() + Vec2::new(26.0, 0.0), egui::Align2::LEFT_CENTER, format!("{}", b.width), FontId::proportional(13.0), Color32::from_gray(40));
+        let resp = resp.on_hover_text(self.tr("Colour and width", "Farbe und Stärke"));
+        let note_colors = if kind == Kind::Pen { self.open.as_ref().map(|s| crate::draw::note_colors(&s.note)).unwrap_or_default() } else { vec![] };
+        let german = self.settings.language == crate::when::Language::German;
+        let (t_colors, t_note, t_width) = (self.tr("Colours", "Farben"), self.tr("In this note", "In dieser Notiz"), self.tr("Width", "Stärke"));
+        let mut chosen: Option<Brush> = None;
+        egui::Popup::menu(&resp).show(|ui| {
+            ui.set_min_width(230.0);
+            ui.label(egui::RichText::new(t_colors).strong());
+            let named: Vec<([u8; 3], String)> = kind.colors().iter().map(|(c, en, de)| (*c, (if german { *de } else { *en }).to_string())).collect();
+            if let Some(c) = swatch_grid(ui, kind, &named, [b.rgba[0], b.rgba[1], b.rgba[2]]) {
+                chosen = Some(Brush { rgba: [c[0], c[1], c[2], 255], ..b });
+            }
+            if !note_colors.is_empty() {
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(t_note).strong());
+                let named: Vec<([u8; 3], String)> = note_colors.iter().map(|c| (*c, format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]))).collect();
+                if let Some(c) = swatch_grid(ui, kind, &named, [b.rgba[0], b.rgba[1], b.rgba[2]]) {
+                    chosen = Some(Brush { rgba: [c[0], c[1], c[2], 255], ..b });
+                }
+            }
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(t_width).strong());
+            ui.horizontal_wrapped(|ui| {
+                for &w in kind.widths() {
+                    if ui.selectable_label(b.width == w, format!("{w}")).clicked() {
+                        chosen = Some(Brush { width: w, ..b });
+                    }
+                }
+            });
+        });
+        if let Some(nb) = chosen {
+            self.brushes[kind as usize] = nb;
+        }
+    }
+
     /// A click: select what is under it (the hand and the lasso), or write there (the text tool,
     /// or a double click on a text box).
     fn click(&mut self, at: Pos2, double: bool) {
@@ -2819,6 +3399,11 @@ impl App {
         let is_text = |i: usize| matches!(p.items.get(i), Some(Item::Text(_)));
         let p_canvas = shown.note.canvas;
         match (self.tool, hit) {
+            (Tool::Draw(kind), _) => {
+                if !double {
+                    self.add_stroke(page, kind, &[[c[0], c[1], 0.5]]); // a dot
+                }
+            }
             (Tool::Text, Some(i)) if is_text(i) => self.start_typing(page, Some(i), c),
             (Tool::Text, _) if p_canvas => {
                 self.status = "A canvas holds no text boxes (the xnotes app would drop them): write by hand, or use a note with pages".into();
@@ -2917,11 +3502,14 @@ impl App {
     fn run(&mut self, a: Action, ctx: &egui::Context) {
         let has_note = self.open.is_some();
         match a {
-            Action::Hand | Action::Lasso | Action::Text => {
+            Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter => {
                 self.commit_typing();
                 self.tool = match a {
                     Action::Hand => Tool::Hand,
                     Action::Lasso => Tool::Lasso,
+                    Action::Pen => Tool::Draw(Kind::Pen),
+                    Action::Pencil => Tool::Draw(Kind::Pencil),
+                    Action::Highlighter => Tool::Draw(Kind::Highlighter),
                     _ => Tool::Text,
                 };
             }
@@ -3045,6 +3633,7 @@ impl App {
     /// A note just made in [dir]: the lists show it, it opens, and its name is ready to be typed.
     fn show_new_note(&mut self, ctx: &egui::Context, path: PathBuf, rename: bool) {
         self.lib = scan(&self.root);
+        self.finder.update(&self.root);
         self.folder = path.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
         self.find = None;
         self.sidebar = true;
@@ -3098,7 +3687,7 @@ impl App {
 
     /// "+ Add folder": an empty folder in the one chosen, its name ready to be typed.
     fn new_folder(&mut self) {
-        match crate::create::new_folder(&self.target_folder(), self.tr("New folder", "Neuer Ordner")) {
+        match crate::create::new_folder(&self.target_folder(), self.tr("New subfolder", "Neuer Unterordner")) {
             Ok(p) => {
                 self.lib = scan(&self.root);
                 self.find = None;
@@ -3107,7 +3696,7 @@ impl App {
                 let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 self.start_rename(p, true, &name);
             }
-            Err(e) => self.status = format!("Cannot add a folder: {e}"),
+            Err(e) => self.status = format!("Cannot add a subfolder: {e}"),
         }
     }
 
@@ -3273,21 +3862,7 @@ impl App {
         let Some(shown) = self.open.as_mut() else { return };
         let s = self.search.get_or_insert_with(|| Search { text: String::new(), focus: true, hits: vec![], current: 0, found_for: None, reveal: false, fresh: false });
         s.focus = true;
-        if shown.pdf_text.is_none() && shown.pdf_text_rx.is_none() {
-            if let Some(bytes) = shown.note.pdf.clone() {
-                let (tx, rx) = channel();
-                let ctx = ctx.clone();
-                std::thread::spawn(move || {
-                    let texts = match crate::pdf::PdfDoc::open(bytes.to_vec()) {
-                        Ok(d) => (0..d.page_count()).map(|i| d.page_text(i)).collect(),
-                        Err(_) => vec![],
-                    };
-                    let _ = tx.send(texts);
-                    ctx.request_repaint();
-                });
-                shown.pdf_text_rx = Some(rx);
-            }
-        }
+        read_pdf_text(shown, ctx);
     }
 
     /// The note changed: find the matches again.
@@ -3303,6 +3878,8 @@ impl App {
             return;
         };
         let Some(search) = self.search.as_mut() else { return };
+        // Another note was shown, or its pages changed, while the bar was open: read its PDF too.
+        read_pdf_text(shown, root.ctx());
         if let Some(rx) = &shown.pdf_text_rx {
             if let Ok(t) = rx.try_recv() {
                 shown.pdf_text = Some(Arc::new(t));

@@ -46,8 +46,9 @@ OneCoat is laid out like OneNote, with one difference in naming:
 | OneNote | OneCoat | On disk |
 |---|---|---|
 | Notebook | the folder you open (File → Open folder) | a folder, e.g. `~/Nextcloud/Notes` |
-| Section | **folder** (left list) | a subfolder |
-| Page | **note** (middle list) | an `.xnote` or `.xcanvas` file |
+| Section | **subfolder** (left list, the *subfolders list*) | a subfolder |
+| Page | **note** (middle list, the *notes list*) | an `.xnote` or `.xcanvas` file |
+| Quick Notes | **Quick notes** (top of the left list) | the notes lying directly in the folder you open, outside every subfolder |
 
 A note is either a **canvas** (`.xcanvas`): one endless area that grows in every direction,
 like a OneNote page, or a **note with pages** (`.xnote`): sheets stacked one under another, as
@@ -59,6 +60,9 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
 * **Ink:** pen, pencil, calligraphy and taper strokes, shaped like the xnotes app shapes them,
   with smooth edges at any zoom. A highlighter stroke is one even layer: where a stroke crosses
   itself it doesn't get darker, but two highlighter strokes on top of each other do.
+* **Pencil:** a pen stroke that is greyish (HSL saturation under 30 % and its red, green and
+  blue close together), 50–90 % opaque and 1–8 px wide is drawn as pencil: its coverage is
+  multiplied by a paper grain, read from a mip-mapped texture so it stays even at every zoom.
 * **PDFs:** notes made on a PDF show its pages under the ink. The pages are rendered by
   [hayro](https://github.com/LaurenzV/hayro), in pure Rust. The viewer follows the page's turn,
   the space inserted into it and its margins, and re-renders sharply when you zoom.
@@ -117,19 +121,27 @@ Moving around works like in the xnotes app:
 | | |
 |---|---|
 | **Hand** (V) | Drag to scroll; a click selects the item under it |
+| **Pen** (P) | Draws in a OneNote pen colour (16, Windows' named colours) or one already used in the note ("In this note"); widths 1, 2, 3, 5, 8, 12 px. The arrow beside the tool opens colours and widths |
+| **Pencil** (Shift+P) | A grey, 70 % opaque pen stroke 1–8 px wide (soft 6B, HB or hard 2H lead), drawn with a paper grain. xnotes has no pencil: on the phone it is a translucent grey pen line. Every such pen stroke from the phone is drawn as pencil too (see below) |
+| **Highlighter** (Shift+H) | Yellow, lime, turquoise, pink, orange or blue at 35 % strength; widths 8, 16, 24, 36 px |
 | **Lasso** (S) | Draw a loop: everything it touches or goes round is selected, like in xnotes (locked items stay out, grouped items come along) |
 | **Text** (T) | Click to start a text box, or into one to change it. Escape or a click outside ends it |
 | **Picture…** (I) | Inserts PNG, JPEG or WebP; so does dropping a picture file. Pictures are stored as PNG, as xnotes does |
 | **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
 | **Delete page** (Shift+D) | Deletes the page in view; Undo brings it back. A note keeps at least one page |
 | **+ Add note** (Ctrl+N) | A new note with one empty **A4 landscape** page in the folder chosen, its name ready to be typed; pages added to it are landscape A4 too. Right-click it for an **A4 upright** note, a **canvas** (no typed text) or to **import a PDF** (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too. Where the desktop has no file dialog, a built-in one opens |
-| **+ Add folder** (Ctrl+Shift+N) | A new folder inside the one chosen, its name ready to be typed |
+| **+ Add subfolder** (Ctrl+Shift+N) | A new subfolder inside the one chosen, its name ready to be typed |
 | Drag the selection | Moves it |
-| Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch) |
+| Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch). The pointer shows resize arrows over a selected picture's corner, a move cross over the selection |
+| Right-click a picture (or a selection) | Copy picture (Ctrl+C), Cut picture (Ctrl+X), Delete. A copied picture goes to the system clipboard: Ctrl+V pastes it here or in other programs |
 | Delete / Backspace | Deletes the selection |
 | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z | Undo, redo |
 | Ctrl+V | Pastes a picture (or a copied picture file) under the pointer, or text as a new text box |
-| Double-click a note or folder, or right-click → Rename… | Renames it. A folder keeps its colour |
+| Double-click a note or subfolder, or right-click → Rename…, or F2 | Renames it. A subfolder keeps its colour |
+| Double-click the title above the note | Renames the note right there (Enter keeps it, Escape leaves it) |
+| Click a note in the notes list | Picks it (darker grey) and shows it. **Ctrl+click** adds or removes notes, **Shift+click** picks the run from the last click; **↑ ↓** move, **Shift+↑ ↓** or **Ctrl+↑ ↓** pick more; Ctrl+A picks all |
+| Ctrl+C / Ctrl+X, then click a subfolder and Ctrl+V (or right-click → Paste) | Copies / moves the picked notes into that subfolder; a name already there gets " 2". The keys are the notes list's after a click in the lists, the note's after a click in the note. The clipboard holds the notes as `file://` lines, so notes copied in a file manager paste too |
+| Delete with notes picked | Asks, then moves them all to the trash |
 | Right-click a folder → Colour | Gives the folder one of ten colours (its bar in the list), or none. Kept in the parent folder's `.xnote/colors.json`, as the xnotes app keeps it, so the phone shows it too |
 | Right-click a note or folder → Delete… | Asks first, then moves it to the desktop's trash (`~/.local/share/Trash`), from where a file manager restores it. A folder goes with every note in it |
 

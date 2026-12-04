@@ -17,6 +17,8 @@ pub enum Tool {
     Lasso,
     /// Click to write a text box, or into one to change it.
     Text,
+    /// Draw with the pen, the pencil or the highlighter (draw.rs).
+    Draw(crate::draw::Kind),
 }
 
 /// Selected items, all on one page (indices ascending).
@@ -32,6 +34,8 @@ pub enum Gesture {
     Lasso { page: usize, points: Vec<[f64; 2]> },
     Move { page: usize, from: [f64; 2], delta: [f64; 2] },
     Resize { page: usize, item: usize, corner: usize, rect: [f64; 4] },
+    /// A stroke being drawn: its samples `[x, y, pressure]` in content px.
+    Draw { page: usize, points: Vec<[f64; 3]> },
 }
 
 /// A text box being typed into.
@@ -107,7 +111,7 @@ pub fn pasted_path(text: &str) -> Option<PathBuf> {
     (p.is_absolute() && p.is_file()).then_some(p)
 }
 
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

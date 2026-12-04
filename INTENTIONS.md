@@ -297,8 +297,8 @@ the direction, not current work.
   | Insert empty page | Shift+I | Full screen | F11 |
   | Delete page | Shift+D | Search in the note | Ctrl+F, or / |
   | Scroll left/down/up/right | h / j / k / l | Find notes (magnifier) | Ctrl+Shift+F |
-  | Add note (canvas) | Ctrl+N | Show/hide the lists | Ctrl+Shift+B |
-  | Add folder | Ctrl+Shift+N | | |
+  | Add note (A4 landscape) | Ctrl+N | Show/hide the lists | Ctrl+Shift+B |
+  | Add subfolder | Ctrl+Shift+N | Pen / Pencil / Highlighter | P / Shift+P / Shift+H |
 
 ---
 
@@ -431,5 +431,119 @@ the direction, not current work.
 - **Request** (Dec 4): Compared with OneNote, OneCoat has folders instead of sections and notes
   instead of pages; say so in the user-facing README.
 - **Accepted change**: README section "Folders and notes (coming from OneNote)": Notebook = the folder
-  opened (File → Open folder); Section = **folder** (left list, a subfolder on disk); Page =
-  **note** (middle list, an `.xnote` or `.xcanvas` file). Links to `GLOSSARY.md`.
+  opened (File → Open folder); Section = **subfolder** (left list); Page = **note** (middle list,
+  an `.xnote` or `.xcanvas` file); Quick Notes = **Quick notes** (see 13.4). Links to
+  `GLOSSARY.md`. (Until Dec 4 the README and UI said "folder" for a subfolder; changed with 13.4.)
+
+---
+
+## 12. Draw tools (Dec 4)
+
+### 12.1 Pen, pencil, highlighter
+- **Request** (Dec 4): "Enable me to have draw tools. For now it is sufficient to have one pen that
+  can take OneNote-typical colours plus the ones present in the note (find out which colour palette
+  that is), and a pencil, and a highlighter."
+- **Change (awaiting the owner's test)** (version 0.13.0): three tools in the toolbar, each with a
+  colour/width menu (the swatch beside the tool):
+  - **Pen** (key P): an xnotes `pen` stroke, opaque, no pressure (mouse/touchpad give none;
+    `pressure_enabled: false`). 16 colours: Black 000000, Grey 7a7574, White ffffff, Red e71224,
+    Orange f7630c, Yellow ffb900, Green 16c60c, Turquoise 00b7c3, Blue 0063b1, Lavender 886ce4,
+    Pink e3008c, Dark red a4262c, Brown 8e562e, Dark green 107c10, Dark blue 002050, Purple 5c2d91.
+    Microsoft publishes no list of OneNote's pen colours; these are Windows' named accent colours,
+    from which the Windows Ink / OneNote pen palette is built. Below them "In this note": the pen
+    colours already used in the open note, most used first, at most 12 (not highlighter, not
+    pencil). The colours in notes from the phone are xnotes' own swatches (`InkPalette`, dark
+    theme: FF6B9A F2EEE6 A893FF 7DF4EA FFC247 00E676 FF5C5C 5C8CFF FF913C BEF03C 58C4FF 8E8E96
+    B98257 7B8FE6 141414; light theme: D6336C 1A1726 5B3FD6 0F8A8A B7791F 1E8C45 D93030 2457E0
+    E0661A 5E9A0A 0A84C2 6E6E78 8B5A2E 283C8C ECECEC). Widths 1, 2, 3, 5, 8, 12 px; default black 3.
+  - **Pencil** (Shift+P): written as an xnotes `pen` stroke (xnotes has no pencil) in grey, alpha
+    179 (70 %), width clamped to 1–8 px. Leads: Soft (6B) 2b2b2b, Medium (HB) 454545, Hard (2H)
+    6e6e6e. Widths 1, 2, 3, 5, 8; default HB 2. A colour that is not grey is turned grey (the
+    channels' mean).
+  - **Highlighter** (Shift+H): an xnotes `highlighter` stroke, `highlighter_alpha` 0.35, width
+    multiplier 1.0. Colours: yellow ffff00, lime 66ff00, turquoise 00ffff, pink ff66ff, orange
+    ffa500, blue 60a0ff. Widths 8, 16, 24, 36; default yellow 16.
+  - The stroke being drawn shows as it is drawn; a click draws a dot. A point is added every 0.5
+    screen px. The cursor is a crosshair.
+
+### 12.2 Pen strokes shown as pencil
+- **Request** (Dec 4): "Every stroke of a pen that is saturated less than 30 % and where all
+  channels have a similar weight so it does appear greyish, of an opacity of 70 % ± 20 %, and width
+  between 1 and 8, recognised and rendered as a pencil stroke. You can use mip maps to make it more
+  efficient to display those."
+- **Change (awaiting the owner's test)**: `src/pencil.rs`. A stroke is pencil when its tool is
+  `pen` and it has no `highlighter_alpha`; HSL saturation < 0.30; max channel − min channel ≤
+  0.25 × max(mean, 16); opacity 50–90 % (compared in whole percent); `base_width` 1–8. It is drawn
+  as one coverage image (so overlaps inside the stroke do not darken) multiplied by a tileable paper
+  grain: 256×256 texels, 0.6 content px per texel (period 153.6 px), values 0.3–1; the grain has a
+  2×2 box-filtered mip chain and is sampled trilinearly by the screen footprint. The coverage
+  textures are drawn with mipmaps (linear).
+
+---
+
+## 13. The notes list and the title (Dec 4)
+
+### 13.1 Rename from the title
+- **Request** (Dec 4): A note shows its title in the notes tab and above the note content in the
+  content tab; double-clicking the title in the content tab should rename the note, as right-click
+  → Rename does in the notes tab.
+- **Change (awaiting the owner's test)**: double-click the title above the content: a field
+  (title size, 26 px × zoom) replaces it with the name selected; Enter renames, Escape cancels.
+  Also F2 renames the picked note.
+
+### 13.2 Picking notes like a file manager
+- **Request** (Dec 4): One click on a note picks it (highlighted a bit darker grey); with Ctrl or
+  Shift more can be picked with the arrow keys or clicks, as in a normal file manager.
+- **Change (awaiting the owner's test)** (`src/notepick.rs`): click = pick only that note and show
+  it; Ctrl+click = add/remove, without changing the note shown; Shift+click = the run from the last
+  click without Shift; ↑/↓ move and show; Shift+↑/↓ extend the run; Ctrl+↑/↓ add the note moved
+  to; Ctrl+A picks all. Picked rows: grey d2d0ce while the lists have the keyboard, dedcda after a
+  click in the note. The note shown has a 3 px purple bar (7a3eb8) at its row's left. The lists
+  have the keyboard after a click in them; a click anywhere else gives the keys back to the note.
+
+### 13.3 Copy and paste notes into other subfolders
+- **Request** (Dec 4): One has to be able to copy notes and insert them into other subfolders.
+- **Change (awaiting the owner's test)**: Ctrl+C / Ctrl+X (or right-click → Copy / Cut) on the
+  picked notes, then click a subfolder and Ctrl+V (or right-click the subfolder or a note → Paste
+  here). Copy keeps the original; cut moves it (the note open stays open, saved first). A name
+  already in the target gets " 2", " 3", …; nothing is ever replaced. The clipboard holds the notes
+  as `file://` lines, so notes copied in a file manager can be pasted too. Delete with several notes
+  picked asks once ("Delete the 3 notes picked?") and moves them all to the trash.
+
+### 13.4 Folder vs. subfolder; notes outside subfolders
+- **Request** (Dec 4): "A subfolder is to OneCoat what a section is to OneNote. 'Folder' means the
+  folder I open, where all my notes and subfolders are." Edge case: notes not in a subfolder are
+  shown inside a folder called "Quick notes".
+- **Change (awaiting the owner's test)**: the UI says *subfolder* ("+ Add subfolder" /
+  "+ Unterordner hinzufügen", "New subfolder", dialogs). The top row of the subfolders list, which
+  was "All notes (count of every note)" and showed only the notes directly in the folder, is now
+  **Quick notes / Schnellnotizen (count of the notes directly in the folder)**; it is hidden while
+  there are none and subfolders exist. GLOSSARY.md has folder, subfolder, Quick notes, notes tab,
+  content tab, title, picked notes.
+
+---
+
+## 14. Pictures: right-click menu and resize cursor (Dec 4)
+
+- **Request** (Dec 4): When a picture is selected for resizing, right-clicking it should offer copy
+  and remove; while resizing, a resize cursor.
+- **Change (awaiting the owner's test)**: right-click on a picture selects it (or keeps the
+  selection it is in) and opens: Copy picture (Ctrl+C), Cut picture (Ctrl+X), Delete (Del). Other
+  selections get Delete. Copy puts the picture's pixels on the system clipboard as an image, so
+  Ctrl+V pastes it back here or in other programs. The cursor shows diagonal resize arrows (↖↘ on
+  the top-left and bottom-right corners, ↗↙ on the others) over a selected picture's corner handle
+  and while dragging it, and a move cross over the selection and while moving it.
+
+---
+
+## 15. Bugs reported
+
+### 15.1 A new PDF note's text not found until the folder is reopened
+- **Request** (Dec 4): "When adding a new PDF note containing a needle, this needle is not found
+  by the search until I have reopened my xnotes folder in OneCoat."
+- **Change (awaiting the owner's test)**: not reproduced (importing via "+ Add note" → Import PDF,
+  then the magnifier or Ctrl+F, finds it). Two gaps closed anyway: the search in the note (Ctrl+F)
+  reads the PDF text of whichever note is shown, also when the note changed while the bar was open;
+  and the index of the magnifier is brought up to date whenever the folder changes on disk or a
+  note is added, not only when the magnifier is opened.
+

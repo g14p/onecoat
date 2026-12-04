@@ -113,3 +113,40 @@ fn deleting_puts_things_in_the_trash_where_they_can_be_restored() {
     assert_ne!(t, t2);
     assert_eq!(fs::read(&t).unwrap(), b"b");
 }
+
+#[test]
+fn copy_note_into_another_subfolder_keeps_the_original() {
+    let root = std::env::temp_dir().join(format!("onecoat-copy-{}", std::process::id()));
+    let (a, b) = (root.join("A"), root.join("B"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    let n = a.join("Vorlesung.xnote");
+    std::fs::write(&n, b"note").unwrap();
+    let c = onecoat_viewer::files::copy_note(&n, &b).unwrap();
+    assert_eq!(c, b.join("Vorlesung.xnote"));
+    assert_eq!(std::fs::read(&c).unwrap(), b"note");
+    assert!(n.exists());
+    // Again into the same place: a free name, nothing replaced.
+    assert_eq!(onecoat_viewer::files::copy_note(&n, &b).unwrap(), b.join("Vorlesung 2.xnote"));
+    // Into its own subfolder: a copy beside it.
+    assert_eq!(onecoat_viewer::files::copy_note(&n, &a).unwrap(), a.join("Vorlesung 2.xnote"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn move_note_into_another_subfolder() {
+    let root = std::env::temp_dir().join(format!("onecoat-move-{}", std::process::id()));
+    let (a, b) = (root.join("A"), root.join("B"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    let n = a.join("Skizze.xcanvas");
+    std::fs::write(&n, b"c").unwrap();
+    std::fs::write(b.join("Skizze.xcanvas"), b"other").unwrap();
+    let m = onecoat_viewer::files::move_note(&n, &b).unwrap();
+    assert_eq!(m, b.join("Skizze 2.xcanvas"), "the note already there is not replaced");
+    assert!(!n.exists());
+    assert_eq!(std::fs::read(b.join("Skizze.xcanvas")).unwrap(), b"other");
+    // Moving into the subfolder it is in leaves it alone.
+    assert_eq!(onecoat_viewer::files::move_note(&m, &b).unwrap(), m);
+    std::fs::remove_dir_all(&root).unwrap();
+}
