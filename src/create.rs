@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! New notes and folders: a blank note, a note made from a PDF (a page per PDF page, as the xnotes
+//! app imports one, platform/Pdf.kt), and free names for them. Nothing existing is ever replaced.
+
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use zip::write::SimpleFileOptions;
+use zip::CompressionMethod;
+
+/// Content px per inch of new notes (PageSize.DEFAULT_DPI).
+pub const DPI: f64 = 150.0;
+const A4: (f64, f64) = (210.0 / 25.4 * DPI, 297.0 / 25.4 * DPI);
+
+fn manifest(created: &str, has_pdf: bool, pages: Vec<Value>) -> Value {
+    json!({"format": "xnote", "version": 1, "created": created, "dpi": DPI, "has_pdf": has_pdf, "bookmarks": [], "pages": pages})
+}
+
+fn zip(manifest: &Value, pdf: Option<&[u8]>) -> Vec<u8> {
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    if let Some(pdf) = pdf {
+        // Stored, like the app: a PDF is compressed already, and it can be read straight from the file.
+        z.start_file("assets/source.pdf", SimpleFileOptions::default().compression_method(CompressionMethod::Stored)).expect("in memory");
+        z.write_all(pdf).expect("in memory");
+    }
+    z.start_file("manifest.json", SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)).expect("in memory");
+    z.write_all(manifest.to_string().as_bytes()).expect("in memory");
+    z.finish().expect("in memory").into_inner()
+}
+
+/// A note with one empty A4 page. [created] is an ISO 8601 time.
+pub fn blank_note(created: &str) -> Vec<u8> {
+    zip(&manifest(created, false, vec![json!({"width": A4.0, "height": A4.1, "pdf_page": null, "items": []})]), None)
+}
+
+/// A note showing [pdf]: a page per PDF page, its size the PDF page's at [DPI].
+pub fn pdf_note(pdf: Vec<u8>, created: &str) -> Result<Vec<u8>, String> {
+    let doc = crate::pdf::PdfDoc::open(pdf.clone())?;
+    let mut pages: Vec<Value> = Vec::new();
+    for i in 0..doc.page_count() {
+        let page = match doc.page_size(i).filter(|(w, h)| *w >= 1.0 && *h >= 1.0) {
+            Some((w, h)) => json!({"width": w / 72.0 * DPI, "height": h / 72.0 * DPI, "pdf_page": i, "items": []}),
+            // A page that does not load takes the size of the one before and shows nothing.
+            None => {
+                let (w, h) = pages.last().map_or(A4, |p| (p["width"].as_f64().unwrap_or(A4.0), p["height"].as_f64().unwrap_or(A4.1)));
+                json!({"width": w, "height": h, "pdf_page": null, "items": []})
+            }
+        };
+        pages.push(page);
+    }
+    if pages.is_empty() {
+        return Err("the PDF has no pages".into());
+    }
+    Ok(zip(&manifest(created, true, pages), Some(&pdf)))
+}
+
+/// [title] made fit to be a file name: no slashes or control characters, not hidden.
+fn clean(title: &str, fallback: &str) -> String {
+    let t: String = title.chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '-' } else { c }).collect();
+    let t = t.trim().trim_start_matches('.').trim();
+    if t.is_empty() { fallback.to_string() } else { t.to_string() }
+}
+
+/// The first of `base + ext`, `base 2 + ext`, ... not in [dir].
+pub fn free_name(dir: &Path, base: &str, ext: &str) -> String {
+    (1..)
+        .map(|n| if n == 1 { format!("{base}{ext}") } else { format!("{base} {n}{ext}") })
+        .find(|name| !dir.join(name).exists())
+        .expect("some name is free")
+}
+
+/// Write [bytes] as a new note called [title] in [dir], under a free name. The file appears whole
+/// or not at all (written beside it first), and an existing note is never replaced.
+pub fn write_note(dir: &Path, title: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let title = clean(title, "Untitled");
+    let title = title.strip_suffix(".xnote").unwrap_or(&title).to_string();
+    let tmp = dir.join(format!(".{}.~onecoat-new", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| format!("cannot write in {}: {e}", dir.display()))?;
+    let result = loop {
+        let target = dir.join(free_name(dir, &title, ".xnote"));
+        // A hard link fails when the name was taken meanwhile, where a rename would replace it.
+        match std::fs::hard_link(&tmp, &target) {
+            Ok(()) => break Ok(target),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            // A file system without hard links: a rename to a name just checked to be free.
+            Err(_) => break std::fs::rename(&tmp, &target).map(|_| target).map_err(|e| format!("cannot create the note: {e}")),
+        }
+    };
+    let _ = std::fs::remove_file(&tmp);
+    result
+}
+
+/// A new empty folder called [name] (or [name] 2, ...) in [parent].
+pub fn new_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = clean(name, "New folder");
+    loop {
+        let target = parent.join(free_name(parent, &name, ""));
+        match std::fs::create_dir(&target) {
+            Ok(()) => return Ok(target),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("cannot create the folder: {e}")),
+        }
+    }
+}

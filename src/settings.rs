@@ -27,10 +27,15 @@ pub enum Action {
     Save,
     Settings,
     Fullscreen,
+    DeletePage,
+    NewNote,
+    NewFolder,
+    ToggleSidebar,
+    FindNotes,
 }
 
 impl Action {
-    pub const ALL: [Action; 16] = [
+    pub const ALL: [Action; 21] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -47,6 +52,11 @@ impl Action {
         Action::Save,
         Action::Settings,
         Action::Fullscreen,
+        Action::DeletePage,
+        Action::NewNote,
+        Action::NewFolder,
+        Action::ToggleSidebar,
+        Action::FindNotes,
     ];
 
     /// Its name in settings.json.
@@ -68,6 +78,11 @@ impl Action {
             Action::Save => "save",
             Action::Settings => "settings",
             Action::Fullscreen => "fullscreen",
+            Action::DeletePage => "delete_page",
+            Action::NewNote => "new_note",
+            Action::NewFolder => "new_folder",
+            Action::ToggleSidebar => "toggle_sidebar",
+            Action::FindNotes => "find_notes",
         }
     }
 
@@ -90,6 +105,11 @@ impl Action {
             Action::Save => "Save (manual saving)",
             Action::Settings => "Settings",
             Action::Fullscreen => "Full screen",
+            Action::DeletePage => "Delete the page in view",
+            Action::NewNote => "New note",
+            Action::NewFolder => "New folder",
+            Action::ToggleSidebar => "Show or hide the folder and note lists",
+            Action::FindNotes => "Find notes in the folder",
         }
     }
 
@@ -113,6 +133,11 @@ impl Action {
             Action::Save => ctrl(Key::S),
             Action::Settings => ctrl(Key::Comma),
             Action::Fullscreen => k(Key::F11),
+            Action::DeletePage => Binding { key: Key::D, ctrl: false, shift: true, alt: false },
+            Action::NewNote => ctrl(Key::N),
+            Action::NewFolder => Binding { key: Key::N, ctrl: true, shift: true, alt: false },
+            Action::ToggleSidebar => Binding { key: Key::B, ctrl: true, shift: true, alt: false },
+            Action::FindNotes => Binding { key: Key::F, ctrl: true, shift: true, alt: false },
         }
     }
 

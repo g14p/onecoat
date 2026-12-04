@@ -35,8 +35,10 @@ fn builds_a_tree_of_folders_that_hold_notes() {
 
     let lib = scan(&r);
     assert_eq!(lib.notes.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["Top note"]);
-    assert_eq!(names(&lib), ["Notebook A", "Notebook B"], "sorted; no hidden, empty or note-less folders");
-    let b = &lib.children[1];
+    // An empty folder shows (one just made waits there for its first note); hidden folders and
+    // ones holding only other files do not.
+    assert_eq!(names(&lib), ["Empty", "Notebook A", "Notebook B"], "sorted; no hidden or note-less folders");
+    let b = &lib.children[2];
     assert_eq!(names(b), ["Section 1"], "Section 2 has no notes");
     let s1 = &b.children[0];
     assert_eq!(s1.notes.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["A page", "b"]);

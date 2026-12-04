@@ -81,6 +81,9 @@ Moving around works like in the xnotes app:
 | **Text** (T) | Click to start a text box, or into one to change it. Escape or a click outside ends it |
 | **Picture…** (I) | Inserts PNG, JPEG or WebP; so does dropping a picture file. Pictures are stored as PNG, as xnotes does |
 | **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
+| **Delete page** (Shift+D) | Deletes the page in view; Undo brings it back. A note keeps at least one page |
+| **+ Add note** (Ctrl+N) | A new empty note in the folder chosen, its name ready to be typed. Right-click it to **import a PDF** instead (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too |
+| **+ Add folder** (Ctrl+Shift+N) | A new folder inside the one chosen, its name ready to be typed |
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch) |
 | Delete / Backspace | Deletes the selection |
@@ -93,6 +96,16 @@ Moving around works like in the xnotes app:
 Ctrl+F or `/` opens the search bar. It finds the text in the note's text boxes and in the PDF
 under it, ignoring case and line breaks. Enter and Shift+Enter go to the next and previous match,
 and Escape closes the bar. Scanned PDF pages have no text to find.
+
+The rail at the far left has the **books** (Ctrl+Shift+B), which show or hide the folder and note
+lists, and the **magnifier** (Ctrl+Shift+F), which finds notes in the folder chosen and below: by
+name, by the text in them, or by the text of their PDF. Every word typed must be found somewhere in
+the note, in any case; name matches come first. Clicking a result opens the note with its matches
+marked. Each note is read once into an index kept in `~/.cache/onecoat/search-index.json` and read
+again only when the file changes, so searching is instant after the first time a folder is read
+(the PDF text, the slow part, is extracted once per version of a file).
+
+The buttons and the search speak German when Settings → Language is Deutsch.
 
 ## Settings
 

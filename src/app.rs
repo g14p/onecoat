@@ -232,6 +232,13 @@ pub struct App {
     renaming: Option<Renaming>,
     /// The file dialog for Insert picture, while it is open.
     picture_dialog: Option<Receiver<Option<PathBuf>>>,
+    /// Import PDF: the desktop's file dialog, answering on a thread.
+    pdf_dialog: Option<Receiver<Option<PathBuf>>>,
+    /// The folder and note lists are shown (the books in the rail).
+    sidebar: bool,
+    /// Finding notes in a folder (the magnifier in the rail), in place of the lists.
+    find: Option<Find>,
+    finder: crate::finder::Finder,
     /// Each page's content box on screen as last drawn, and screen points per content px.
     layout: Vec<Rect>,
     scale: f32,
@@ -273,6 +280,19 @@ struct Search {
     found_for: Option<(String, u64, bool)>,
     /// Bring the current hit into view on the next frame.
     reveal: bool,
+    /// Set from a found note: show its first match once the matches are found.
+    fresh: bool,
+}
+
+/// Finding notes in a folder by name, text or PDF text.
+struct Find {
+    text: String,
+    focus: bool,
+    /// Where the search looks: the folder chosen when it opened.
+    scope: PathBuf,
+    hits: Vec<crate::finder::Hit>,
+    /// What [hits] were found for: the text and the index's version.
+    found_for: Option<(String, usize)>,
 }
 
 /// A row of the folder list: depth, name, path, colour, notes in it and below, its first note.
@@ -356,6 +376,13 @@ impl App {
             browser: None,
             pdf: crate::pdfwork::PdfWorker::start(cc.egui_ctx.clone()),
             templates: crate::templatework::TemplateWorker::start(cc.egui_ctx.clone()),
+            finder: {
+                let c = cc.egui_ctx.clone();
+                crate::finder::Finder::start(crate::finder::Index::default_file(), move || c.request_repaint())
+            },
+            pdf_dialog: None,
+            sidebar: true,
+            find: None,
             ink_worker: {
                 let c = cc.egui_ctx.clone();
                 crate::inkwork::InkWorker::start(move || c.request_repaint())
@@ -567,6 +594,9 @@ impl App {
 
     fn refresh(&mut self, ctx: &egui::Context) {
         self.lib = scan(&self.root);
+        if self.find.is_some() {
+            self.finder.update(&self.root);
+        }
         self.refreshed = clock();
         if self.lib.find(&self.folder).is_none() {
             self.folder = first_with_notes(&self.lib).unwrap_or(&self.lib).path.clone();
@@ -793,6 +823,16 @@ impl eframe::App for App {
                 Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
             }
         }
+        if let Some(rx) = &self.pdf_dialog {
+            match rx.try_recv() {
+                Ok(Some(p)) => {
+                    self.pdf_dialog = None;
+                    self.import_pdf(ctx, &p);
+                }
+                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.pdf_dialog = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+            }
+        }
         if let Some((rx, note)) = &self.dialog {
             let note = *note;
             match rx.try_recv() {
@@ -844,6 +884,9 @@ impl eframe::App for App {
             } else if crate::library::is_note(&p) {
                 self.open_note(ctx, p);
                 break;
+            } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+                self.import_pdf(ctx, &p);
+                break;
             } else {
                 self.status = format!("{} is not a folder, an .xnote file or a picture", p.display());
             }
@@ -860,8 +903,13 @@ impl eframe::App for App {
         self.apply_settings();
         self.top_bar(ui);
         self.search_bar(ui);
-        self.folders(ui);
-        self.pages(ui);
+        self.rail(ui);
+        if self.find.is_some() {
+            self.find_panel(ui);
+        } else if self.sidebar {
+            self.folders(ui);
+            self.pages(ui);
+        }
         self.sync_bar(ui);
         self.conflict_panel(ui);
         self.canvas(ui);
@@ -941,6 +989,9 @@ impl App {
                     if ui.button("New page").on_hover_text(format!("Insert an empty page after the one in view ({})", self.settings.binding(Action::InsertPage).label())).clicked() {
                         self.insert_page();
                     }
+                    if ui.button("Delete page").on_hover_text(format!("Delete the page in view ({}); Undo brings it back", self.settings.binding(Action::DeletePage).label())).clicked() {
+                        self.delete_page();
+                    }
                     ui.separator();
                     let (can_undo, dirty) = self.open.as_ref().map_or((false, false), |s| (s.session.can_undo(), s.session.dirty()));
                     if ui.add_enabled(can_undo, egui::Button::new("Undo")).on_hover_text(format!("Undo ({})", self.settings.binding(Action::Undo).label())).clicked() {
@@ -1007,8 +1058,11 @@ impl App {
     fn folders(&mut self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
         egui::Panel::left("folders").default_size(230.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xe9, 0xe8, 0xe7))).show(root, |ui| {
-            ui.add_space(8.0);
-            ui.label(egui::RichText::new("   Folders").strong().size(15.0));
+            ui.add_space(6.0);
+            let add = add_row(ui, self.tr("Add folder", "Ordner hinzufügen"));
+            if add.on_hover_text(format!("{} ({})", self.tr("A new folder inside the one chosen", "Ein neuer Ordner in dem gewählten"), self.settings.binding(Action::NewFolder).label())).clicked() {
+                self.new_folder();
+            }
             ui.add_space(4.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let mut rows = Vec::new();
@@ -1064,11 +1118,29 @@ impl App {
         let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
         egui::Panel::left("pages").default_size(220.0 + 96.0) // one inch (96 points) wider than before
            .frame(egui::Frame::new().fill(Color32::from_rgb(0xf8, 0xf7, 0xf6))).show(root, |ui| {
-            ui.add_space(8.0);
-            ui.label(egui::RichText::new("   Pages").strong().size(15.0));
+            ui.add_space(6.0);
+            let add = add_row(ui, self.tr("Add note", "Notiz hinzufügen"));
+            let tip = format!(
+                "{} ({})",
+                self.tr("A new empty note. Right-click: import a PDF", "Eine neue leere Notiz. Rechtsklick: PDF importieren"),
+                self.settings.binding(Action::NewNote).label()
+            );
+            add.context_menu(|ui| {
+                if ui.button(self.tr("New empty note", "Neue leere Notiz")).clicked() {
+                    ui.close();
+                    self.new_note(ctx);
+                }
+                if ui.button(self.tr("Import PDF…", "PDF importieren…")).clicked() {
+                    ui.close();
+                    self.ask_pdf();
+                }
+            });
+            if add.on_hover_text(tip).clicked() {
+                self.new_note(ctx);
+            }
             ui.add_space(4.0);
             if notes.is_empty() {
-                ui.label(egui::RichText::new("   No notes in this folder").color(Color32::from_gray(110)));
+                ui.label(egui::RichText::new(format!("   {}", self.tr("No notes in this folder", "Keine Notizen in diesem Ordner"))).color(Color32::from_gray(110)));
             }
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for n in notes {
@@ -1681,6 +1753,54 @@ impl App {
             c.request_repaint();
         })));
     }
+}
+
+/// A "+ Add …" row at the top of a list, in the accent colour.
+fn add_row(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
+    }
+    let c = rect.left_center() + Vec2::new(20.0, 0.0);
+    let stroke = Stroke::new(1.6, ACCENT);
+    ui.painter().line_segment([c - Vec2::new(6.0, 0.0), c + Vec2::new(6.0, 0.0)], stroke);
+    ui.painter().line_segment([c - Vec2::new(0.0, 6.0), c + Vec2::new(0.0, 6.0)], stroke);
+    ui.painter().text(c + Vec2::new(16.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(14.0), ACCENT);
+    resp
+}
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Books,
+    Lens,
+}
+
+/// A button in the rail: an icon, marked by a bar and the accent colour while what it opens shows.
+fn rail_button(ui: &mut egui::Ui, icon: Icon, active: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(rect, 0.0, Color32::from_black_alpha(14));
+    }
+    if active {
+        p.rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 6.0), Vec2::new(3.0, rect.height() - 12.0)), 1.5, ACCENT);
+    }
+    let col = if active { ACCENT } else { Color32::from_gray(60) };
+    let c = rect.center();
+    match icon {
+        Icon::Books => {
+            let st = Stroke::new(2.6, col);
+            for dx in [-8.0, -3.5, 1.0] {
+                p.line_segment([c + Vec2::new(dx, -8.0), c + Vec2::new(dx, 8.0)], st);
+            }
+            p.line_segment([c + Vec2::new(4.0, -7.5), c + Vec2::new(9.0, 8.0)], st);
+        }
+        Icon::Lens => {
+            p.circle_stroke(c + Vec2::new(-2.0, -2.0), 6.0, Stroke::new(2.0, col));
+            p.line_segment([c + Vec2::new(2.5, 2.5), c + Vec2::new(8.5, 8.5)], Stroke::new(2.6, col));
+        }
+    }
+    resp
 }
 
 fn flatten<'a>(f: &'a Folder, depth: usize, out: &mut Vec<(usize, &'a Folder)>) {
@@ -2456,6 +2576,11 @@ impl App {
             }
             Action::InsertPicture if has_note => self.ask_picture(),
             Action::InsertPage if has_note => self.insert_page(),
+            Action::DeletePage if has_note => self.delete_page(),
+            Action::NewNote => self.new_note(ctx),
+            Action::NewFolder => self.new_folder(),
+            Action::ToggleSidebar => self.toggle_sidebar(),
+            Action::FindNotes => self.open_find(),
             Action::ScrollLeft => self.view.scroll_lines([-0.5, 0.0]),
             Action::ScrollDown => self.view.scroll_lines([0.0, 0.5]),
             Action::ScrollUp => self.view.scroll_lines([0.0, -0.5]),
@@ -2534,6 +2659,238 @@ impl App {
             .map_or(0, |(i, _)| i)
     }
 
+    /// Shift+D: the page in view goes; Undo brings it back. A note keeps at least one page.
+    fn delete_page(&mut self) {
+        self.commit_typing();
+        let Some(shown) = self.open.as_ref() else { return };
+        let n = shown.session.doc().page_count();
+        if n <= 1 {
+            self.status = "A note keeps at least one page".into();
+            return;
+        }
+        let at = self.current_page().min(n - 1);
+        let page = shown.session.doc().pages()[at].clone();
+        if self.edit(vec![crate::ops::Op::RemovePage { at, page }]) {
+            self.sel = None;
+            self.search_stale();
+            self.status = format!("Page {} deleted ({} brings it back)", at + 1, self.settings.binding(Action::Undo).label());
+        }
+    }
+
+    /// English or German, as chosen in the settings.
+    fn tr(&self, en: &'static str, de: &'static str) -> &'static str {
+        if self.settings.language == crate::when::Language::German { de } else { en }
+    }
+
+    /// Where new notes and folders go: the folder chosen in the list.
+    fn target_folder(&self) -> PathBuf {
+        if self.folder.is_dir() { self.folder.clone() } else { self.root.clone() }
+    }
+
+    /// A note just made in [dir]: the lists show it, it opens, and its name is ready to be typed.
+    fn show_new_note(&mut self, ctx: &egui::Context, path: PathBuf, rename: bool) {
+        self.lib = scan(&self.root);
+        self.folder = path.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
+        self.find = None;
+        self.sidebar = true;
+        self.select(ctx, path.clone());
+        if rename {
+            let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            self.start_rename(path, false, &title);
+        }
+    }
+
+    /// "+ Add note": an empty note in the folder chosen.
+    fn new_note(&mut self, ctx: &egui::Context) {
+        let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        match crate::create::write_note(&self.target_folder(), self.tr("Untitled", "Unbenannt"), &crate::create::blank_note(&created)) {
+            Ok(p) => self.show_new_note(ctx, p, true),
+            Err(e) => self.status = format!("Cannot add a note: {e}"),
+        }
+    }
+
+    /// Right-click on "+ Add note": a note showing a PDF, picked in the desktop's file dialog.
+    fn ask_pdf(&mut self) {
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
+            self.status = "No desktop file dialog here: drop a PDF file onto the window to import it".into();
+            return;
+        }
+        let (tx, rx) = channel();
+        let start = self.target_folder();
+        let title = self.tr("Import PDF", "PDF importieren");
+        std::thread::spawn(move || {
+            let p = rfd::FileDialog::new().set_directory(start).set_title(title).add_filter("PDF", &["pdf", "PDF"]).pick_file();
+            let _ = tx.send(p);
+        });
+        self.pdf_dialog = Some(rx);
+    }
+
+    /// A new note in the folder chosen showing the PDF at [pdf], named after it.
+    fn import_pdf(&mut self, ctx: &egui::Context, pdf: &Path) {
+        let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let title = pdf.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let made = std::fs::read(pdf).map_err(|e| e.to_string()).and_then(|b| crate::create::pdf_note(b, &created)).and_then(|b| crate::create::write_note(&self.target_folder(), &title, &b));
+        match made {
+            Ok(p) => {
+                self.show_new_note(ctx, p, false);
+                self.status = format!("\"{title}\" imported");
+            }
+            Err(e) => self.status = format!("Cannot import {}: {e}", pdf.display()),
+        }
+    }
+
+    /// "+ Add folder": an empty folder in the one chosen, its name ready to be typed.
+    fn new_folder(&mut self) {
+        match crate::create::new_folder(&self.target_folder(), self.tr("New folder", "Neuer Ordner")) {
+            Ok(p) => {
+                self.lib = scan(&self.root);
+                self.find = None;
+                self.sidebar = true;
+                self.folder = p.clone();
+                let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                self.start_rename(p, true, &name);
+            }
+            Err(e) => self.status = format!("Cannot add a folder: {e}"),
+        }
+    }
+
+    /// The books in the rail: the folder and note lists shown or hidden.
+    fn toggle_sidebar(&mut self) {
+        if self.find.is_some() {
+            self.find = None;
+            self.sidebar = true;
+        } else {
+            self.sidebar = !self.sidebar;
+        }
+    }
+
+    /// The magnifier in the rail: find notes in the folder chosen.
+    fn open_find(&mut self) {
+        match &mut self.find {
+            Some(f) => f.focus = true,
+            None => {
+                self.find = Some(Find { text: String::new(), focus: true, scope: self.target_folder(), hits: vec![], found_for: None });
+                self.finder.update(&self.root);
+            }
+        }
+    }
+
+    /// The narrow strip at the far left: the lists (books) and finding notes (magnifier).
+    fn rail(&mut self, root: &mut egui::Ui) {
+        let mut books = false;
+        let mut lens = false;
+        egui::Panel::left("rail").exact_size(46.0).resizable(false).frame(egui::Frame::new().fill(Color32::from_rgb(0xf3, 0xf2, 0xf1))).show(root, |ui| {
+            ui.add_space(6.0);
+            let lists = format!("{} ({})", self.tr("Folders and notes", "Ordner und Notizen"), self.settings.binding(Action::ToggleSidebar).label());
+            books = rail_button(ui, Icon::Books, self.sidebar && self.find.is_none()).on_hover_text(lists).clicked();
+            let tip = format!("{} ({})", self.tr("Find notes by name, text or PDF text", "Notizen nach Name, Text oder PDF-Text suchen"), self.settings.binding(Action::FindNotes).label());
+            lens = rail_button(ui, Icon::Lens, self.find.is_some()).on_hover_text(tip).clicked();
+        });
+        if books {
+            self.toggle_sidebar();
+        }
+        if lens {
+            if self.find.is_some() { self.find = None } else { self.open_find() }
+        }
+    }
+
+    /// Finding notes: a field, and the notes that match, best first.
+    fn find_panel(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
+        let docs = self.finder.docs();
+        let version = self.finder.version();
+        let (busy, done, total) = (self.finder.busy(), self.finder.done.load(Ordering::SeqCst), self.finder.total.load(Ordering::SeqCst));
+        let scope_name = if self.find.as_ref().is_some_and(|f| f.scope == self.root) {
+            self.tr("all notes", "allen Notizen").to_string()
+        } else {
+            self.find.as_ref().and_then(|f| f.scope.file_name()).map(|n| format!("\"{}\"", n.to_string_lossy())).unwrap_or_default()
+        };
+        let hint = format!("{} {scope_name}", self.tr("Search in", "Suchen in"));
+        let (in_name, in_pdf) = (self.tr("name", "Name"), self.tr("PDF page", "PDF-Seite"));
+        let (one, many) = (self.tr("note", "Notiz"), self.tr("notes", "Notizen"));
+        let mut open: Option<crate::finder::Hit> = None;
+        let mut close = false;
+        let Some(find) = self.find.as_mut() else { return };
+        egui::Panel::left("find").default_size(360.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xf8, 0xf7, 0xf6)).inner_margin(egui::Margin::symmetric(10, 10))).show(root, |ui| {
+            let r = ui.add(egui::TextEdit::singleline(&mut find.text).hint_text(hint).desired_width(f32::INFINITY).font(FontId::proportional(15.0)));
+            if std::mem::take(&mut find.focus) {
+                r.request_focus();
+            }
+            if r.lost_focus() {
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    close = true;
+                } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    open = find.hits.first().cloned();
+                }
+            }
+            let key = (find.text.clone(), version);
+            if find.found_for.as_ref() != Some(&key) {
+                find.hits = crate::finder::search(&docs, &find.scope, &find.text, 300);
+                find.found_for = Some(key);
+            }
+            ui.add_space(4.0);
+            let grey = Color32::from_gray(110);
+            if busy && total > 0 {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(egui::RichText::new(format!("{done} / {total}")).color(grey).size(12.0));
+                });
+            } else if !find.text.trim().is_empty() {
+                let n = find.hits.len();
+                ui.label(egui::RichText::new(format!("{n} {}", if n == 1 { one } else { many })).color(grey).size(12.0));
+            }
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                for h in &find.hits {
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(rect, 4.0, Color32::from_black_alpha(14));
+                    }
+                    let p = ui.painter().with_clip_rect(rect);
+                    p.text(rect.min + Vec2::new(8.0, 7.0), egui::Align2::LEFT_TOP, &h.title, FontId::proportional(14.0), Color32::from_gray(25));
+                    let place = match h.place {
+                        crate::finder::Place::Name => in_name.to_string(),
+                        crate::finder::Place::Text => "Text".to_string(),
+                        crate::finder::Place::Pdf(n) => format!("{in_pdf} {}", n + 1),
+                    };
+                    p.text(rect.right_top() + Vec2::new(-8.0, 9.0), egui::Align2::RIGHT_TOP, place, FontId::proportional(11.0), ACCENT);
+                    p.text(rect.min + Vec2::new(8.0, 28.0), egui::Align2::LEFT_TOP, &h.snippet, FontId::proportional(12.0), grey);
+                    if resp.on_hover_text(h.path.display().to_string()).clicked() {
+                        open = Some(h.clone());
+                    }
+                }
+            });
+        });
+        if close {
+            self.find = None;
+        }
+        if let Some(h) = open {
+            self.open_hit(ctx, h);
+        }
+    }
+
+    /// A found note opened, with its matches marked when they are in its text or PDF.
+    fn open_hit(&mut self, ctx: &egui::Context, h: crate::finder::Hit) {
+        let query = self.find.as_ref().map(|f| f.text.trim().to_string()).unwrap_or_default();
+        if let Some(dir) = h.path.parent() {
+            self.folder = dir.to_path_buf();
+        }
+        self.select(ctx, h.path.clone());
+        if h.place == crate::finder::Place::Name || self.open.as_ref().map(|s| &s.path) != Some(&h.path) {
+            return;
+        }
+        // The in-note search, set to the word found there (all of them when they stand together).
+        let word = query.split_whitespace().next().unwrap_or("").to_string();
+        let text = if h.snippet.to_lowercase().contains(&query.to_lowercase()) { query } else { word };
+        self.open_search(ctx);
+        if let Some(s) = self.search.as_mut() {
+            s.text = text;
+            s.focus = false;
+            s.found_for = None;
+            s.fresh = true;
+        }
+    }
+
     /// Shift+I: an empty page after the one in view, like it in size and paper.
     fn insert_page(&mut self) {
         self.commit_typing();
@@ -2553,7 +2910,7 @@ impl App {
     /// thread the first time.
     fn open_search(&mut self, ctx: &egui::Context) {
         let Some(shown) = self.open.as_mut() else { return };
-        let s = self.search.get_or_insert_with(|| Search { text: String::new(), focus: true, hits: vec![], current: 0, found_for: None, reveal: false });
+        let s = self.search.get_or_insert_with(|| Search { text: String::new(), focus: true, hits: vec![], current: 0, found_for: None, reveal: false, fresh: false });
         s.focus = true;
         if shown.pdf_text.is_none() && shown.pdf_text_rx.is_none() {
             if let Some(bytes) = shown.note.pdf.clone() {
@@ -2647,7 +3004,13 @@ impl App {
                 // A new search starts at the first match from the page in view.
                 let from = self.layout.iter().position(|r| r.max.y >= self.canvas_rect.min.y).unwrap_or(0);
                 search.current = search.hits.iter().position(|h| h.page >= from).unwrap_or(0);
-                search.reveal = !search.hits.is_empty() && search.text != before;
+                search.reveal = !search.hits.is_empty() && (search.text != before || search.fresh);
+                if search.fresh {
+                    search.current = 0;
+                }
+            }
+            if !search.hits.is_empty() || !reading {
+                search.fresh = false;
             }
             search.current = search.current.min(search.hits.len().saturating_sub(1));
             search.found_for = Some(key);

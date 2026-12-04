@@ -79,7 +79,8 @@ fn parse_hex(s: &str) -> Option<[u8; 4]> {
     }
 }
 
-/// The tree under [root]. Folders with no notes anywhere below are left out (the root stays).
+/// The tree under [root]. Folders with no notes anywhere below are left out (the root stays),
+/// except empty ones: a folder just made, waiting for its first note.
 pub fn scan(root: &Path) -> Folder {
     let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
     scan_dir(root, name, None)
@@ -97,7 +98,7 @@ fn scan_dir(dir: &Path, name: String, color: Option<[u8; 4]>) -> Folder {
             let n = p.file_name().unwrap().to_string_lossy().into_owned();
             let c = cols.get(&n).copied();
             let f = scan_dir(&p, n, c);
-            if f.count() > 0 {
+            if f.count() > 0 || is_empty(&p, &f) {
                 children.push(f);
             }
         } else if is_note(&p) {
@@ -109,11 +110,23 @@ fn scan_dir(dir: &Path, name: String, color: Option<[u8; 4]>) -> Folder {
     Folder { name, path: dir.to_path_buf(), color, notes, children }
 }
 
+/// Whether [dir] holds nothing but (hidden entries and) folders that are shown as empty.
+fn is_empty(dir: &Path, f: &Folder) -> bool {
+    let files = entries(dir).into_iter().filter(|p| !hidden(p) && !p.is_dir()).count();
+    let dirs = entries(dir).into_iter().filter(|p| !hidden(p) && p.is_dir()).count();
+    files == 0 && dirs == f.children.len()
+}
+
 /// A cheap summary of every note and colour file under [root] (path, size, modified time). It
 /// changes when one is added, removed or rewritten; polling compares it.
 pub fn fingerprint(root: &Path) -> u64 {
     let mut h = DefaultHasher::new();
     walk(root, &mut |p: &Path| {
+        // Folders count too, so one made or removed elsewhere shows up.
+        if p.is_dir() {
+            p.hash(&mut h);
+            return;
+        }
         let interesting = is_note(p) || p.file_name().is_some_and(|n| n == "colors.json");
         if interesting {
             if let Ok(m) = std::fs::metadata(p) {
@@ -132,6 +145,7 @@ fn walk(dir: &Path, f: &mut dyn FnMut(&Path)) {
         if p.is_dir() {
             // Hidden folders are skipped, except the xnotes sidecar that holds colors.json.
             if !name.starts_with('.') || name == ".xnote" {
+                f(&p);
                 walk(&p, f);
             }
         } else {

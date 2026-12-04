@@ -60,6 +60,13 @@ impl PdfDoc {
         self.pdf.pages().len()
     }
 
+    /// Page [page]'s size in points as it is shown (turned by its own rotation).
+    pub fn page_size(&self, page: usize) -> Option<(f64, f64)> {
+        let pages = self.pdf.pages();
+        let (w, h) = pages.get(page)?.render_dimensions();
+        Some((w as f64, h as f64))
+    }
+
     /// The text on page [page] (0-based), each character with its box as fractions of the page
     /// (unturned, top left 0,0). Spaces are put in where the PDF leaves gaps between words and
     /// line breaks where lines change. Empty for a page without text (a scan).
