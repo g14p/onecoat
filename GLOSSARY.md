@@ -24,4 +24,4 @@ is updated.
 | **input log** | The debug recording of touchpad, wheel and view events (Settings → Debug). | |
 | **preloading** | Rendering the first pages of notes before they are clicked (4 pages of each note in the folder shown; 1 page of every note when a folder is opened). | **kept notes**: notes already opened, held as they were. |
 | **kept notes** | The last 8 notes opened, held in memory so going back to one is instant. | |
-| **request / change / outcome** | The three parts of every entry in INTENTIONS.md: what the owner asked; what was built, with concrete values; what the owner said after trying it (accepted, no objection, rejected → reworked, awaiting test). | |
+| **request / accepted change** | The two parts of every entry in INTENTIONS.md: what the owner asked, and the change the owner accepted, with concrete values. A change not tried yet is marked "awaiting the owner's test". | |

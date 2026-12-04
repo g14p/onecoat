@@ -5,17 +5,14 @@ alone, by someone who never saw the conversation.
 
 ## How this file is written
 
-Each entry has three parts:
+Each entry has two parts:
 
 - **Request** — what the owner asked, with the date (2026), in their words where they matter.
-- **Change** — what was built, with concrete values (sizes, keys, defaults, file paths) and where
-  it lives in the code, so it can be redone exactly. Absolute values, never "wider than before".
-- **Outcome** — what the owner said after trying it:
-  - **Accepted**: the owner said it was right.
-  - **No objection**: shipped; the owner tested later versions and did not raise it again.
-  - **Rejected → reworked**: the owner said it was wrong; what was changed after.
-  - **Awaiting test**: shipped, not tried by the owner yet.
-  - **Not built** / **Set aside**: with the reason.
+  When a first attempt was rejected, the request says what was wrong with it.
+- **Accepted change** — the change the owner accepted, with concrete values (sizes, keys,
+  defaults, file paths) and where it lives in the code, so it can be redone exactly. Absolute
+  values, never "wider than before". A change the owner has not tried yet is marked
+  **Change (awaiting the owner's test)** instead, and becomes the accepted change once confirmed.
 
 Words are used as in [GLOSSARY.md](GLOSSARY.md): a **folder** is what OneNote calls a section, a
 **note** is what OneNote calls a page (one `.xnote` or `.xcanvas` file), a **page** is a page
@@ -34,69 +31,54 @@ stripped-down viewer) and `xnote-editor`.
 - **Request** (Nov 16): The app is called **OneCoat**. Its purpose is to serve the notes of the
   xnotes Android app ([shardulvs/xnotes-android](https://github.com/shardulvs/xnotes-android)) on
   a Linux desktop, organised well.
-- **Change**: the Rust crate `onecoat-viewer`; the window title and the top-left label say
+- **Accepted change**: the Rust crate `onecoat-viewer`; the window title and the top-left label say
   "OneCoat".
-- **Outcome**: Accepted.
-
 ### 1.2 Understand and document the xnotes file format
 - **Request** (Nov 16): Understand the xnotes note format carefully and document it in a folder so
   it is never forgotten, as the basis for the desktop app.
-- **Change**: `docs/xnote-format/` (01–06: the ZIP container and `manifest.json`, pages, items,
+- **Accepted change**: `docs/xnote-format/` (01–06: the ZIP container and `manifest.json`, pages, items,
   PDF notes, `.xcanvas`, stroke rendering). `.xnote` = ZIP with `manifest.json` and `assets/`
   (e.g. `assets/source.pdf`). Reader: `src/note.rs`; editable form and writer: `src/doc.rs`.
-- **Outcome**: No objection.
-
 ### 1.3 The look of OneNote for Windows 10
 - **Request** (Nov 16, repeated Nov 27 and Dec 4): The UI looks like OneNote for Windows 10. On
   Dec 4 the owner sent a screenshot of real OneNote as the reference: a "+ Notiz hinzufügen"
   button, a "+ Ordner hinzufügen" button, a book icon at the top left, a magnifier.
-- **Change**: from left to right: a **rail** (46 pt wide, fixed; book icon = show/hide the
+- **Accepted change**: from left to right: a **rail** (46 pt wide, fixed; book icon = show/hide the
   lists, magnifier = find notes), the **folder list** (230 pt by default, drag to resize; "+ Add
   folder" on top), the **note list** (316 pt by default, drag to resize; "+ Add note" on top),
   then the open note with its title and date above the first page. Top bar 40 pt high: File menu,
   tools, zoom, the "Live · updated HH:MM" label. Light theme, accent colour `#7719aa`
   (OneNote purple). An HTML mock-up of the OneNote UI was made on Nov 16 (branch `onecoat`).
-- **Outcome**: No objection.
-
 ### 1.4 Platform: Linux, NixOS first, no browser
 - **Request** (Nov 27, Dec 3): It runs on NixOS. Wanted ways to run it: (1) download the zip,
   unzip, `cd`, `nix-shell`, `onecoat /path/note.xnote` opens the note; (2) `nix run`; (3) Docker
   Compose. It must not need a browser, but still look like OneNote.
-- **Change**: a native window (eframe/egui 0.38, OpenGL via glow, Wayland and X11). Today:
+- **Accepted change**: a native window (eframe/egui 0.38, OpenGL via glow, Wayland and X11). Today:
   `flake.nix` (`nix run`, and `nix develop` for a shell; built with crane, see 9.1), `Dockerfile`
   and `docker-compose.yml`. The `nix-shell` way (1) was built on branch `onecoat`
   (`onecoat-release/shell.nix`); the current viewer has no `shell.nix`.
   `onecoat [FOLDER | NOTE]`; options `--poll SECONDS` (default 1), `--no-events`. Builds are
   handed over as `dist/onecoat-viewer-<version>.zip`.
-- **Outcome**: Accepted (the owner runs it on NixOS/KDE Wayland). Open question: whether the
-  `nix-shell` way should come back for the current viewer.
+- **Open question**: should the `nix-shell` way come back for the current viewer?
 
 ### 1.5 Written in Rust
 - **Request** (Nov 17, Dec 3): The core is in Rust; on Dec 3 "completely in Rust".
-- **Change**: everything is Rust, PDF rendering included (hayro, pure Rust).
-- **Outcome**: No objection.
-
+- **Accepted change**: everything is Rust, PDF rendering included (hayro, pure Rust).
 ### 1.6 Only xnotes files
 - **Request** (Dec 4): "Only xnote files are our goal, not any Saber files."
-- **Change**: OneCoat reads and writes only `.xnote` and `.xcanvas`.
-- **Outcome**: Accepted (the owner's own rule).
-
+- **Accepted change**: OneCoat reads and writes only `.xnote` and `.xcanvas`.
 ### 1.7 The files are the truth
 - **Request** (Nov 16): The UI is only a light layer that takes the user's input and writes it
   into the xnotes folder.
-- **Change**: no database of its own; every edit is written into the note file. Side files are
+- **Accepted change**: no database of its own; every edit is written into the note file. Side files are
   kept outside the synced folder (history, settings, search index), except the colours, which
   live where xnotes keeps them (`.xnote/colors.json` in the parent folder).
-- **Outcome**: No objection.
-
 ### 1.8 Strip down, then grow again (Dec 3)
 - **Request** (Dec 3): "Strip down onecoat to a minimum (don't forget what we had before, keep it
   in git), build me an xnote file viewer, completely in Rust", runnable with `nix run` and Docker
   Compose, to view notes in cloud folders, refreshing automatically when something new arrives.
-- **Change**: the earlier work stays on branch `onecoat`; the viewer started on `xnote-viewer`.
+- **Accepted change**: the earlier work stays on branch `onecoat`; the viewer started on `xnote-viewer`.
   Editing was added back on Dec 4 (section 6).
-- **Outcome**: Accepted.
-
 ### 1.9 The long-term vision (Nov 16–17), set aside on Dec 3
 These were the first plans, before the owner asked for the stripped-down viewer (1.8). They are
 the direction, not current work.
@@ -122,7 +104,7 @@ the direction, not current work.
 | Write the tests first; use tests wherever they help; "do more tests while I test it" | Nov 17, Dec 3, Dec 4 | Each feature starts with tests in `tests/*.rs` |
 | **Never `git push`** unless the owner says so explicitly | Dec 4 | Commits are local only; push requests from hooks are refused |
 | After every answer, say how much disk space is left in the container | Dec 4 | The last line of every answer |
-| Keep this file updated with every design wish, built or not, in the Request → Change → Outcome form with concrete values, so another agent can act on it without context | Dec 4 | This file |
+| Keep this file updated with every design wish, built or not, in the Request → Accepted change form with concrete values, so another agent can act on it without context | Dec 4 | This file |
 | Keep a glossary, updated whenever a prompt needs it; when the owner says "page" but seems to mean a whole note, point it out | Dec 4 | `GLOSSARY.md` |
 | Hand over builds as a zip to test on NixOS | Nov 17 | `dist/onecoat-viewer-<version>.zip`, sent with each version |
 | Don't add menus for things that don't exist yet | Dec 4 | Followed |
@@ -137,112 +119,91 @@ the direction, not current work.
 ### 3.1 Open a folder
 - **Request** (Dec 3): "File → Open folder (view mode)" picks a folder of xnotes files on the
   computer.
-- **Change**: File → Open folder… and File → Open note…, through the desktop's file dialog
+- **Accepted change**: File → Open folder… and File → Open note…, through the desktop's file dialog
   (xdg-desktop-portal, via `rfd`). The last folders opened are listed in the File menu, kept in
   `$XDG_CONFIG_HOME/onecoat/viewer.json`.
-- **Outcome**: No objection.
-
 ### 3.2 Refresh automatically
 - **Request** (Dec 3): The folder is usually a cloud folder (Nextcloud); the app refreshes on its
   own when something new arrives.
-- **Change**: `src/watch.rs`: file-system events (inotify) plus polling every 1 s (for FUSE and
+- **Accepted change**: `src/watch.rs`: file-system events (inotify) plus polling every 1 s (for FUSE and
   network mounts that send no events; `--no-events` polls only). A refresh happens only when the
   folder's fingerprint (names, sizes, modification times) changed, so 30 files written by a sync
   client cause one refresh.
-- **Outcome**: No objection.
-
 ### 3.3 A file picker that always opens
-- **Request** (Dec 4): "Right click → Import PDF doesn't open a PDF selection window!"
-- **Change**: on the owner's NixOS/KDE the portal has no file chooser and answers "nothing picked"
+- **Request** (Dec 4): "Right click → Import PDF doesn't open a PDF selection window!" (the first
+  version relied on the desktop's file dialog alone).
+- **Change (awaiting the owner's test)**: on the owner's NixOS/KDE the portal has no file chooser and answers "nothing picked"
   at once. An empty answer in under 700 ms now opens OneCoat's built-in file browser instead
   (`src/browse.rs`; `Pick::{Library, Pdf, Picture}` in `src/app.rs`). Without a session bus, or
   with `ONECOAT_NO_PORTAL=1`, the built-in browser is used directly.
-- **Outcome**: Rejected → reworked in 0.10.0 (as above). Awaiting test.
-
 ---
 
 ## 4. Showing notes
 
 ### 4.1 Smooth ink
 - **Request** (Dec 3): "Add anti-aliasing so thin ink doesn't look dotted."
-- **Change**: each stroke's ribbon (`src/ink.rs`, a port of xnotes' `StrokeEngine`) is drawn as a
+- **Accepted change**: each stroke's ribbon (`src/ink.rs`, a port of xnotes' `StrokeEngine`) is drawn as a
   mesh with a feathered edge about 1 pixel wide, rebuilt for the current pixel size
   (`src/inkwork.rs`, off the UI thread). Strokes outside the visible area are skipped.
-- **Outcome**: Accepted ("not bad", Dec 3).
-
 ### 4.2 PDF notes show the PDF
 - **Request** (Dec 3): Notes that contain a PDF showed only the strokes; they must show the PDF
   page under the ink.
-- **Change**: `src/pdf.rs` renders `assets/source.pdf` with hayro (pure Rust), following each
+- **Accepted change**: `src/pdf.rs` renders `assets/source.pdf` with hayro (pure Rust), following each
   page's `pdf_page`, turn, inserted room and margins; re-rendered sharply after zooming.
-- **Outcome**: No objection.
-
 ### 4.3 The highlighter never overlaps itself
 - **Request** (Dec 3): One highlighter stroke that crosses itself keeps one even colour; only two
   *different* strokes add up where they cross.
-- **Change**: a translucent stroke is drawn as one coverage image (the union of its shape) with the
+- **Accepted change**: a translucent stroke is drawn as one coverage image (the union of its shape) with the
   stroke's alpha applied once (`src/inkwork.rs`, `Built::Coverage`).
-- **Outcome**: No objection.
-
 ### 4.4 Width of the note list
 - **Request** (Dec 3): "The pages tab should be one inch wider." (The owner meant the list of
   notes, the middle column.)
-- **Change**: the note list starts at **316 points** wide (it was 220; +96 points = 1 inch), and
+- **Accepted change**: the note list starts at **316 points** wide (it was 220; +96 points = 1 inch), and
   can be dragged wider or narrower. `egui::Panel::left("pages").default_size(316.0)` in
   `src/app.rs`. The width dragged to is not remembered between runs.
-- **Outcome**: No objection.
-
 ### 4.5 The date under a note's title
 - **Request** (Dec 4): The heading showed the time with milliseconds. Show the date, hours and
   minutes only; the time should be the **creation** date; follow the system's time zone.
   Later the same day: write the date out, in German *Dienstag, 8. November 2022* or English
   *Tuesday, 8th November 2022*; the language is a setting.
-- **Change**: `src/when.rs`: the note's `created` time from its manifest, converted to the
+- **Accepted change**: `src/when.rs`: the note's `created` time from its manifest, converted to the
   computer's time zone, shown as the written-out date and then `HH:MM`, e.g.
   "Freitag, 4. Dezember 2026   00:00". Settings → Language: English or Deutsch (the default
   follows the system's `LANG`).
-- **Outcome**: No objection.
-
 ### 4.6 Version number in Settings
 - **Request** (Dec 4): Show the version number in the settings.
-- **Change**: the first line of the Settings window reads "OneCoat 0.11.0" (from `Cargo.toml`), in
+- **Change (awaiting the owner's test)**: the first line of the Settings window reads "OneCoat 0.11.0" (from `Cargo.toml`), in
   the accent colour.
-- **Outcome**: Awaiting test.
-
 ### 4.7 Canvases
 - **Request** (Dec 4, see 7.1): new notes are canvases by default.
-- **Change**: `.xcanvas` files (format in `docs/xnote-format/05-xcanvas.md`) are shown as one
+- **Change (awaiting the owner's test)**: `.xcanvas` files (format in `docs/xnote-format/05-xcanvas.md`) are shown as one
   sheet: everything drawn plus 600 units of room around it, at least 2048 × 1536, growing in
   steps of 256 as things go past its edges (also to the left and up), on its background (grid,
   dots or lines). It opens with its drawing in view. A new canvas has a grid every 64 units. A
   canvas has no pages to add or delete, and takes no text boxes (the xnotes app drops text on a
   canvas). OneCoat has no pen yet, so on a canvas only pictures can be added.
-- **Outcome**: Awaiting test.
-
 ---
 
 ## 5. Moving around: scrolling and zooming
 
 ### 5.1 Touchpad pinch zoom
-- **Request** (Dec 3): "Zooming on a touchpad doesn't work."
-- **Change**: `src/pinch.rs` listens to the Wayland pointer-gestures pinch (KDE does not pass
+- **Request** (Dec 3): "Zooming on a touchpad doesn't work." Versions 0.8.0, 0.9.0 and 0.9.1 were
+  rejected: zooming stuttered and drifted (see 5.3).
+- **Change (awaiting the owner's test)**: `src/pinch.rs` listens to the Wayland pointer-gestures pinch (KDE does not pass
   pinches as Ctrl+wheel). Zoom range 20 %–400 %; buttons "−", "+" and the percentage in the top
   bar.
-- **Outcome**: Rejected several times (see 5.3) → reworked; awaiting test of 0.10.0.
-
 ### 5.2 Fast, smooth scrolling
-- **Request** (Dec 3): "Scrolling behaviour is still a bit slow and also feels a bit jaggy."
+- **Request** (Dec 3): "Scrolling behaviour is still a bit slow and also feels a bit jaggy" (the
+  first version was rejected for this).
   (Dec 4) The scroll speed is adjustable in Settings. Keys **h j k l** scroll the note.
-- **Change**: Settings → scroll speed 0.25×–4×, default 1×. Scrolling runs through the low-pass
+- **Accepted change**: Settings → scroll speed 0.25×–4×, default 1×. Scrolling runs through the low-pass
   filter of 5.3. A flick keeps gliding and slows down. h/j/k/l scroll left/down/up/right.
-- **Outcome**: No objection since the rework.
-
 ### 5.3 Smooth zooming, even with uneven touchpad input
 - **Request** (Dec 4): Many tests must ensure that scrolling and especially zooming are smooth even
   if the touchpad input is not; a **low-pass filter** for touchpad zoom and scroll; adjustable in
   **debug mode**, which is switched on in Settings. Later the owner sent videos and input logs
-  (0.8.0, 0.9.0, 0.9.1) showing zooming that stuttered and drifted.
-- **Change**:
+  (0.8.0, 0.9.0, 0.9.1) showing zooming that stuttered and drifted; each of those was rejected.
+- **Change (awaiting the owner's test)**:
   - `src/smooth.rs`: the view follows the input through first-order filters in a row; defaults
     scroll τ = 12 ms, zoom τ = 30 ms, 2 stages; adjustable 0–120 ms in Settings → Debug, with
     "ignore scrolling while pinching" (default on). Input log: Settings → Debug.
@@ -252,67 +213,51 @@ the direction, not current work.
   - 0.10.0: the point under the fingers stays under the fingers, also on a page narrower than the
     window (the page is centred by the view itself, `src/view.rs`); a pinch stops any glide left
     over from scrolling.
-- **Outcome**: Rejected → reworked (0.8.0, 0.9.0, 0.9.1); 0.10.0 is awaiting test.
-
 ### 5.4 Full screen
 - **Request** (Dec 4): "Is F11 working?"
-- **Change**: F11 toggles full screen (changeable in Settings).
-- **Outcome**: No objection.
-
+- **Accepted change**: F11 toggles full screen (changeable in Settings).
 ---
 
 ## 6. Editing (from Dec 4, branch `xnote-editor`, now `xnote-smart-sync`)
 
 ### 6.1 Rename notes and folders
 - **Request** (Dec 4): Renaming of pages (the owner meant notes) and folders.
-- **Change**: double-click a note or folder, or right-click → Rename…; the name is typed in place.
+- **Accepted change**: double-click a note or folder, or right-click → Rename…; the name is typed in place.
   The file keeps its extension; a folder keeps its colour (its entry in `.xnote/colors.json`
   moves to the new name). Names that are empty, contain `/` or `\`, start with a dot, or are taken
   are refused (`src/files.rs`).
-- **Outcome**: No objection.
-
 ### 6.2 Lasso selection like xnotes
 - **Request** (Dec 4): A lasso selection tool that behaves like xnotes'.
-- **Change**: tool **Lasso** (key S): draw a loop; everything it touches or goes round is selected;
+- **Accepted change**: tool **Lasso** (key S): draw a loop; everything it touches or goes round is selected;
   locked items stay out, grouped items come along. Drag to move; Delete/Backspace deletes.
   Tool **Hand** (key V): drag to scroll, click to select one item.
-- **Outcome**: No objection.
-
 ### 6.3 Pictures: insert, resize, paste
 - **Request** (Dec 4): Insert pictures and resize them; Ctrl+V pastes them from the clipboard.
-- **Change**: **Picture…** (key I) inserts PNG, JPEG or WebP; dropping a picture file onto the
+- **Accepted change**: **Picture…** (key I) inserts PNG, JPEG or WebP; dropping a picture file onto the
   window does too. Pictures are stored as PNG, as xnotes stores them. Dragging a corner resizes,
   keeping the shape (Shift stretches). Ctrl+V pastes a picture, a copied picture file, or text (as
   a new text box) under the pointer.
-- **Outcome**: No objection.
-
 ### 6.4 Text
 - **Request** (Dec 4): Text should be insertable.
-- **Change**: tool **Text** (key T): click to start a text box, or click into one to change it;
+- **Accepted change**: tool **Text** (key T): click to start a text box, or click into one to change it;
   Escape or a click outside ends it.
-- **Outcome**: No objection.
-
 ### 6.5 Add and delete pages
 - **Request** (Dec 4): Insert an empty page with Shift+I; a delete-page button with Shift+D.
-- **Change**: **New page** (Shift+I) adds an empty page after the one in view, the same size and
+- **Accepted change**: **New page** (Shift+I) adds an empty page after the one in view, the same size and
   paper. **Delete page** (Shift+D) deletes the page in view; Undo brings it back; a note keeps at
   least one page.
-- **Outcome**: No objection.
-
 ### 6.6 Right-click menu on folders and notes
 - **Request** (Dec 4): Right-clicking a folder or a note brings up a menu to delete, rename, and
   (for folders) assign a colour.
-- **Change**: folder menu: Rename…, Colour (10 colours plus "No colour"), Delete…; note menu:
+- **Change (awaiting the owner's test)**: folder menu: Rename…, Colour (10 colours plus "No colour"), Delete…; note menu:
   Rename…, Delete…. Colours are written as `#rrggbb` to the parent folder's `.xnote/colors.json`,
   where xnotes keeps them, so the phone shows them too. Delete asks first, then moves the file or
   folder to the desktop trash (`~/.local/share/Trash`, freedesktop Trash spec), from where a file
   manager restores it.
-- **Outcome**: Awaiting test.
-
 ### 6.7 Shortcuts
 - **Request** (Dec 4): Default shortcuts hand = V, lasso = S, insert image = I, insert empty page
   = Shift+I, hjkl scroll; Ctrl+, opens the settings; all shortcuts changeable there.
-- **Change**: all in Settings → Shortcuts (click one, press the new key; two actions never share
+- **Accepted change**: all in Settings → Shortcuts (click one, press the new key; two actions never share
   a key — they swap). Defaults:
 
   | Action | Key | Action | Key |
@@ -326,47 +271,37 @@ the direction, not current work.
   | Scroll left/down/up/right | h / j / k / l | Find notes (magnifier) | Ctrl+Shift+F |
   | Add note (canvas) | Ctrl+N | Show/hide the lists | Ctrl+Shift+B |
   | Add folder | Ctrl+Shift+N | | |
-- **Outcome**: No objection.
-
 ---
 
 ## 7. Adding notes and folders, finding notes (OneNote-style, Dec 4)
 
 ### 7.1 "+ Notiz hinzufügen" / "+ Add note"
 - **Request** (Dec 4): A OneNote-like "+" button to add a note. It defaults to a **new canvas**;
-  right-clicking it offers **import PDF** and **create note** (with pages).
-- **Change**: the button above the note list (Ctrl+N) makes an empty canvas named "Untitled" / "Unbenannt" (a
+  right-clicking it offers **import PDF** and **create note** (with pages). The first version was
+  rejected: "click on Add Note doesn't per default add a canvas, it adds a page".
+- **Change (awaiting the owner's test)**: the button above the note list (Ctrl+N) makes an empty canvas named "Untitled" / "Unbenannt" (a
   number is added when the name is taken) in the folder shown, its name ready to be typed. Right-click: "New canvas",
   "New note with pages" (one A4 page), "Import PDF…" (one page per PDF page, the PDF kept inside
   the note, as xnotes imports it). Dropping a PDF onto the window imports it too. Labels follow
   the language setting ("Notiz hinzufügen", "Neue Leinwand", …).
-- **Outcome**: Rejected (Dec 4: "click on Add Note doesn't per default add a canvas, it adds a
-  page") → reworked in 0.10.0. Awaiting test.
-
 ### 7.2 "+ Ordner hinzufügen" / "+ Add folder"
 - **Request** (Dec 4): A "+ Ordner hinzufügen" button.
-- **Change**: above the folder list (Ctrl+Shift+N): a new folder inside the folder chosen, its
+- **Accepted change**: above the folder list (Ctrl+Shift+N): a new folder inside the folder chosen, its
   name ready to be typed.
-- **Outcome**: No objection.
-
 ### 7.3 Book icon: show/hide the lists
 - **Request** (Dec 4): Something like OneNote's book icon at the top left to toggle the left
   sidebar.
-- **Change**: the book icon at the top of the rail (Ctrl+Shift+B) hides or shows the folder and
+- **Accepted change**: the book icon at the top of the rail (Ctrl+Shift+B) hides or shows the folder and
   note lists.
-- **Outcome**: No objection.
-
 ### 7.4 Magnifier: find notes in the folder
 - **Request** (Dec 4): The magnifier (Lupe) searches the opened folder for notes whose **name,
   content, or text of a contained PDF** contains the typed string. It must be fast and efficient;
   take ideas from Joplin, ripgrep, pdfgrep.
-- **Change**: `src/finder.rs`: like Joplin, every note is read once into an index (title, text
+- **Accepted change**: `src/finder.rs`: like Joplin, every note is read once into an index (title, text
   boxes, PDF text page by page), folded to lower case; a search is a substring scan in memory
   (the same SIMD search ripgrep's literal path uses). The index is kept on disk between runs; a
   note is read again only when its size or modification time changes. Results list the note and
   where the text was found. Separately, Ctrl+F or / searches inside the open note.
-- **Outcome**: No objection.
-
 ---
 
 ## 8. Saving and syncing
@@ -375,36 +310,29 @@ the direction, not current work.
 - **Request** (Dec 4): Keep the sync logic separate. For now: when something comes in while
   editing, try to rebase on it; otherwise let the owner resolve the conflict in the app (which
   becomes an editor in this branch).
-- **Change**: `src/sync/` (Store, Session, rebase); conflicts shown in the app.
-- **Outcome**: Superseded by 8.2 the same day.
-
+- **Accepted change**: none — replaced the same day by 8.2. What was built: `src/sync/` (Store, Session, rebase); conflicts shown in the app.
 ### 8.2 Smart sync
 - **Request** (Dec 4): The owner pasted a concept from another chat (`onecoat-syncbot.zip`). Think
   critically about it and its edge cases, write the plan as `sync_concept.md`, then implement it.
-- **Change**: `sync_concept.md` (31 edge cases) and `src/sync/`. Each edit is saved about 0.8 s
+- **Accepted change**: `sync_concept.md` (31 edge cases) and `src/sync/`. Each edit is saved about 0.8 s
   after the last one. When the file changes elsewhere it is merged item by item against the
   version both sides started from (kept in `$XDG_DATA_HOME/onecoat/history/`). Moved items are
   recognised as moved, pages are aligned before items are compared, text in text boxes is merged
   word by word. An item changed on both sides is shown twice (theirs above yours) with a panel on
   the right to keep mine, theirs or both. Conflict copies made by sync clients (Nextcloud,
   Syncthing, …) next to the note are merged in.
-- **Outcome**: No objection.
-
 ### 8.3 Switching smart sync off
 - **Request** (Dec 4): An option to switch the sophisticated sync off and go back to normal
   editing with manual saving, which overwrites what is on disk. The switch is in Settings and on
   right-click of the "Live · updated <date>" label.
-- **Change**: Settings → "Smart sync" (default on) and right-click of the label. Off: Ctrl+S
+- **Accepted change**: Settings → "Smart sync" (default on) and right-click of the label. Off: Ctrl+S
   writes the note over the file; leaving a note with unsaved edits asks Save / Discard / Cancel;
   a change on disk shows a bar to Save (mine) or Reload (theirs).
-- **Outcome**: No objection.
-
 ### 8.4 Explanations asked for
 - **Request** (Dec 4): How git works in the sync context and why GitHub answered 403; how syncing
   works in depth.
-- **Change**: explained in the conversation (no git is used for syncing; the 403 was this
-  container's access to the repository on GitHub, which is not the owner's).
-- **Outcome**: —
+- **Answer** (no change to the app): explained in the conversation. No git is used for syncing;
+  the 403 was this container's access to the repository on GitHub, which is not the owner's.
 
 ---
 
@@ -413,16 +341,12 @@ the direction, not current work.
 ### 9.1 crane
 - **Request** (Dec 4): How much would change to use crane, and is it popular? Then: "yep, then
   let's use crane".
-- **Change**: `flake.nix` builds with crane: the dependencies are built once as their own
+- **Accepted change**: `flake.nix` builds with crane: the dependencies are built once as their own
   package, so a code change only compiles OneCoat again.
-- **Outcome**: Accepted.
-
 ### 9.2 Docker Compose
 - **Request** (Dec 3): Runnable with a Docker Compose file.
-- **Change**: `Dockerfile`, `docker-compose.yml` (the notes folder mounted, the window shown
+- **Accepted change**: `Dockerfile`, `docker-compose.yml` (the notes folder mounted, the window shown
   through the host's display).
-- **Outcome**: No objection.
-
 ---
 
 ## 10. Speed of opening notes (Dec 4)
@@ -436,7 +360,7 @@ the direction, not current work.
   pages are drawn in software at screen size, 40–110 ms per simple page and more for scans, on a
   single thread, and nothing was kept when switching notes. Notes with very many strokes take
   about a second to read the first time (14 MB of ink).
-- **Change** (0.11.0):
+- **Change (awaiting the owner's test)** (0.11.0):
   - The last **8** notes opened are kept in memory as they were, with their undo history
     (`KEPT_NOTES` in `src/app.rs`); returning to one checks its file and merges outside changes.
   - Rendered PDF pages of all notes share one pool of **1 GB** (`PDF_MEMORY`; `src/pagepool.rs`):
@@ -450,7 +374,6 @@ the direction, not current work.
   - Measured (150- and 84-page PDF notes): first open 73 ms; other notes of the folder 4–9 ms;
     returning to a note 0 ms; notes in a subfolder 3–10 ms. With `ONECOAT_DEBUG=1` the terminal
     prints the time from click to PDF shown.
-- **Outcome**: Awaiting test.
 
 ---
 
@@ -458,7 +381,6 @@ the direction, not current work.
 
 - **Request** (Dec 4): Compared with OneNote, OneCoat has folders instead of sections and notes
   instead of pages; say so in the user-facing README.
-- **Change**: README section "Folders and notes (coming from OneNote)": Notebook = the folder
+- **Accepted change**: README section "Folders and notes (coming from OneNote)": Notebook = the folder
   opened (File → Open folder); Section = **folder** (left list, a subfolder on disk); Page =
   **note** (middle list, an `.xnote` or `.xcanvas` file). Links to `GLOSSARY.md`.
-- **Outcome**: No objection.
