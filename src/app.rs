@@ -230,7 +230,14 @@ pub struct App {
     scale: f32,
     /// Where the top left of the content (header and pages) was drawn on screen.
     content_origin: Pos2,
+    /// Debug mode's input log (Settings → Debug).
+    input_log: crate::inputlog::InputLog,
+    /// Touchpad scrolling is not taken as scrolling until then (input clock): a pinch just ended.
+    pinch_quiet_until: f64,
 }
+
+/// How long after a pinch the touchpad's scrolling is still taken as part of it (seconds).
+const PINCH_QUIET: f64 = 0.15;
 
 /// What to do once the user said what happens to unsaved edits (manual saving).
 #[derive(Debug, Clone)]
@@ -368,6 +375,8 @@ impl App {
             layout: vec![],
             scale: BASE,
             content_origin: Pos2::ZERO,
+            input_log: crate::inputlog::InputLog::new(50_000),
+            pinch_quiet_until: 0.0,
         };
         if o.chosen {
             app.show_root(&cc.egui_ctx, o.open);
@@ -1171,25 +1180,66 @@ impl App {
                 // dragging with a fling, and the page keys.
                 let now = ui.input(|i| i.time);
                 let view = &mut self.view;
-                if resp.hovered() || resp.dragged() {
-                    let pointer = resp.hover_pos().map_or([area.width() / 2.0, area.height() / 2.0], |p| [p.x - area.min.x, p.y - area.min.y]);
-                    let zd = ui.input(|i| i.zoom_delta());
+                let log = &mut self.input_log;
+                let logging = log.recording();
+                let ignore_during_pinch = self.settings.ignore_scroll_while_pinching;
+                if logging {
+                    let moves: Vec<Pos2> = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::PointerMoved(p) = e { Some(*p) } else { None }).collect());
+                    for p in moves {
+                        log.push(now, format!("pointer {:.1},{:.1}", p.x, p.y));
+                    }
+                }
+                // Pinch events are read every frame; they zoom only over the page (over the side
+                // panels the gesture is followed but does nothing).
+                let pinch_events: Vec<crate::pinch::PinchEvent> = self.pinch.as_ref().map(|(rx, _)| rx.try_iter().collect()).unwrap_or_default();
+                let over_page = resp.hovered() || resp.dragged();
+                let pointer = resp.hover_pos().map_or([area.width() / 2.0, area.height() / 2.0], |p| [p.x - area.min.x, p.y - area.min.y]);
+                if let Some((_, pinch)) = &mut self.pinch {
+                    for e in pinch_events {
+                        let f = pinch.feed(e);
+                        if logging {
+                            log.push(now, format!("pinch {e:?} -> factor {f:?}{}", if over_page { "" } else { " (not over the page)" }));
+                        }
+                        if matches!(e, crate::pinch::PinchEvent::End) {
+                            self.pinch_quiet_until = now + PINCH_QUIET;
+                        }
+                        if let (Some(f), true) = (f, over_page) {
+                            view.zoom_by(f, pointer);
+                        }
+                    }
+                }
+                let pinching = self.pinch.as_ref().is_some_and(|(_, p)| p.active()) || now < self.pinch_quiet_until;
+                let wheels: Vec<(egui::MouseWheelUnit, Vec2, egui::Modifiers)> = ui.input(|i| {
+                    i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { unit, delta, modifiers, .. } => Some((*unit, *delta, *modifiers)), _ => None }).collect()
+                });
+                let zd = ui.input(|i| i.zoom_delta());
+                if logging && zd != 1.0 {
+                    log.push(now, format!("egui zoom_delta {zd:.5}{}", if over_page { "" } else { " (not over the page)" }));
+                }
+                for (unit, d, m) in &wheels {
+                    let what = if m.command || m.ctrl {
+                        "zoom (Ctrl)"
+                    } else if !over_page {
+                        "not over the page"
+                    } else if pinching && ignore_during_pinch && *unit == egui::MouseWheelUnit::Point {
+                        "IGNORED: pinch in progress"
+                    } else {
+                        "scroll"
+                    };
+                    if logging {
+                        log.push(now, format!("wheel {unit:?} dx={:.2} dy={:.2} mods={}{}{}{} -> {what}", d.x, d.y, if m.ctrl { "C" } else { "" }, if m.command { "M" } else { "" }, if m.shift { "S" } else { "" }, if m.alt { "A" } else { "" }));
+                    }
+                }
+                if over_page {
                     if zd != 1.0 {
                         view.zoom_by(zd, pointer);
                     }
-                    if let Some((rx, pinch)) = &mut self.pinch {
-                        for e in rx.try_iter() {
-                            if let Some(f) = pinch.feed(e) {
-                                view.zoom_by(f, pointer);
-                            }
-                        }
-                    }
-                    let wheels: Vec<(egui::MouseWheelUnit, Vec2, egui::Modifiers)> = ui.input(|i| {
-                        i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { unit, delta, modifiers, .. } => Some((*unit, *delta, *modifiers)), _ => None }).collect()
-                    });
                     for (unit, d, m) in wheels {
                         if m.command || m.ctrl {
                             continue; // zoom, handled above
+                        }
+                        if pinching && ignore_during_pinch && unit == egui::MouseWheelUnit::Point {
+                            continue; // the touchpad's scrolling inside a pinch (debug setting)
                         }
                         // egui moves content by delta; we scroll by the opposite. Shift turns the wheel sideways.
                         let mut amt = [-d.x, -d.y];
@@ -1201,12 +1251,6 @@ impl App {
                             egui::MouseWheelUnit::Point => view.scroll_points(amt, now),
                             egui::MouseWheelUnit::Page => view.page(amt[1]),
                         }
-                    }
-                }
-                if let Some((rx, pinch)) = &mut self.pinch {
-                    // A pinch over the side panels follows along but does not zoom the page.
-                    for e in rx.try_iter() {
-                        let _ = pinch.feed(e);
                     }
                 }
                 if (pan && resp.dragged_by(egui::PointerButton::Primary)) || resp.dragged_by(egui::PointerButton::Middle) {
@@ -1249,7 +1293,12 @@ impl App {
                         view.reveal([a.x, a.y, b.x, b.y]);
                     }
                 }
-                if view.step(now, [cw, ch], [area.width(), area.height()]) {
+                let moved = view.step(now, [cw, ch], [area.width(), area.height()]);
+                if logging && moved {
+                    let g = view.goal();
+                    log.push(now, format!("view offset={:.1},{:.1} goal={:.1},{:.1} zoom={:.4} -> {:.4}", view.offset[0], view.offset[1], g[0], g[1], view.zoom, view.zoom_target()));
+                }
+                if moved {
                     ui.ctx().request_repaint();
                 }
             }
@@ -1267,9 +1316,10 @@ impl App {
                 painter.text(origin + Vec2::new(0.0, 22.0 * z), egui::Align2::LEFT_TOP, title, FontId::proportional(26.0 * z), Color32::from_gray(40));
                 painter.line_segment([origin + Vec2::new(0.0, 60.0 * z), origin + Vec2::new(420.0 * z, 60.0 * z)], Stroke::new(1.0, Color32::from_gray(190)));
                 // When the note was made, in local time; else when its file was.
-                let when = shown.note.created.as_deref().and_then(crate::when::heading).or_else(|| {
+                let lang = self.settings.language;
+                let when = shown.note.created.as_deref().and_then(|c| crate::when::heading(c, lang)).or_else(|| {
                     let m = std::fs::metadata(&shown.path).ok()?;
-                    Some(crate::when::heading_of(m.created().or_else(|_| m.modified()).ok()?))
+                    Some(crate::when::heading_of(m.created().or_else(|_| m.modified()).ok()?, lang))
                 });
                 if let Some(w) = when {
                     painter.text(origin + Vec2::new(0.0, 66.0 * z), egui::Align2::LEFT_TOP, w, FontId::proportional(12.0 * z), Color32::from_gray(100));
@@ -2555,6 +2605,25 @@ impl App {
         }
     }
 
+    /// What a log needs to be read: version, window system, settings that shape the input.
+    fn log_header(&self, ctx: &egui::Context) -> String {
+        let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let s = &self.settings;
+        format!(
+            "OneCoat {} input log; session={session} desktop={desktop} wayland={} pinch={} ppp={:.2}\nscroll_speed={} scroll_smoothing={}ms zoom_smoothing={}ms stages={} ignore_scroll_while_pinching={}\nlines: seconds since start, then the event; wheel dx/dy in egui's direction (content moves by it); view offsets in points",
+            env!("CARGO_PKG_VERSION"),
+            std::env::var_os("WAYLAND_DISPLAY").is_some(),
+            if self.pinch.is_some() { "listening" } else { "unavailable" },
+            ctx.pixels_per_point(),
+            s.scroll_speed,
+            s.scroll_smoothing_ms,
+            s.zoom_smoothing_ms,
+            s.smoothing_stages,
+            s.ignore_scroll_while_pinching,
+        )
+    }
+
     /// The settings window (Ctrl+,).
     fn settings_window(&mut self, ctx: &egui::Context) {
         if !self.settings_open {
@@ -2577,6 +2646,14 @@ impl App {
                     .color(Color32::from_gray(90)),
                 );
                 ui.add_space(8.0);
+                ui.heading("Language");
+                ui.horizontal(|ui| {
+                    for l in crate::when::Language::ALL {
+                        changed |= ui.radio_value(&mut self.settings.language, l, l.label()).changed();
+                    }
+                });
+                ui.label(egui::RichText::new("For the date under a note's name.").color(Color32::from_gray(90)));
+                ui.add_space(8.0);
                 ui.heading("Scrolling");
                 changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text("scroll speed").suffix("×").fixed_decimals(2)).changed();
                 ui.add_space(8.0);
@@ -2588,6 +2665,42 @@ impl App {
                     changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_smoothing_ms, r.clone()).text("scroll smoothing").suffix(" ms")).changed();
                     changed |= ui.add(egui::Slider::new(&mut self.settings.zoom_smoothing_ms, r).text("zoom smoothing").suffix(" ms")).changed();
                     changed |= ui.add(egui::Slider::new(&mut self.settings.smoothing_stages, 1..=4).text("filter stages")).changed();
+                    changed |= ui
+                        .checkbox(&mut self.settings.ignore_scroll_while_pinching, "Ignore touchpad scrolling during a pinch")
+                        .on_hover_text("Touchpads often report some scrolling along with a pinch; with this on it does not move the page")
+                        .changed();
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new("Input log").strong());
+                    ui.label(egui::RichText::new("Records what the touchpad, wheel and pointer send and how the page moves. Start it, do the gesture that feels wrong, stop it, and copy the log.").color(Color32::from_gray(90)));
+                    let now = ctx.input(|i| i.time);
+                    ui.horizontal(|ui| {
+                        let rec = self.input_log.recording();
+                        if ui.button(if rec { "Stop recording" } else { "Start recording" }).clicked() {
+                            self.input_log.set_recording(!rec, now);
+                        }
+                        ui.label(format!("{} events", self.input_log.len()));
+                        if rec {
+                            ui.label(egui::RichText::new("● recording").color(Color32::from_rgb(200, 30, 30)));
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        let has = !self.input_log.is_empty();
+                        if ui.add_enabled(has, egui::Button::new("Copy log")).clicked() {
+                            ctx.copy_text(self.input_log.text(&self.log_header(ctx)));
+                            self.status = format!("Input log copied ({} events)", self.input_log.len());
+                        }
+                        if ui.add_enabled(has, egui::Button::new("Save log to a file")).clicked() {
+                            let dir = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+                            let f = dir.join(format!("onecoat-input-log-{}.txt", crate::sync::history::now_ms()));
+                            self.status = match std::fs::write(&f, self.input_log.text(&self.log_header(ctx))) {
+                                Ok(()) => format!("Input log saved to {}", f.display()),
+                                Err(e) => format!("Cannot save the log to {}: {e}", f.display()),
+                            };
+                        }
+                        if ui.add_enabled(has, egui::Button::new("Clear")).clicked() {
+                            self.input_log.clear();
+                        }
+                    });
                 }
                 ui.add_space(8.0);
                 ui.heading("Keyboard shortcuts");

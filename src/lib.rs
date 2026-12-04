@@ -12,6 +12,7 @@
 //! what other devices change, [view] and [smooth] scroll and zoom, [settings] and [search].
 
 pub mod desktop;
+pub mod inputlog;
 pub mod ink;
 pub mod inkwork;
 pub mod library;

@@ -89,3 +89,16 @@ fn settings_survive_a_round_trip_and_bad_files() {
     assert_eq!(Settings::load(&f), Settings::default());
     assert_eq!(Settings::load(&dir.join("missing.json")), Settings::default());
 }
+
+#[test]
+fn the_language_is_kept_and_a_broken_one_falls_back() {
+    use onecoat_viewer::when::Language;
+    let mut s = Settings::default();
+    s.language = Language::German;
+    let back = Settings::from_json(&s.to_json());
+    assert_eq!(back.language, Language::German);
+    s.language = Language::English;
+    assert_eq!(Settings::from_json(&s.to_json()).language, Language::English);
+    let t = Settings::from_json(&json!({"language": "klingon"}));
+    assert_eq!(t.language, Settings::default().language, "unknown: the system's");
+}

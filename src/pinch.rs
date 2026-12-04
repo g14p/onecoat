@@ -24,6 +24,11 @@ pub struct Pinch {
 const MAX_STEP: f64 = 2.0;
 
 impl Pinch {
+    /// Between a gesture's Begin and End.
+    pub fn active(&self) -> bool {
+        self.last.is_some()
+    }
+
     pub fn feed(&mut self, e: PinchEvent) -> Option<f32> {
         match e {
             PinchEvent::Begin => {

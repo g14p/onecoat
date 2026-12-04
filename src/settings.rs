@@ -202,6 +202,11 @@ pub struct Settings {
     pub scroll_smoothing_ms: f32,
     pub zoom_smoothing_ms: f32,
     pub smoothing_stages: usize,
+    /// Touchpad scrolling that arrives while a pinch is in progress (and just after) is dropped:
+    /// fingers spreading are never meant to scroll.
+    pub ignore_scroll_while_pinching: bool,
+    /// The language dates are written in; the system's until chosen.
+    pub language: crate::when::Language,
     keys: BTreeMap<Action, Binding>,
 }
 
@@ -214,6 +219,8 @@ impl Default for Settings {
             scroll_smoothing_ms: (crate::view::SCROLL_TAU * 1000.0) as f32,
             zoom_smoothing_ms: (crate::view::ZOOM_TAU * 1000.0) as f32,
             smoothing_stages: crate::view::STAGES,
+            ignore_scroll_while_pinching: true,
+            language: crate::when::Language::system(),
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
     }
@@ -265,6 +272,8 @@ impl Settings {
             "scroll_smoothing_ms": self.scroll_smoothing_ms,
             "zoom_smoothing_ms": self.zoom_smoothing_ms,
             "smoothing_stages": self.smoothing_stages,
+            "language": self.language.id(),
+            "ignore_scroll_while_pinching": self.ignore_scroll_while_pinching,
             "shortcuts": keys,
         })
     }
@@ -279,6 +288,9 @@ impl Settings {
         if let Some(b) = v.get("debug").and_then(Value::as_bool) {
             s.debug = b;
         }
+        if let Some(b) = v.get("ignore_scroll_while_pinching").and_then(Value::as_bool) {
+            s.ignore_scroll_while_pinching = b;
+        }
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());
         }
@@ -290,6 +302,9 @@ impl Settings {
         }
         if let Some(x) = f("smoothing_stages") {
             s.smoothing_stages = (x as usize).clamp(1, 4);
+        }
+        if let Some(l) = v.get("language").and_then(Value::as_str).and_then(crate::when::Language::from_id) {
+            s.language = l;
         }
         if let Some(keys) = v.get("shortcuts").and_then(Value::as_object) {
             for (id, b) in keys {
