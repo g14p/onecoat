@@ -1,14 +1,15 @@
 # OneCoat Viewer
 
 The first piece of OneCoat: a native viewer for xnotes `.xnote` files, written
-entirely in Rust. It is its own app, not a browser page. Editing and the rest of
-OneCoat come later. Point it
+entirely in Rust. It is its own app, not a browser page, and it edits too: move, delete
+and resize what is on a page, add pictures and text, rename pages and folders. Point it
 at a folder (for example your Nextcloud or other cloud folder) and it shows every
 note in it. When a file is added, changed or removed (the phone syncs a page, say),
 the window **updates by itself** within about a second. You can watch strokes appear while
 another app edits a note.
 
-Read-only: it never writes to your notes.
+It writes a note only when you change it, and always as a whole file (a hidden temporary
+file, then a rename), so a sync client never picks up half a note.
 
 ## Run it on NixOS
 
@@ -55,10 +56,43 @@ Moving around works like in the xnotes app:
   and Ctrl+scroll still zooms.
 * **Keys:** Page Up/Down, Space, Home/End and the arrow keys.
 
+## Editing
+
+| | |
+|---|---|
+| **Hand** (H) | Drag to scroll; a click selects the item under it |
+| **Lasso** (L) | Draw a loop: everything it touches or goes round is selected, like in xnotes (locked items stay out, grouped items come along) |
+| **Text** (T) | Click to start a text box, or into one to change it. Escape or a click outside ends it |
+| Drag the selection | Moves it |
+| Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch) |
+| Delete / Backspace | Deletes the selection |
+| Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z | Undo, redo |
+| Ctrl+V | Pastes a picture (or a copied picture file) under the pointer, or text as a new text box |
+| Drop a picture file, or **Picture…** | Inserts PNG, JPEG or WebP. Pictures are stored as PNG, as xnotes does |
+| Double-click a page or folder, or right-click → Rename… | Renames it. A folder keeps its colour |
+
+Changes are saved about a second after the last one, and when you switch notes or close the window.
+
+## When a note changes while you edit it
+
+The window keeps your changes as a list of edits on top of the file as it was. When the file
+changes on disk (the phone synced the same note):
+
+* Nothing unsaved: the new version is simply shown.
+* Unsaved edits: they are **replayed on the new version** (a rebase). Edits to different items
+  combine without asking.
+* You and the other device changed **the same item**: a panel on the right lists each such item.
+  Their version is outlined in blue, yours in orange. Choose per item, then **Keep the chosen
+  versions**, or **Keep both**, which saves yours as a copy ("Name (my version).xnote") and
+  shows theirs.
+
+This logic lives on its own in `src/sync/` (see its README) so that a later sync design can
+replace it without touching the editor.
+
 ## Opening folders
 
-**File → Open folder (view mode)…** (Ctrl+O) opens your desktop's own folder dialog,
-and **File → Open note (view mode)…** (Ctrl+Shift+O) opens a single `.xnote`. You can
+**File → Open folder…** (Ctrl+O) opens your desktop's own folder dialog,
+and **File → Open note…** (Ctrl+Shift+O) opens a single `.xnote`. You can
 also drop a folder or a note onto the window.
 Pick any folder with `.xnote` files in it (or in its subfolders) and the window
 switches to it and watches it from then on. View mode is read-only.
@@ -125,7 +159,7 @@ is only half-downloaded keeps the old picture on screen until it is complete.
 
 ## Tests
 
-`cargo test` runs 42 tests:
+`cargo test` runs 96 tests:
 * **Conformance with the xnotes app:** the stroke-engine vectors from xnotes' own
   Kotlin tests (`tests/conformance.rs`): width formula, smoothing lag, zoom scaling,
   and the taper pen.
@@ -134,6 +168,9 @@ is only half-downloaded keeps the old picture on screen until it is complete.
   in under a second.
 * **Behaviour:** reading, ink, the folder tree, change watching (including the 1 s
   check), the folder browser and recent folders.
+* **Editing:** writing notes back (`tests/doc.rs`), lasso and resizing (`tests/select.rs`),
+  moving, deleting and inserting (`tests/editor.rs`), renaming (`tests/files.rs`), and saving,
+  undo, rebase and conflicts when the file changes underneath (`tests/sync.rs`).
 
 ## Development
 
@@ -149,6 +186,12 @@ cargo run -- ../sample-notes
 | `src/library.rs` | folder tree, colours, change fingerprint |
 | `src/watch.rs` | file events + polling → refresh |
 | `src/browse.rs`, `src/recent.rs` | the built-in folder browser and the recent folders list |
+| `src/doc.rs` | a note as an editable document, written back as `.xnote` |
+| `src/ops.rs` | edits (add, remove, replace an item; add a picture) and their inverses |
+| `src/sync/` | session: saving, undo, rebase on outside changes, conflicts (replaceable) |
+| `src/select.rs` | lasso and click hit-testing, picture resizing and placing |
+| `src/editor.rs` | what gestures turn into: moving, deleting, inserting pictures, pasting |
+| `src/files.rs` | renaming notes and folders |
 | `src/app.rs` | the egui window |
 
 The format is described in `../docs/xnote-format/`. The earlier, larger OneCoat

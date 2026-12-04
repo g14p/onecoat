@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Edits as operations on a [Doc]. xnotes items carry no ids, so an operation names its item by
+//! value, with the index it had as a hint: replayed on a file that changed meanwhile, it finds the
+//! same item wherever it moved in the list, and misses (rather than hitting a different item) when
+//! the item itself was changed or removed. Every operation has an exact inverse, for undo.
+
+use crate::doc::Doc;
+use serde_json::Value;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Op {
+    /// Put [item] on [page] at index [at] (or on top, when the page is shorter now).
+    Add { page: usize, at: usize, item: Value },
+    /// Take [item] off [page]; [at] is where it was.
+    Remove { page: usize, at: usize, item: Value },
+    /// Change [old] into [new], in place (its z-order kept).
+    Replace { page: usize, at: usize, old: Value, new: Value },
+    /// An image's bytes, for the items that show it. Applying it twice is harmless.
+    Asset { name: String, data: Arc<Vec<u8>> },
+}
+
+/// Why an operation could not be applied.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Miss {
+    NoPage(usize),
+    /// The item is not on the page any more (changed or removed).
+    NoItem,
+}
+
+impl std::fmt::Display for Miss {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Miss::NoPage(p) => write!(f, "page {} is not in the note any more", p + 1),
+            Miss::NoItem => write!(f, "the item is not on the page any more"),
+        }
+    }
+}
+
+/// Where [item] is on [items]: at [hint] if it is still there, else the nearest equal item.
+pub fn locate(items: &[Value], hint: usize, item: &Value) -> Option<usize> {
+    if items.get(hint) == Some(item) {
+        return Some(hint);
+    }
+    items.iter().enumerate().filter(|(_, it)| *it == item).min_by_key(|(i, _)| i.abs_diff(hint)).map(|(i, _)| i)
+}
+
+impl Op {
+    pub fn page(&self) -> Option<usize> {
+        match self {
+            Op::Add { page, .. } | Op::Remove { page, .. } | Op::Replace { page, .. } => Some(*page),
+            Op::Asset { .. } => None,
+        }
+    }
+
+    pub fn apply(&self, doc: &mut Doc) -> Result<(), Miss> {
+        if let Op::Asset { name, data } = self {
+            doc.put_asset(name, data.clone());
+            return Ok(());
+        }
+        let page = self.page().unwrap_or(0);
+        let items = doc.items_mut(page).ok_or(Miss::NoPage(page))?;
+        match self {
+            Op::Add { at, item, .. } => items.insert((*at).min(items.len()), item.clone()),
+            Op::Remove { at, item, .. } => {
+                let i = locate(items, *at, item).ok_or(Miss::NoItem)?;
+                items.remove(i);
+            }
+            Op::Replace { at, old, new, .. } => {
+                let i = locate(items, *at, old).ok_or(Miss::NoItem)?;
+                items[i] = new.clone();
+            }
+            Op::Asset { .. } => unreachable!(),
+        }
+        Ok(())
+    }
+
+    /// The operation that undoes this one.
+    pub fn inverse(&self) -> Op {
+        match self {
+            Op::Add { page, at, item } => Op::Remove { page: *page, at: *at, item: item.clone() },
+            Op::Remove { page, at, item } => Op::Add { page: *page, at: *at, item: item.clone() },
+            Op::Replace { page, at, old, new } => Op::Replace { page: *page, at: *at, old: new.clone(), new: old.clone() },
+            Op::Asset { .. } => self.clone(),
+        }
+    }
+}
+
+/// Apply [ops] in order, all or nothing (what was applied is undone again on a miss, rather than
+/// copying a note that may hold a whole lecture).
+pub fn apply_all(doc: &mut Doc, ops: &[Op]) -> Result<(), Miss> {
+    for (n, op) in ops.iter().enumerate() {
+        if let Err(m) = op.apply(doc) {
+            for done in ops[..n].iter().rev() {
+                let _ = done.inverse().apply(doc);
+            }
+            return Err(m);
+        }
+    }
+    Ok(())
+}

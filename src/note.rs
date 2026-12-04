@@ -139,8 +139,8 @@ pub struct Page {
 pub struct Note {
     pub created: Option<String>,
     pub pages: Vec<Page>,
-    /// ZIP entries other than the manifest, by name.
-    pub assets: HashMap<String, Vec<u8>>,
+    /// ZIP entries other than the manifest, by name (shared with the document being edited).
+    pub assets: HashMap<String, std::sync::Arc<Vec<u8>>>,
     pub pdf: Option<std::sync::Arc<Vec<u8>>>,
 }
 
@@ -178,10 +178,16 @@ impl Note {
             if name == "manifest.json" {
                 manifest = Some(serde_json::from_slice(&data).map_err(|_| bad("manifest.json is not JSON"))?);
             } else {
-                assets.insert(name, data);
+                assets.insert(name, std::sync::Arc::new(data));
             }
         }
         let m = manifest.ok_or_else(|| bad("no manifest.json"))?;
+        Note::from_parts(&m, assets)
+    }
+
+    /// The note in manifest [m], with the ZIP's other entries [assets].
+    pub fn from_parts(m: &Value, mut assets: HashMap<String, std::sync::Arc<Vec<u8>>>) -> Result<Note, String> {
+        let bad = |why: &str| format!("not an xnotes document ({why})");
         if m.get("format").and_then(Value::as_str) != Some("xnote") {
             return Err(bad("format is not \"xnote\""));
         }
@@ -204,7 +210,7 @@ impl Note {
             pages.push(Page { width: A4.0, height: A4.1, pdf_page: None, pdf_turn: 0, rooms: vec![], insets: [0.0; 4], style: style(None, doc_style), items: vec![] });
         }
         // The PDF only counts when the manifest says the note has one (a stray file is ignored).
-        let pdf = if m.get("has_pdf").and_then(Value::as_bool) == Some(true) { assets.remove("assets/source.pdf").map(std::sync::Arc::new) } else { None };
+        let pdf = if m.get("has_pdf").and_then(Value::as_bool) == Some(true) { assets.remove("assets/source.pdf") } else { None };
         Ok(Note { created: m.get("created").and_then(Value::as_str).map(String::from), pages, assets, pdf })
     }
 }

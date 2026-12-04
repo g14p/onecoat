@@ -17,7 +17,7 @@
       packages = forAll (pkgs: rec {
         onecoat-viewer = pkgs.rustPlatform.buildRustPackage {
           pname = "onecoat-viewer";
-          version = "0.5.0";
+          version = "0.6.0";
           # Only what the build reads: a cargo build (target/), a README edit or a flake.lock change
           # leaves this the same, so `nix run .` reuses the finished build instead of compiling again.
           src = pkgs.lib.fileset.toSource {

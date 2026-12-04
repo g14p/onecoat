@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The editor's state between frames, and what its gestures turn into: the operations
+//! (ops.rs) that move, delete and insert items. The window (app.rs) does the drawing and the input.
+
+use crate::doc::{image_item, translated, Doc};
+use crate::ops::Op;
+use crate::select::place_image;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    /// Scroll by dragging; a click selects the item under it.
+    Hand,
+    /// Draw a loop round items to select them.
+    Lasso,
+    /// Click to write a text box, or into one to change it.
+    Text,
+}
+
+/// Selected items, all on one page (indices ascending).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Selection {
+    pub page: usize,
+    pub items: Vec<usize>,
+}
+
+/// A pointer gesture in progress, in the content px of its page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Gesture {
+    Lasso { page: usize, points: Vec<[f64; 2]> },
+    Move { page: usize, from: [f64; 2], delta: [f64; 2] },
+    Resize { page: usize, item: usize, corner: usize, rect: [f64; 4] },
+}
+
+/// A text box being typed into.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Typing {
+    pub page: usize,
+    /// The item it changes; None for a new box.
+    pub index: Option<usize>,
+    pub original: Option<Value>,
+    pub pos: [f64; 2],
+    pub width: f64,
+    pub text: String,
+    pub point_size: f64,
+    pub rgba: [u8; 4],
+}
+
+/// Move items [items] of [page] by (dx, dy) content px.
+pub fn move_ops(doc: &Doc, page: usize, items: &[usize], dx: f64, dy: f64) -> Vec<Op> {
+    items
+        .iter()
+        .filter_map(|&i| {
+            let old = doc.items(page).get(i)?.clone();
+            let new = translated(&old, dx, dy);
+            Some(Op::Replace { page, at: i, old, new })
+        })
+        .collect()
+}
+
+/// Delete items [items] of [page], from the top down so each index still holds when it runs.
+pub fn delete_ops(doc: &Doc, page: usize, items: &[usize]) -> Vec<Op> {
+    let mut v: Vec<usize> = items.to_vec();
+    v.sort_unstable_by(|a, b| b.cmp(a));
+    v.dedup();
+    v.into_iter().filter_map(|i| Some(Op::Remove { page, at: i, item: doc.items(page).get(i)?.clone() })).collect()
+}
+
+/// Put the PNG [png] of [w] × [h] pixels on [page], on top, centred at [at]. Returns the
+/// operations and the new item's index.
+pub fn image_ops(doc: &Doc, page: usize, png: Vec<u8>, w: u32, h: u32, at: [f64; 2]) -> (Vec<Op>, usize) {
+    let name = doc.fresh_asset_name("png");
+    let page_w = doc.pages().get(page).and_then(|p| p.get("width")).and_then(Value::as_f64).unwrap_or(1240.0);
+    let rect = place_image(w, h, at, page_w);
+    let index = doc.items(page).len();
+    (vec![Op::Asset { name: name.clone(), data: Arc::new(png) }, Op::Add { page, at: index, item: image_item(&name, rect, w, h) }], index)
+}
+
+/// A picture file's bytes as PNG (the format xnotes stores pictures in), with its pixel size.
+pub fn to_png(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+    let img = image::load_from_memory(bytes).map_err(|_| "this is not a picture the editor can read (PNG, JPEG, WebP)".to_string())?;
+    let (w, h) = (img.width(), img.height());
+    if bytes.starts_with(b"\x89PNG") {
+        return Ok((bytes.to_vec(), w, h));
+    }
+    Ok((png(img.to_rgba8().as_raw(), w, h)?, w, h))
+}
+
+/// RGBA pixels (a pasted picture) as PNG.
+pub fn png(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, String> {
+    let img = image::RgbaImage::from_raw(w, h, rgba.to_vec()).ok_or("the picture's size does not match its pixels")?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
+/// A file named by pasted text: a path, or a `file://` URI as file managers copy them (first line).
+pub fn pasted_path(text: &str) -> Option<PathBuf> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let path = match line.strip_prefix("file://") {
+        Some(rest) => percent_decode(rest.strip_prefix("localhost").unwrap_or(rest)),
+        None => line.to_string(),
+    };
+    let p = PathBuf::from(path);
+    (p.is_absolute() && p.is_file()).then_some(p)
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Picture files the editor inserts (by extension).
+pub fn is_picture(p: &std::path::Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "webp"].contains(&e.to_ascii_lowercase().as_str()))
+}

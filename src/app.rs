@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The window: folders and pages on the left, the open note on the right, refreshed whenever the
-//! folder changes on disk.
+//! The window: folders and pages on the left, the open note on the right, editable, and kept in
+//! step with its file whenever the folder changes on disk (through src/sync, and only through it).
 
 use crate::browse::{self, Entry};
+use crate::editor::{Gesture, Selection, Tool, Typing};
 use crate::ink;
+use crate::inkwork::Pages;
+use crate::sync::{Choice, FileStore, Outcome, Session};
 use crate::recent::Recent;
 use crate::view::View;
 use crate::library::{scan, Folder};
@@ -36,27 +39,29 @@ pub struct Options {
     pub chosen: bool,
 }
 
-/// A note as shown: parsed, its ink shaped once, its pictures uploaded once.
 /// A translucent stroke's coverage: the pixel size it was built at, its texture and where it goes.
 type CovTex = (f32, egui::TextureHandle, Rect);
 
+/// A note as shown and edited: its session (which loads and saves it), what is drawn of it, its
+/// ink shaped once per page, its pictures uploaded once.
 struct Shown {
     path: PathBuf,
-    stamp: Option<(SystemTime, u64)>,
+    session: Session,
     note: Note,
     /// Per page, per item: the ink's centreline and widths (None for non-ink items).
-    ink: std::sync::Arc<Vec<Vec<Option<ink::Ribbon>>>>,
+    ink: Pages<Option<ink::Ribbon>>,
     /// Per page, per item: drawn translucent (its coverage image) rather than as a mesh.
-    translucent: std::sync::Arc<Vec<Vec<bool>>>,
+    translucent: Pages<bool>,
     /// The pixel size shapes were last asked for, and the first build generation of this note
     /// (shapes from older generations belong to a note shown before).
     ink_px: f32,
     first_gen: u64,
+    /// Per page: shapes built before this generation are of the page as it was before an edit.
+    page_gen: Vec<u64>,
     /// Per page, per item: the ink's bounding box `[x0, y0, x1, y1]` in content px, so strokes
     /// outside the visible area are skipped while drawing.
     ink_bounds: Vec<Vec<[f32; 4]>>,
-    /// Per page, per item: the anti-aliased mesh and the pixel size it was built for. Built when a
-    /// stroke is first drawn, and again when the zoom or the screen's scale changes.
+    /// Per page, per item: the anti-aliased mesh and the pixel size it was built for.
     aa: Vec<Vec<Option<(f32, ink::AaMesh)>>>,
     textures: HashMap<String, Option<egui::TextureHandle>>,
     /// Identifies this note's PDF to the render thread (changes when the file does).
@@ -67,6 +72,88 @@ struct Shown {
     /// Translucent strokes' coverage textures, by (page, item): the pixel size they were built for,
     /// the texture and the content area it covers.
     cov: HashMap<(usize, usize), Option<CovTex>>,
+}
+
+/// A page's ink: ribbons, which are translucent, and their bounds.
+type PageInk = (Vec<Option<ink::Ribbon>>, Vec<bool>, Vec<[f32; 4]>);
+
+fn page_ink(p: &crate::note::Page) -> PageInk {
+    let ribbons: Vec<Option<ink::Ribbon>> = p.items.iter().map(|it| if let Item::Stroke(s) = it { Some(ink::ribbon(s)) } else { None }).collect();
+    let translucent = p.items.iter().map(|it| matches!(it, Item::Stroke(s) if s.highlighter_alpha.unwrap_or(1.0) * s.rgba[3] as f64 / 255.0 < 0.999)).collect();
+    let bounds = ribbons
+        .iter()
+        .map(|r| match r {
+            Some(r) => r.centre.iter().zip(&r.half).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (c, h)| [b[0].min(c[0] - h), b[1].min(c[1] - h), b[2].max(c[0] + h), b[3].max(c[1] + h)]),
+            None => [0.0; 4],
+        })
+        .collect();
+    (ribbons, translucent, bounds)
+}
+
+impl Shown {
+    fn new(path: &Path, session: Session, gen: u64) -> Shown {
+        let note = session.doc().note();
+        let pdf_key = note.pdf.as_ref().map_or(0, |b| pdf_key(path, b));
+        let mut s = Shown {
+            path: path.to_path_buf(),
+            session,
+            note,
+            ink: Arc::new(vec![]),
+            translucent: Arc::new(vec![]),
+            ink_px: 0.0,
+            first_gen: gen,
+            page_gen: vec![],
+            ink_bounds: vec![],
+            aa: vec![],
+            textures: HashMap::new(),
+            pdf_key,
+            pdf_tex: HashMap::new(),
+            pdf_asked: HashMap::new(),
+            cov: HashMap::new(),
+        };
+        s.reshape(None, gen);
+        s
+    }
+
+    /// Take the session's note again after a change: [pages] are the pages that changed (None: any
+    /// may have). Their ink is shaped again and their old shapes are dropped.
+    fn reshape(&mut self, pages: Option<&[usize]>, gen: u64) {
+        let note = self.session.doc().note();
+        let all = pages.is_none() || note.pages.len() != self.note.pages.len();
+        if all {
+            self.textures.clear(); // a reloaded file may reuse a picture's name for another picture
+            let built: Vec<PageInk> = note.pages.iter().map(page_ink).collect();
+            self.ink = Arc::new(built.iter().map(|b| Arc::new(b.0.clone())).collect());
+            self.translucent = Arc::new(built.iter().map(|b| Arc::new(b.1.clone())).collect());
+            self.ink_bounds = built.into_iter().map(|b| b.2).collect();
+            self.aa = self.ink.iter().map(|p| p.iter().map(|_| None).collect()).collect();
+            self.page_gen = vec![gen; note.pages.len()];
+            self.cov.clear();
+            let key = note.pdf.as_ref().map_or(0, |b| pdf_key(&self.path, b));
+            if key != self.pdf_key {
+                self.pdf_key = key;
+                self.pdf_tex.clear();
+                self.pdf_asked.clear();
+            }
+        } else {
+            let mut ink = (*self.ink).clone();
+            let mut tr = (*self.translucent).clone();
+            for &p in pages.unwrap_or(&[]) {
+                let Some(page) = note.pages.get(p) else { continue };
+                let (r, t, b) = page_ink(page);
+                self.aa[p] = r.iter().map(|_| None).collect();
+                ink[p] = Arc::new(r);
+                tr[p] = Arc::new(t);
+                self.ink_bounds[p] = b;
+                self.page_gen[p] = gen;
+                self.cov.retain(|(cp, _), _| *cp != p);
+            }
+            self.ink = Arc::new(ink);
+            self.translucent = Arc::new(tr);
+        }
+        self.note = note;
+        self.ink_px = 0.0; // ask the worker again
+    }
 }
 
 pub struct App {
@@ -102,7 +189,39 @@ pub struct App {
     ink_gen: u64,
     /// Touchpad pinches, where the window system reports them (see pinch.rs).
     pinch: Option<(std::sync::mpsc::Receiver<crate::pinch::PinchEvent>, crate::pinch::Pinch)>,
+    // --- editing ---
+    tool: Tool,
+    sel: Option<Selection>,
+    gesture: Option<Gesture>,
+    typing: Option<Typing>,
+    /// The text box was just opened: give it the keyboard.
+    typing_focus: bool,
+    /// When to write the unsaved edits (shortly after the last one).
+    save_at: Option<Instant>,
+    /// The answer picked so far for each open conflict, and the one the pointer is over.
+    choices: Vec<Choice>,
+    hot_conflict: Option<usize>,
+    renaming: Option<Renaming>,
+    /// The file dialog for Insert picture, while it is open.
+    picture_dialog: Option<Receiver<Option<PathBuf>>>,
+    /// Each page's content box on screen as last drawn, and screen points per content px.
+    layout: Vec<Rect>,
+    scale: f32,
 }
+
+/// A row of the folder list: depth, name, path, colour, notes in it and below, its first note.
+type FolderRow = (usize, String, PathBuf, Option<[u8; 4]>, usize, Option<PathBuf>);
+
+/// A note or folder being renamed in the side panels.
+struct Renaming {
+    path: PathBuf,
+    folder: bool,
+    text: String,
+    focus: bool,
+}
+
+/// Wait this long after the last edit before writing the note.
+const SAVE_DELAY: Duration = Duration::from_millis(800);
 
 /// What the system file dialog picked (none: cancelled or unavailable), and how long it was open.
 type Picked = (Option<PathBuf>, Duration);
@@ -126,10 +245,6 @@ impl Browser {
 fn debug() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("ONECOAT_DEBUG").is_some_and(|v| !v.is_empty() && v != "0"))
-}
-
-fn stamp(p: &Path) -> Option<(SystemTime, u64)> {
-    std::fs::metadata(p).ok().and_then(|m| Some((m.modified().ok()?, m.len())))
 }
 
 fn clock() -> String {
@@ -178,6 +293,18 @@ impl App {
                 let c = cc.egui_ctx.clone();
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
             },
+            tool: Tool::Hand,
+            sel: None,
+            gesture: None,
+            typing: None,
+            typing_focus: false,
+            save_at: None,
+            choices: vec![],
+            hot_conflict: None,
+            renaming: None,
+            picture_dialog: None,
+            layout: vec![],
+            scale: BASE,
         };
         if o.chosen {
             app.show_root(&cc.egui_ctx, o.open);
@@ -261,9 +388,9 @@ impl App {
             let t = Instant::now();
             let d = rfd::FileDialog::new().set_directory(start);
             let picked = if note {
-                d.set_title("Open note (view mode)").add_filter("xnotes note", &["xnote", "XNOTE"]).pick_file()
+                d.set_title("Open note").add_filter("xnotes note", &["xnote", "XNOTE"]).pick_file()
             } else {
-                d.set_title("Open folder (view mode)").pick_folder()
+                d.set_title("Open folder").pick_folder()
             };
             if debug() {
                 eprintln!("onecoat: file dialog returned {picked:?} after {:?}", t.elapsed());
@@ -275,50 +402,37 @@ impl App {
     }
 
     fn select(&mut self, ctx: &egui::Context, path: PathBuf) {
+        if self.open.as_ref().is_some_and(|s| s.path == path) {
+            self.selected = Some(path);
+            return; // already open: keep its edits and their undo history
+        }
         if self.selected.as_ref() != Some(&path) {
             self.view.reset();
+            self.leave_note();
         }
         self.selected = Some(path.clone());
         self.load(ctx, &path);
     }
 
-    /// (Re)read the selected note. A file that does not parse while it is being synced keeps the
+    /// Before another note is shown: finish typing and write what is unsaved.
+    fn leave_note(&mut self) {
+        self.commit_typing();
+        self.save_now();
+        self.sel = None;
+        self.gesture = None;
+    }
+
+    /// (Re)open the selected note. A file that does not parse while it is being synced keeps the
     /// old picture on screen and is tried again shortly.
     fn load(&mut self, _ctx: &egui::Context, path: &Path) {
-        let st = stamp(path);
-        match Note::open(path) {
-            Ok(note) => {
-                let ink = note
-                    .pages
-                    .iter()
-                    .map(|p| p.items.iter().map(|it| if let Item::Stroke(s) = it { Some(ink::ribbon(s)) } else { None }).collect())
-                    .collect::<Vec<Vec<Option<ink::Ribbon>>>>();
-                let translucent = std::sync::Arc::new(
-                    note.pages
-                        .iter()
-                        .map(|p| p.items.iter().map(|it| matches!(it, Item::Stroke(s) if s.highlighter_alpha.unwrap_or(1.0) * s.rgba[3] as f64 / 255.0 < 0.999)).collect())
-                        .collect::<Vec<Vec<bool>>>(),
-                );
-                let ink_bounds = ink
-                    .iter()
-                    .map(|p| {
-                        p.iter()
-                            .map(|r| match r {
-                                Some(r) => r.centre.iter().zip(&r.half).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, (c, h)| {
-                                    [b[0].min(c[0] - h), b[1].min(c[1] - h), b[2].max(c[0] + h), b[3].max(c[1] + h)]
-                                }),
-                                None => [0.0; 4],
-                            })
-                            .collect()
-                    })
-                    .collect();
-                let aa = ink.iter().map(|p| p.iter().map(|_| None).collect()).collect();
-                let pdf_key = note.pdf.as_ref().map_or(0, |b| pdf_key(path, b));
+        match Session::open(Box::new(FileStore::new(path))) {
+            Ok(session) => {
                 self.ink_gen += 1;
-                let ink = std::sync::Arc::new(ink);
-                self.open = Some(Shown { path: path.to_path_buf(), stamp: st, note, ink, translucent, ink_px: 0.0, first_gen: self.ink_gen, ink_bounds, aa, textures: HashMap::new(), pdf_key, pdf_tex: HashMap::new(), pdf_asked: HashMap::new(), cov: HashMap::new() });
+                self.open = Some(Shown::new(path, session, self.ink_gen));
                 self.status.clear();
                 self.retry_at = None;
+                self.sel = None;
+                self.choices.clear();
             }
             Err(e) => {
                 let same = self.open.as_ref().is_some_and(|s| s.path == path);
@@ -341,6 +455,10 @@ impl App {
         }
         let Some(sel) = self.selected.clone() else { return };
         if !sel.exists() {
+            if self.open.as_ref().is_some_and(|s| s.session.dirty()) {
+                self.status = format!("{} was moved or deleted elsewhere; your unsaved changes are still shown here", sel.display());
+                return;
+            }
             self.open = None;
             self.selected = self.lib.find(&self.folder).and_then(|f| f.notes.first()).map(|n| n.path.clone());
             if let Some(p) = self.selected.clone() {
@@ -348,8 +466,98 @@ impl App {
             }
             return;
         }
-        if self.open.as_ref().is_none_or(|s| s.stamp != stamp(&sel)) {
-            self.load(ctx, &sel);
+        match self.open.as_mut().filter(|s| s.path == sel) {
+            Some(shown) => {
+                let outcome = shown.session.check();
+                self.after_sync(outcome);
+            }
+            None => self.load(ctx, &sel),
+        }
+    }
+
+    /// Write the open note's unsaved edits now.
+    fn save_now(&mut self) {
+        self.save_at = None;
+        if let Some(shown) = self.open.as_mut() {
+            if shown.session.dirty() && shown.session.conflicts().is_empty() {
+                let outcome = shown.session.save();
+                self.after_sync(outcome);
+            }
+        }
+    }
+
+    /// Show what a check or a save found.
+    fn after_sync(&mut self, outcome: Outcome) {
+        let Some(shown) = self.open.as_mut() else { return };
+        match outcome {
+            Outcome::Unchanged | Outcome::Saved => {
+                if self.status.starts_with("Cannot save") || self.status.contains("being updated") {
+                    self.status.clear();
+                }
+            }
+            Outcome::Reloaded | Outcome::Rebased | Outcome::Conflicts(_) => {
+                self.ink_gen += 1;
+                shown.reshape(None, self.ink_gen);
+                self.sel = None;
+                self.gesture = None;
+                // A box being typed into follows its item, wherever the change put it.
+                if let Some(t) = &mut self.typing {
+                    let found = t.original.as_ref().and_then(|o| crate::ops::locate(shown.session.doc().items(t.page), t.index.unwrap_or(0), o));
+                    if found.is_none() {
+                        t.original = None;
+                    }
+                    t.index = found;
+                }
+                if let Outcome::Conflicts(n) = outcome {
+                    self.choices = vec![Choice::Mine; n];
+                    self.status = format!("{} was changed elsewhere too: choose which version to keep (panel on the right)", shown.path.file_stem().unwrap_or_default().to_string_lossy());
+                } else {
+                    self.status.clear();
+                }
+                self.refreshed = clock();
+            }
+            Outcome::Busy(e) => {
+                self.status = format!("{} is being updated… ({e})", shown.path.file_name().unwrap_or_default().to_string_lossy());
+                self.retry_at = Some(Instant::now() + Duration::from_secs(1));
+            }
+            Outcome::Error(e) => {
+                self.status = format!("Cannot save: {e}");
+                self.save_at = Some(Instant::now() + Duration::from_secs(5));
+            }
+        }
+    }
+
+    /// Make an edit to the open note.
+    fn edit(&mut self, ops: Vec<crate::ops::Op>) -> bool {
+        let Some(shown) = self.open.as_mut() else { return false };
+        if ops.is_empty() {
+            return true;
+        }
+        match shown.session.edit(ops) {
+            Ok(()) => {
+                self.ink_gen += 1;
+                let touched = shown.session.touched().to_vec();
+                shown.reshape(Some(&touched), self.ink_gen);
+                self.save_at = Some(Instant::now() + SAVE_DELAY);
+                true
+            }
+            Err(e) => {
+                self.status = e;
+                false
+            }
+        }
+    }
+
+    fn undo_redo(&mut self, back: bool) {
+        self.commit_typing();
+        let Some(shown) = self.open.as_mut() else { return };
+        let done = if back { shown.session.undo() } else { shown.session.redo() };
+        if done {
+            self.ink_gen += 1;
+            let touched = shown.session.touched().to_vec();
+            shown.reshape(Some(&touched), self.ink_gen);
+            self.sel = None;
+            self.save_at = Some(Instant::now() + SAVE_DELAY);
         }
     }
 }
@@ -371,11 +579,27 @@ impl eframe::App for App {
         if let Some(t) = self.retry_at {
             if Instant::now() >= t {
                 self.retry_at = None;
-                if let Some(p) = self.selected.clone() {
-                    self.load(ctx, &p);
-                }
+                self.refresh(ctx);
             } else {
                 ctx.request_repaint_after(t - Instant::now());
+            }
+        }
+        // Write the edits shortly after the last one, but not in the middle of a gesture.
+        if let Some(t) = self.save_at {
+            if Instant::now() >= t && self.gesture.is_none() {
+                self.save_now();
+            } else {
+                ctx.request_repaint_after(t.saturating_duration_since(Instant::now()).max(Duration::from_millis(50)));
+            }
+        }
+        if let Some(rx) = &self.picture_dialog {
+            match rx.try_recv() {
+                Ok(Some(p)) => {
+                    self.picture_dialog = None;
+                    self.insert_picture_file(&p, None);
+                }
+                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picture_dialog = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
             }
         }
         if let Some((rx, note)) = &self.dialog {
@@ -417,18 +641,32 @@ impl eframe::App for App {
         } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.ask(false);
         }
-        // A folder or a note dropped onto the window opens.
+        // A folder or a note dropped onto the window opens; a picture goes onto the page.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
-        if let Some(p) = dropped.into_iter().next() {
-            if p.is_dir() { self.open_folder(ctx, p) } else if crate::library::is_note(&p) { self.open_note(ctx, p) } else { self.status = format!("{} is not a folder or an .xnote file", p.display()) }
+        let drop_at = ctx.input(|i| i.pointer.hover_pos());
+        for p in dropped {
+            if crate::editor::is_picture(&p) {
+                self.insert_picture_file(&p, drop_at);
+            } else if p.is_dir() {
+                self.open_folder(ctx, p);
+                break;
+            } else if crate::library::is_note(&p) {
+                self.open_note(ctx, p);
+                break;
+            } else {
+                self.status = format!("{} is not a folder, an .xnote file or a picture", p.display());
+            }
         }
+        self.edit_keys(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.top_bar(ui);
         self.folders(ui);
         self.pages(ui);
+        self.conflict_panel(ui);
         self.canvas(ui);
+        self.typing_box(ctx);
         self.browser_window(ctx);
         self.screenshot(ctx);
         if debug() {
@@ -437,6 +675,12 @@ impl eframe::App for App {
             eprintln!("onecoat: frame t={t:.3} ui={:.2}ms prev_cpu={last_cpu:.2}ms y={:.1} zoom={:.3}", frame_start.elapsed().as_secs_f64() * 1000.0, self.view.offset[1], self.view.zoom);
         }
     }
+
+    /// Closing the window writes what is unsaved.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.commit_typing();
+        self.save_now();
+    }
 }
 
 impl App {
@@ -444,14 +688,14 @@ impl App {
         let ctx = &root.ctx().clone();
         egui::Panel::top("top").exact_size(40.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xf3, 0xf2, 0xf1)).inner_margin(egui::Margin::symmetric(12, 6))).show(root, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.label(egui::RichText::new("OneCoat Viewer").strong().color(ACCENT).size(15.0));
+                ui.label(egui::RichText::new("OneCoat").strong().color(ACCENT).size(15.0));
                 ui.add_space(6.0);
                 ui.menu_button("File", |ui| {
-                    if ui.button("Open folder (view mode)…    Ctrl+O").clicked() {
+                    if ui.button("Open folder…    Ctrl+O").clicked() {
                         ui.close();
                         self.ask(false);
                     }
-                    if ui.button("Open note (view mode)…    Ctrl+Shift+O").clicked() {
+                    if ui.button("Open note…    Ctrl+Shift+O").clicked() {
                         ui.close();
                         self.ask(true);
                     }
@@ -476,17 +720,45 @@ impl App {
                     }
                 });
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(" View mode ").background_color(Color32::from_rgb(0xf1, 0xe6, 0xf7)).color(ACCENT).size(12.0))
-                    .on_hover_text("Read-only: notes are shown, never changed");
-                ui.add_space(8.0);
-                if self.watch.is_some() {
-                    ui.label(egui::RichText::new(self.root.display().to_string()).color(Color32::from_gray(96)));
-                }
+                ui.separator();
+                let has_note = self.open.is_some();
+                ui.add_enabled_ui(has_note, |ui| {
+                    for (t, label, tip) in [
+                        (Tool::Hand, "Hand", "Scroll by dragging; click an item to select it, drag the selection to move it (H)"),
+                        (Tool::Lasso, "Lasso", "Draw a loop round items to select them (L)"),
+                        (Tool::Text, "Text", "Click to write a text box, or click into one to change it (T)"),
+                    ] {
+                        if ui.selectable_label(self.tool == t, label).on_hover_text(tip).clicked() {
+                            self.commit_typing();
+                            self.tool = t;
+                        }
+                    }
+                    if ui.button("Picture…").on_hover_text("Insert a picture from a file. You can also paste one (Ctrl+V) or drop a file onto the page").clicked() {
+                        self.ask_picture();
+                    }
+                    ui.separator();
+                    let (can_undo, dirty) = self.open.as_ref().map_or((false, false), |s| (s.session.can_undo(), s.session.dirty()));
+                    if ui.add_enabled(can_undo, egui::Button::new("Undo")).on_hover_text("Undo (Ctrl+Z)").clicked() {
+                        self.undo_redo(true);
+                    }
+                    let can_redo = self.open.as_ref().is_some_and(|s| s.session.can_redo());
+                    if ui.add_enabled(can_redo, egui::Button::new("Redo")).on_hover_text("Redo (Ctrl+Y)").clicked() {
+                        self.undo_redo(false);
+                    }
+                    if self.sel.is_some() && ui.button("Delete").on_hover_text("Delete the selection (Delete)").clicked() {
+                        self.delete_selection();
+                    }
+                    if has_note {
+                        let (text, c) = if dirty { ("Unsaved", Color32::from_gray(120)) } else { ("Saved", Color32::from_rgb(16, 124, 16)) };
+                        ui.label(egui::RichText::new(text).size(12.0).color(c));
+                    }
+                });
+
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     match &self.watch {
                         Some(w) => {
                             let live = if w.events { "Live" } else { "Live (polling)" };
-                            ui.label(egui::RichText::new(format!("{live} · updated {}", self.refreshed)).color(Color32::from_rgb(16, 124, 16)));
+                            ui.label(egui::RichText::new(format!("{live} · updated {}", self.refreshed)).color(Color32::from_rgb(16, 124, 16))).on_hover_text(self.root.display().to_string());
                             let (dot, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                             ui.painter().circle_filled(dot.center(), 4.0, Color32::from_rgb(16, 160, 16));
                         }
@@ -519,27 +791,40 @@ impl App {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let mut rows = Vec::new();
                 flatten(&self.lib, 0, &mut rows);
+                let rows: Vec<FolderRow> =
+                    rows.into_iter().map(|(d, f)| (d, f.name.clone(), f.path.clone(), f.color, f.count(), f.notes.first().map(|n| n.path.clone()))).collect();
                 let mut picked: Option<(PathBuf, Option<PathBuf>)> = None;
-                for (depth, f) in rows {
-                    let sel = f.path == self.folder;
+                for (depth, name, path, col, count, first) in rows {
+                    let sel = path == self.folder;
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
                     if sel {
                         ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(0xf8, 0xf7, 0xf6));
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
                     }
-                    let bar = f.color.map(color).unwrap_or(Color32::from_gray(180));
+                    let bar = col.map(color).unwrap_or(Color32::from_gray(180));
                     ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 6.0), Vec2::new(4.0, 20.0)), 2.0, bar);
-                    let label = format!("{}  ({})", if depth == 0 { "All notes" } else { &f.name }, f.count());
-                    ui.painter().text(
-                        rect.left_center() + Vec2::new(14.0 + 14.0 * depth.saturating_sub(1) as f32, 0.0),
-                        egui::Align2::LEFT_CENTER,
-                        label,
-                        FontId::proportional(14.0),
-                        if sel { Color32::BLACK } else { Color32::from_gray(50) },
-                    );
+                    let indent = 14.0 + 14.0 * depth.saturating_sub(1) as f32;
+                    if self.renaming.as_ref().is_some_and(|r| r.path == path) {
+                        self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(indent - 4.0, 3.0), rect.max - Vec2::new(8.0, 3.0)));
+                        continue;
+                    }
+                    let label = format!("{}  ({count})", if depth == 0 { "All notes" } else { &name });
+                    ui.painter().text(rect.left_center() + Vec2::new(indent, 0.0), egui::Align2::LEFT_CENTER, label, FontId::proportional(14.0), if sel { Color32::BLACK } else { Color32::from_gray(50) });
+                    // The opened folder itself is not renamed from here: it is where the library starts.
+                    if depth > 0 {
+                        if resp.double_clicked() {
+                            self.start_rename(path.clone(), true, &name);
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Rename…").clicked() {
+                                self.start_rename(path.clone(), true, &name);
+                                ui.close();
+                            }
+                        });
+                    }
                     if resp.clicked() {
-                        picked = Some((f.path.clone(), f.notes.first().map(|n| n.path.clone())));
+                        picked = Some((path.clone(), first));
                     }
                 }
                 if let Some((folder, note)) = picked {
@@ -572,8 +857,21 @@ impl App {
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
                     }
+                    if self.renaming.as_ref().is_some_and(|r| r.path == n.path) {
+                        self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(8.0, 4.0)));
+                        continue;
+                    }
                     ui.painter().text(rect.left_center() + Vec2::new(14.0, 0.0), egui::Align2::LEFT_CENTER, &n.title, FontId::proportional(14.0), Color32::from_gray(30));
-                    if resp.on_hover_text(n.path.display().to_string()).clicked() {
+                    if resp.double_clicked() {
+                        self.start_rename(n.path.clone(), false, &n.title);
+                    }
+                    resp.context_menu(|ui| {
+                        if ui.button("Rename…").clicked() {
+                            self.start_rename(n.path.clone(), false, &n.title);
+                            ui.close();
+                        }
+                    });
+                    if resp.on_hover_text(format!("{}\nDouble-click to rename", n.path.display())).clicked() {
                         self.select(ctx, n.path.clone());
                     }
                 }
@@ -581,14 +879,72 @@ impl App {
         });
     }
 
+    fn start_rename(&mut self, path: PathBuf, folder: bool, name: &str) {
+        self.renaming = Some(Renaming { path, folder, text: name.to_string(), focus: true });
+    }
+
+    /// The name being edited, in place of its row: Enter renames, Escape leaves it as it was.
+    fn rename_field(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let Some(r) = self.renaming.as_mut() else { return };
+        let resp = ui.put(rect, egui::TextEdit::singleline(&mut r.text).font(FontId::proportional(14.0)));
+        if std::mem::take(&mut r.focus) {
+            resp.request_focus();
+            // Select the whole name, ready to be typed over.
+            if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), resp.id) {
+                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(r.text.chars().count()));
+                state.cursor.set_char_range(Some(all));
+                state.store(ui.ctx(), resp.id);
+            }
+        }
+        if resp.lost_focus() {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.renaming = None;
+            } else {
+                self.commit_rename();
+            }
+        }
+    }
+
+    fn commit_rename(&mut self) {
+        let Some(r) = self.renaming.take() else { return };
+        let follows_open = self.open.as_ref().is_some_and(|s| s.path == r.path || (r.folder && s.path.starts_with(&r.path)));
+        if follows_open {
+            self.commit_typing();
+            self.save_now(); // the note is written before it moves
+        }
+        let result = if r.folder { crate::files::rename_folder(&r.path, &r.text) } else { crate::files::rename_note(&r.path, &r.text) };
+        match result {
+            Ok(new) => {
+                let moved = |p: &Path| p.strip_prefix(&r.path).ok().map(|rest| if rest.as_os_str().is_empty() { new.clone() } else { new.join(rest) });
+                if let Some(p) = self.selected.as_deref().and_then(moved) {
+                    self.selected = Some(p);
+                }
+                if let Some(p) = moved(&self.folder) {
+                    self.folder = p;
+                }
+                if let Some(shown) = self.open.as_mut() {
+                    if let Some(p) = moved(&shown.path) {
+                        shown.session.moved(Box::new(FileStore::new(&p)));
+                        shown.path = p;
+                    }
+                }
+                self.lib = scan(&self.root);
+                self.status.clear();
+            }
+            Err(e) => self.status = format!("Cannot rename: {e}"),
+        }
+    }
+
     fn canvas(&mut self, root: &mut egui::Ui) {
         let status = self.status.clone();
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(0xe6, 0xe6, 0xe6))).show(root, |ui| {
             if !status.is_empty() {
-                ui.label(egui::RichText::new(format!("  {status}")).color(Color32::from_rgb(0xa4, 0x26, 0x2c)));
+                // Confirmations in green, everything else is a problem to see to.
+                let good = status.starts_with("Conflict settled") || status.starts_with("Your version is saved");
+                ui.label(egui::RichText::new(format!("  {status}")).color(if good { Color32::from_rgb(0x1e, 0x7a, 0x34) } else { Color32::from_rgb(0xa4, 0x26, 0x2c) }));
             }
-            let Some(shown) = self.open.as_mut() else {
-                ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Choose a folder with your notes: File → Open folder (view mode), or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this folder yet.\nThis view updates as soon as one arrives." } else { "Pick a page on the left." }).size(16.0).color(Color32::from_gray(90))));
+            let Some(shown) = self.open.as_ref() else {
+                ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Choose a folder with your notes: File → Open folder, or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this folder yet.\nThis view updates as soon as one arrives." } else { "Pick a page on the left." }).size(16.0).color(Color32::from_gray(90))));
                 return;
             };
             // Everything on the canvas scales with the zoom, so zooming about a point is exact.
@@ -601,6 +957,9 @@ impl App {
             let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
             let area = resp.rect;
             self.canvas_rect = area;
+            // Editing: selecting, moving, resizing, typing. Decides whether a drag scrolls.
+            let pan = self.edit_input(&resp, ui);
+            let typing = ui.ctx().memory(|m| m.focused().is_some());
             {
                 // Input: wheel and touchpad scroll, Ctrl+wheel and pinch zoom about the pointer,
                 // dragging with a fling, and the page keys.
@@ -644,18 +1003,25 @@ impl App {
                         let _ = pinch.feed(e);
                     }
                 }
-                if resp.dragged_by(egui::PointerButton::Primary) || resp.dragged_by(egui::PointerButton::Middle) {
+                if (pan && resp.dragged_by(egui::PointerButton::Primary)) || resp.dragged_by(egui::PointerButton::Middle) {
                     let d = resp.drag_delta();
                     view.drag([d.x, d.y], now);
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 } else if resp.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                    ui.ctx().set_cursor_icon(match self.tool {
+                        Tool::Hand => egui::CursorIcon::Grab,
+                        Tool::Lasso => egui::CursorIcon::Crosshair,
+                        Tool::Text => egui::CursorIcon::Text,
+                    });
                 }
                 if resp.drag_stopped() {
                     view.release(now);
                 }
                 let mid = [area.width() / 2.0, area.height() / 2.0];
                 ui.input_mut(|i| {
+                    if typing {
+                        return; // the keys are the text field's
+                    }
                     use egui::{Key, Modifiers as M};
                     if i.consume_key(M::NONE, Key::PageDown) || i.consume_key(M::NONE, Key::Space) { view.page(1.0) }
                     if i.consume_key(M::NONE, Key::PageUp) || i.consume_key(M::SHIFT, Key::Space) { view.page(-1.0) }
@@ -673,8 +1039,11 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
+            let Some(shown) = self.open.as_mut() else { return };
             let painter = painter.with_clip_rect(area);
             let off = self.view.offset;
+            let mut layout = Vec::with_capacity(shown.note.pages.len());
+            self.scale = s;
             let x0 = area.min.x + ((area.width() - cw) / 2.0).max(0.0) - off[0];
             let origin = Pos2::new(x0 + margin, area.min.y - off[1]);
             // Title and date, the way OneNote heads a page.
@@ -729,6 +1098,17 @@ impl App {
                         shown.pdf_tex.insert(done.page, (done.width, tex));
                     }
                 }
+                let typing_item = self.typing.as_ref().and_then(|t| t.index.map(|i| (t.page, i)));
+                let (mv_page, mv_shift) = match &self.gesture {
+                    Some(Gesture::Move { page, delta, .. }) => (Some(*page), Vec2::new(delta[0] as f32 * s, delta[1] as f32 * s)),
+                    _ => (None, Vec2::ZERO),
+                };
+                let resizing = match &self.gesture {
+                    Some(Gesture::Resize { page, item, rect, .. }) => Some((*page, *item, *rect)),
+                    _ => None,
+                };
+                let sel_items: Vec<usize> = self.sel.as_ref().map(|x| x.items.clone()).unwrap_or_default();
+                let sel_page = self.sel.as_ref().map(|x| x.page);
                 for (pi, page) in shown.note.pages.iter().enumerate() {
                     // The paper (the page and its margins) and, inside it, the page's own content box,
                     // where its content and its PDF page are (PageMargins.kt: margins add paper outside).
@@ -736,6 +1116,7 @@ impl App {
                     let paper = Rect::from_min_size(Pos2::new(origin.x, y), Vec2::new((page.width as f32 + ml + mr) * s, (page.height as f32 + mt + mb) * s));
                     let rect = Rect::from_min_size(paper.min + Vec2::new(ml * s, mt * s), Vec2::new(page.width as f32 * s, page.height as f32 * s));
                     y += paper.height() + gap;
+                    layout.push(rect);
                     if !paper.intersects(clip) {
                         continue;
                     }
@@ -774,9 +1155,15 @@ impl App {
                             }
                         }
                     }
-                    let at = |p: [f64; 2]| Pos2::new(rect.min.x + p[0] as f32 * s, rect.min.y + p[1] as f32 * s);
                     let page_painter = painter.with_clip_rect(paper.intersect(clip));
+                    let page_rect = rect;
                     for (ii, item) in page.items.iter().enumerate() {
+                        if typing_item == Some((pi, ii)) {
+                            continue; // drawn by the text field over it
+                        }
+                        // Items being dragged are drawn where they are going.
+                        let rect = if mv_page == Some(pi) && sel_page == Some(pi) && sel_items.contains(&ii) { page_rect.translate(mv_shift) } else { page_rect };
+                        let at = |p: [f64; 2]| Pos2::new(rect.min.x + p[0] as f32 * s, rect.min.y + p[1] as f32 * s);
                         match item {
                             Item::Stroke(st) => {
                                 let b = shown.ink_bounds[pi][ii];
@@ -840,7 +1227,8 @@ impl App {
                                     let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
                                     Some(ui.ctx().load_texture(img.asset.clone(), ci, egui::TextureOptions::LINEAR))
                                 });
-                                let r = Rect::from_min_size(at([img.rect[0], img.rect[1]]), Vec2::new(img.rect[2] as f32 * s, img.rect[3] as f32 * s));
+                                let ir = resizing.filter(|(p, i, _)| *p == pi && *i == ii).map_or(img.rect, |x| x.2);
+                                let r = Rect::from_min_size(at([ir[0], ir[1]]), Vec2::new(ir[2] as f32 * s, ir[3] as f32 * s));
                                 match tex {
                                     Some(t) => {
                                         let turn = img.angle as f32 + img.orientation as f32 * std::f32::consts::FRAC_PI_2;
@@ -860,8 +1248,10 @@ impl App {
                             Item::Unknown(_) => {}
                         }
                     }
+                    chrome(&page_painter, shown, &self.sel, &self.gesture, self.hot_conflict, pi, page_rect, s);
                 }
             }
+            self.layout = layout;
             // Thin scroll position bars, as the xnotes app shows them.
             let bar = Color32::from_black_alpha(if resp.hovered() || self.view.moving() { 90 } else { 40 });
             if ch > area.height() {
@@ -890,7 +1280,7 @@ impl App {
         let r = egui::Modal::new(egui::Id::unique("open-folder")).show(ctx, |ui| {
             ui.set_width(560.0);
             ui.set_max_width(560.0);
-            ui.heading("Open folder or note (view mode)");
+            ui.heading("Open folder or note");
             ui.horizontal_wrapped(|ui| {
                 for (label, path) in &places {
                     if ui.selectable_label(b.dir == *path, label).clicked() {
@@ -1040,4 +1430,559 @@ fn pdf_key(path: &Path, bytes: &[u8]) -> u64 {
 /// [v] rounded to the nearest quarter octave (steps of 2^(1/4) ≈ 19 %).
 fn quarter_octave(v: f32) -> f32 {
     if v.is_finite() && v > 0.0 { 2f32.powf((v.log2() * 4.0).round() / 4.0) } else { 1.0 }
+}
+
+/// What a kind of item is called in the conflict panel.
+fn kind_name(v: Option<&serde_json::Value>) -> &'static str {
+    match v.map(crate::doc::kind).unwrap_or("") {
+        "stroke" => "ink",
+        "text" => "text box",
+        "image" => "picture",
+        "shape" | "glyphs" | "fill" => "shape",
+        "tape" => "tape",
+        "audio" => "recording",
+        _ => "item",
+    }
+}
+
+/// An item's box `[x0, y0, x1, y1]` in content px, ink width included.
+fn item_box(shown: &Shown, page: usize, i: usize) -> Option<[f64; 4]> {
+    if let Some(Some(_)) = shown.ink.get(page).and_then(|p| p.get(i)) {
+        let b = shown.ink_bounds[page][i];
+        return Some([b[0] as f64, b[1] as f64, b[2] as f64, b[3] as f64]);
+    }
+    if let Some(Item::Image(img)) = shown.note.pages.get(page).and_then(|p| p.items.get(i)) {
+        let c = crate::select::image_corners(img.rect, img.angle + img.orientation as f64 * std::f64::consts::FRAC_PI_2);
+        return Some(c.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]));
+    }
+    let v = shown.session.doc().items(page).get(i)?;
+    let b = crate::doc::bbox(v)?;
+    let pad = v.get("stroke_width").and_then(serde_json::Value::as_f64).unwrap_or(0.0) / 2.0;
+    Some([b[0] - pad, b[1] - pad, b[0] + b[2] + pad, b[1] + b[3] + pad])
+}
+
+fn union(boxes: impl Iterator<Item = [f64; 4]>) -> Option<[f64; 4]> {
+    boxes.reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+}
+
+/// A free name for a copy of [path]: "Name (my version).xnote", then "(my version 2)", ….
+fn copy_path(path: &Path) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    (1..)
+        .map(|n| path.with_file_name(if n == 1 { format!("{stem} (my version).xnote") } else { format!("{stem} (my version {n}).xnote") }))
+        .find(|p| !p.exists())
+        .expect("some name is free")
+}
+
+impl App {
+    /// The page under screen point [pos], and the point in its content px. Points beside a page
+    /// belong to the nearest one.
+    fn page_at(&self, pos: Pos2) -> Option<(usize, [f64; 2])> {
+        let s = self.scale;
+        let (i, r) = self.layout.iter().enumerate().min_by(|(_, a), (_, b)| {
+            let d = |r: &Rect| if pos.y < r.min.y { r.min.y - pos.y } else if pos.y > r.max.y { pos.y - r.max.y } else { 0.0 };
+            d(a).total_cmp(&d(b))
+        })?;
+        Some((i, [((pos.x - r.min.x) / s) as f64, ((pos.y - r.min.y) / s) as f64]))
+    }
+
+    /// Where something inserted without a place goes: the middle of the view.
+    fn insert_point(&self, at: Option<Pos2>) -> Option<(usize, [f64; 2])> {
+        let at = at.filter(|p| self.canvas_rect.contains(*p)).unwrap_or(self.canvas_rect.center());
+        self.page_at(at)
+    }
+
+    fn page_width(&self, page: usize) -> f64 {
+        self.open.as_ref().and_then(|s| s.note.pages.get(page)).map_or(1240.0, |p| p.width)
+    }
+
+    fn insert_png(&mut self, png: Vec<u8>, w: u32, h: u32, at: Option<Pos2>) {
+        let Some((page, c)) = self.insert_point(at) else {
+            self.status = "Open a note to put the picture in".into();
+            return;
+        };
+        let Some(shown) = self.open.as_ref() else { return };
+        let (ops, index) = crate::editor::image_ops(shown.session.doc(), page, png, w, h, c);
+        if self.edit(ops) {
+            self.sel = Some(Selection { page, items: vec![index] });
+        }
+    }
+
+    fn insert_picture_file(&mut self, path: &Path, at: Option<Pos2>) {
+        match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| crate::editor::to_png(&b)) {
+            Ok((png, w, h)) => self.insert_png(png, w, h, at),
+            Err(e) => self.status = format!("{}: {e}", path.display()),
+        }
+    }
+
+    /// Insert picture: the desktop's file dialog, on a thread.
+    fn ask_picture(&mut self) {
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
+            self.status = "No desktop file dialog here: drop a picture file onto the page, or paste one with Ctrl+V".into();
+            return;
+        }
+        let (tx, rx) = channel();
+        let start = self.folder.clone();
+        std::thread::spawn(move || {
+            let p = rfd::FileDialog::new().set_directory(start).set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "PNG", "JPG", "JPEG", "WEBP"]).pick_file();
+            let _ = tx.send(p);
+        });
+        self.picture_dialog = Some(rx);
+    }
+
+    /// Pasted text that is not a picture's file: a new text box in the middle of the view.
+    fn paste_text(&mut self, text: &str, at: Option<Pos2>) {
+        let Some((page, c)) = self.insert_point(at) else { return };
+        let width = (self.page_width(page) - c[0]).clamp(200.0, 900.0);
+        let item = crate::doc::text_item(c, width, text.trim_end(), 13.0, [0, 0, 0, 255]);
+        let Some(shown) = self.open.as_ref() else { return };
+        let index = shown.session.doc().items(page).len();
+        if self.edit(vec![crate::ops::Op::Add { page, at: index, item }]) {
+            self.sel = Some(Selection { page, items: vec![index] });
+        }
+    }
+
+    fn delete_selection(&mut self) {
+        let (Some(sel), Some(shown)) = (self.sel.take(), self.open.as_ref()) else { return };
+        let ops = crate::editor::delete_ops(shown.session.doc(), sel.page, &sel.items);
+        self.edit(ops);
+    }
+
+    /// Keys and clipboard while no text field has the keyboard.
+    fn edit_keys(&mut self, ctx: &egui::Context) {
+        if ctx.memory(|m| m.focused().is_some()) || self.open.is_none() {
+            return;
+        }
+        let events = ctx.input(|i| i.events.clone());
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        for e in events {
+            match e {
+                egui::Event::PasteImage(img) => {
+                    let [w, h] = img.resolution();
+                    let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+                    match crate::editor::png(&rgba, w as u32, h as u32) {
+                        Ok(png) => self.insert_png(png, w as u32, h as u32, pointer),
+                        Err(e) => self.status = format!("Cannot paste the picture: {e}"),
+                    }
+                }
+                egui::Event::Paste(text) => match crate::editor::pasted_path(&text) {
+                    Some(p) if crate::editor::is_picture(&p) => self.insert_picture_file(&p, pointer),
+                    _ if !text.trim().is_empty() => self.paste_text(&text, pointer),
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        use egui::{Key, Modifiers as M};
+        let (mut undo, mut redo, mut delete, mut escape) = (false, false, false, false);
+        let mut tool = None;
+        ctx.input_mut(|i| {
+            redo = i.consume_key(M::COMMAND | M::SHIFT, Key::Z) || i.consume_key(M::COMMAND, Key::Y);
+            undo = i.consume_key(M::COMMAND, Key::Z);
+            delete = i.consume_key(M::NONE, Key::Delete) || i.consume_key(M::NONE, Key::Backspace);
+            escape = i.consume_key(M::NONE, Key::Escape);
+            for (k, t) in [(Key::H, Tool::Hand), (Key::L, Tool::Lasso), (Key::T, Tool::Text)] {
+                if i.consume_key(M::NONE, k) {
+                    tool = Some(t);
+                }
+            }
+        });
+        if undo {
+            self.undo_redo(true);
+        }
+        if redo {
+            self.undo_redo(false);
+        }
+        if delete {
+            self.delete_selection();
+        }
+        if escape {
+            self.sel = None;
+            self.gesture = None;
+        }
+        if let Some(t) = tool {
+            self.tool = t;
+        }
+    }
+
+    /// Start typing into a text box: [index] an existing one on [page], or a new one at [pos].
+    fn start_typing(&mut self, page: usize, index: Option<usize>, pos: [f64; 2]) {
+        self.commit_typing();
+        let Some(shown) = self.open.as_ref() else { return };
+        let width = (self.page_width(page) - pos[0]).clamp(160.0, 700.0);
+        let mut t = Typing { page, index: None, original: None, pos, width, text: String::new(), point_size: 13.0, rgba: [0, 0, 0, 255] };
+        if let Some(i) = index {
+            let v = shown.session.doc().items(page).get(i).cloned();
+            if let (Some(v), Some(Item::Text(tx))) = (v, shown.note.pages.get(page).and_then(|p| p.items.get(i))) {
+                t = Typing { page, index: Some(i), original: Some(v), pos: [tx.x, tx.y], width: tx.width, text: tx.text.clone(), point_size: tx.point_size, rgba: tx.rgba };
+            }
+        }
+        self.typing = Some(t);
+        self.typing_focus = true;
+        self.sel = None;
+    }
+
+    /// Put what was typed into the note.
+    fn commit_typing(&mut self) {
+        let Some(t) = self.typing.take() else { return };
+        let empty = t.text.trim().is_empty();
+        let ops = match (t.index, t.original) {
+            (Some(at), Some(old)) if empty => vec![crate::ops::Op::Remove { page: t.page, at, item: old }],
+            (Some(at), Some(old)) => {
+                if old.get("text").and_then(serde_json::Value::as_str) == Some(t.text.as_str()) {
+                    return;
+                }
+                let new = crate::doc::with_text(&old, &t.text);
+                vec![crate::ops::Op::Replace { page: t.page, at, old, new }]
+            }
+            _ if empty => return,
+            _ => {
+                let Some(shown) = self.open.as_ref() else { return };
+                let at = shown.session.doc().items(t.page).len();
+                vec![crate::ops::Op::Add { page: t.page, at, item: crate::doc::text_item(t.pos, t.width, &t.text, t.point_size, t.rgba) }]
+            }
+        };
+        self.edit(ops);
+    }
+
+    /// The text box being typed into, over the page.
+    fn typing_box(&mut self, ctx: &egui::Context) {
+        let Some(t) = self.typing.as_mut() else { return };
+        let Some(r) = self.layout.get(t.page) else { return };
+        let s = self.scale;
+        let at = r.min + Vec2::new(t.pos[0] as f32 * s, t.pos[1] as f32 * s);
+        let size = (t.point_size * 150.0 / 72.0) as f32 * s;
+        let mono = t.original.as_ref().and_then(|o| o.get("font_face")).is_none() && t.original.is_some();
+        let font = if mono { FontId::monospace(size) } else { FontId::proportional(size) };
+        let mut lost = false;
+        let focus = std::mem::take(&mut self.typing_focus);
+        let w = t.width as f32 * s;
+        egui::Area::new(egui::Id::unique("onecoat-typing")).fixed_pos(at).order(egui::Order::Foreground).default_width(w).constrain(false).show(ctx, |ui| {
+            // Exactly the box's width, so the text wraps where it will be drawn.
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            let edit = egui::TextEdit::multiline(&mut t.text)
+                .font(font)
+                .text_color(color(t.rgba))
+                .desired_width(w)
+                .desired_rows(1)
+                .frame(egui::Frame::NONE)
+                .margin(egui::Margin::ZERO)
+                .background_color(Color32::TRANSPARENT);
+            let resp = ui.add(edit);
+            let frame = resp.rect.expand(3.0);
+            ui.painter().add(Shape::dashed_line(&[frame.left_top(), frame.right_top(), frame.right_bottom(), frame.left_bottom(), frame.left_top()], Stroke::new(1.0, ACCENT), 4.0, 3.0));
+            if focus {
+                resp.request_focus();
+            }
+            lost = resp.lost_focus();
+        });
+        if lost {
+            self.commit_typing();
+        }
+    }
+
+    /// The conflict panel: shown while the open note waits for the user to settle a conflict
+    /// with another device's version (src/sync).
+    fn conflict_panel(&mut self, root: &mut egui::Ui) {
+        let Some(shown) = self.open.as_ref() else { return };
+        let conflicts = shown.session.conflicts().to_vec();
+        if conflicts.is_empty() {
+            self.hot_conflict = None;
+            return;
+        }
+        self.choices.resize(conflicts.len(), Choice::Mine);
+        let mut apply = false;
+        let mut both = false;
+        self.hot_conflict = None;
+        egui::Panel::right("conflicts").default_size(320.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xfd, 0xf6, 0xe3)).inner_margin(12)).show(root, |ui| {
+            ui.label(egui::RichText::new("Changed on another device too").strong().size(16.0));
+            ui.add_space(4.0);
+            ui.label("While you edited, this note was also changed elsewhere. Everything that could be combined was combined. For each item below, choose which version to keep.");
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().max_height(ui.available_height() - 90.0).show(ui, |ui| {
+                for (i, c) in conflicts.iter().enumerate() {
+                    let what = kind_name(c.mine.as_ref().or(c.theirs.as_ref()).or(c.base.as_ref()));
+                    let how = match (&c.mine, &c.theirs) {
+                        (Some(_), Some(_)) if c.base.is_none() => "added here, its page is gone there",
+                        (Some(_), Some(_)) => "changed here and there",
+                        (None, Some(_)) => "deleted here, changed there",
+                        (Some(_), None) if c.base.is_none() => "added here, its page is gone there",
+                        (Some(_), None) => "changed here, deleted there",
+                        (None, None) => "deleted on both",
+                    };
+                    let resp = ui.group(|ui| {
+                        ui.label(egui::RichText::new(format!("Page {}: {what}", c.page + 1)).strong());
+                        ui.label(egui::RichText::new(how).color(Color32::from_gray(90)));
+                        ui.horizontal(|ui| {
+                            ui.radio_value(&mut self.choices[i], Choice::Mine, egui::RichText::new("Yours").color(Color32::from_rgb(0xd0, 0x6a, 0x00)));
+                            ui.radio_value(&mut self.choices[i], Choice::Theirs, egui::RichText::new("Theirs").color(Color32::from_rgb(0x15, 0x65, 0xc0)));
+                        });
+                    });
+                    if resp.response.hovered() || ui.rect_contains_pointer(resp.response.rect) {
+                        self.hot_conflict = Some(i);
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            if ui.button(egui::RichText::new("Keep the chosen versions").strong()).clicked() {
+                apply = true;
+            }
+            if ui.button("Keep both: save yours as a copy").on_hover_text("Your whole version goes to a new note next to this one; this note becomes the other device's version").clicked() {
+                both = true;
+            }
+        });
+        if apply {
+            let outcome = self.open.as_mut().map(|s| s.session.resolve(&self.choices.clone()));
+            self.choices.clear();
+            if let Some(o) = outcome {
+                self.after_sync(o);
+                self.ink_gen += 1;
+                let g = self.ink_gen;
+                if let Some(s) = self.open.as_mut() {
+                    s.reshape(None, g);
+                }
+                self.status = "Conflict settled and saved".into();
+            }
+        }
+        if both {
+            let Some(shown) = self.open.as_mut() else { return };
+            let copy = copy_path(&shown.path);
+            let outcome = shown.session.keep_both(&mut FileStore::new(&copy));
+            let failed = matches!(outcome, Outcome::Error(_));
+            self.after_sync(outcome);
+            if !failed {
+                self.choices.clear();
+                self.status = format!("Your version is saved as \"{}\"", copy.file_stem().unwrap_or_default().to_string_lossy());
+                self.lib = scan(&self.root);
+            }
+        }
+    }
+}
+
+const YOURS: Color32 = Color32::from_rgb(0xd0, 0x6a, 0x00);
+const THEIRS: Color32 = Color32::from_rgb(0x15, 0x65, 0xc0);
+/// Screen points from an image's corner within which a press grabs its resize handle.
+const HANDLE: f32 = 9.0;
+
+fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
+    let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+    p.add(Shape::dashed_line(&pts, stroke, 5.0, 4.0));
+}
+
+/// The selection's box on screen, its resize handles (one picture selected), the lasso being
+/// drawn, and the items in conflict, for page [pi] whose content box is [rect].
+#[allow(clippy::too_many_arguments)]
+fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &Option<Gesture>, hot: Option<usize>, pi: usize, rect: Rect, s: f32) {
+    let to = |b: [f64; 4]| Rect::from_min_max(Pos2::new(rect.min.x + b[0] as f32 * s, rect.min.y + b[1] as f32 * s), Pos2::new(rect.min.x + b[2] as f32 * s, rect.min.y + b[3] as f32 * s));
+    if let Some(sel) = sel.as_ref().filter(|x| x.page == pi) {
+        let (shift, resized) = match gesture {
+            Some(Gesture::Move { delta, .. }) => (Vec2::new(delta[0] as f32 * s, delta[1] as f32 * s), None),
+            Some(Gesture::Resize { rect: r, .. }) => (Vec2::ZERO, Some(*r)),
+            _ => (Vec2::ZERO, None),
+        };
+        let b = match resized {
+            Some(r) => Some([r[0], r[1], r[0] + r[2], r[1] + r[3]]),
+            None => union(sel.items.iter().filter_map(|&i| item_box(shown, pi, i))),
+        };
+        if let Some(b) = b {
+            let r = to(b).expand(4.0).translate(shift);
+            dashed_rect(p, r, Stroke::new(1.2, ACCENT));
+            if single_image(shown, sel).is_some() {
+                for c in [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()] {
+                    p.rect(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, Color32::WHITE, Stroke::new(1.2, ACCENT), StrokeKind::Middle);
+                }
+            }
+        }
+    }
+    if let Some(Gesture::Lasso { page, points }) = gesture {
+        if *page == pi && points.len() > 1 {
+            let pts: Vec<Pos2> = points.iter().map(|q| Pos2::new(rect.min.x + q[0] as f32 * s, rect.min.y + q[1] as f32 * s)).collect();
+            p.add(Shape::dashed_line(&pts, Stroke::new(1.3, ACCENT), 6.0, 4.0));
+        }
+    }
+    // Conflicts: theirs where it is on the page, yours where you had it.
+    for (i, c) in shown.session.conflicts().iter().enumerate() {
+        let page = c.page.min(shown.note.pages.len().saturating_sub(1));
+        if page != pi {
+            continue;
+        }
+        let w = if hot == Some(i) { 2.5 } else { 1.2 };
+        if let Some(t) = &c.theirs {
+            if let Some(b) = crate::doc::bbox(t) {
+                let r = to([b[0], b[1], b[0] + b[2], b[1] + b[3]]).expand(6.0);
+                p.rect_stroke(r, 2.0, Stroke::new(w, THEIRS), StrokeKind::Outside);
+                p.text(r.left_top() - Vec2::new(0.0, 2.0), egui::Align2::LEFT_BOTTOM, "theirs", FontId::proportional(11.0), THEIRS);
+            }
+        }
+        if let Some(m) = &c.mine {
+            if let Some(b) = crate::doc::bbox(m) {
+                let r = to([b[0], b[1], b[0] + b[2], b[1] + b[3]]).expand(9.0);
+                dashed_rect(p, r, Stroke::new(w, YOURS));
+                p.text(r.right_bottom() + Vec2::new(0.0, 2.0), egui::Align2::RIGHT_TOP, "yours", FontId::proportional(11.0), YOURS);
+            }
+        }
+    }
+}
+
+/// The selected item when the selection is exactly one picture, with its box.
+fn single_image(shown: &Shown, sel: &Selection) -> Option<(usize, [f64; 4])> {
+    let [i] = sel.items[..] else { return None };
+    match shown.note.pages.get(sel.page)?.items.get(i)? {
+        Item::Image(img) => Some((i, img.rect)),
+        _ => None,
+    }
+}
+
+impl App {
+    /// [pos] in the content px of [page] (even outside it).
+    fn to_page(&self, page: usize, pos: Pos2) -> [f64; 2] {
+        let r = self.layout.get(page).copied().unwrap_or(Rect::ZERO);
+        [((pos.x - r.min.x) / self.scale) as f64, ((pos.y - r.min.y) / self.scale) as f64]
+    }
+
+    /// The pointer on the page canvas: start, follow and finish gestures; clicks select and start
+    /// typing. Returns whether a primary-button drag should scroll the page instead.
+    fn edit_input(&mut self, resp: &egui::Response, ui: &egui::Ui) -> bool {
+        if self.open.as_ref().is_none_or(|s| !s.session.conflicts().is_empty()) {
+            self.gesture = None;
+            return true; // nothing is edited while a conflict waits for an answer
+        }
+        let pos = resp.interact_pointer_pos().or(resp.hover_pos());
+        if resp.drag_started_by(egui::PointerButton::Primary) {
+            let origin = ui.input(|i| i.pointer.press_origin()).or(pos);
+            self.gesture = origin.and_then(|o| self.begin_gesture(o));
+        }
+        if let (Some(p), true) = (pos, resp.dragged_by(egui::PointerButton::Primary)) {
+            self.follow_gesture(p, ui.input(|i| i.modifiers.shift));
+        }
+        if resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down())) {
+            self.finish_gesture();
+        }
+        if let Some(p) = pos {
+            if resp.double_clicked() {
+                self.click(p, true);
+            } else if resp.clicked() {
+                self.click(p, false);
+            }
+        }
+        self.gesture.is_none() && self.tool != Tool::Lasso
+    }
+
+    fn begin_gesture(&mut self, at: Pos2) -> Option<Gesture> {
+        let (page, c) = self.page_at(at)?;
+        let shown = self.open.as_ref()?;
+        if let Some(sel) = self.sel.as_ref().filter(|x| x.page == page) {
+            // A picture's corner handle: resize it.
+            if let Some((item, r)) = single_image(shown, sel) {
+                let corners = [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]];
+                let grab = (HANDLE + 4.0) / self.scale;
+                if let Some(corner) = corners.iter().position(|k| (k[0] - c[0]).abs() as f32 <= grab && (k[1] - c[1]).abs() as f32 <= grab) {
+                    return Some(Gesture::Resize { page, item, corner, rect: r });
+                }
+            }
+            // Inside the selection's box: move it.
+            let pad = 6.0 / self.scale as f64;
+            if let Some(b) = union(sel.items.iter().filter_map(|&i| item_box(shown, page, i))) {
+                if c[0] >= b[0] - pad && c[0] <= b[2] + pad && c[1] >= b[1] - pad && c[1] <= b[3] + pad {
+                    return Some(Gesture::Move { page, from: c, delta: [0.0, 0.0] });
+                }
+            }
+        }
+        match self.tool {
+            Tool::Lasso => {
+                self.sel = None;
+                Some(Gesture::Lasso { page, points: vec![c] })
+            }
+            // The hand scrolls; the text tool too, when dragged.
+            Tool::Hand | Tool::Text => None,
+        }
+    }
+
+    fn follow_gesture(&mut self, p: Pos2, free: bool) {
+        let page = match &self.gesture {
+            Some(Gesture::Lasso { page, .. } | Gesture::Move { page, .. } | Gesture::Resize { page, .. }) => *page,
+            None => return,
+        };
+        let c = self.to_page(page, p);
+        let min_step = 2.0 / self.scale as f64;
+        let original = match &self.gesture {
+            Some(Gesture::Resize { item, .. }) => self.open.as_ref().and_then(|s| match s.note.pages.get(page)?.items.get(*item)? {
+                Item::Image(img) => Some(img.rect),
+                _ => None,
+            }),
+            _ => None,
+        };
+        match &mut self.gesture {
+            Some(Gesture::Lasso { points, .. }) => {
+                if points.last().is_none_or(|l| (l[0] - c[0]).hypot(l[1] - c[1]) >= min_step) {
+                    points.push(c);
+                }
+            }
+            Some(Gesture::Move { from, delta, .. }) => *delta = [c[0] - from[0], c[1] - from[1]],
+            Some(Gesture::Resize { corner, rect, .. }) => {
+                if let Some(o) = original {
+                    *rect = crate::select::resize(o, *corner, c, !free);
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn finish_gesture(&mut self) {
+        let Some(g) = self.gesture.take() else { return };
+        let Some(shown) = self.open.as_ref() else { return };
+        let doc = shown.session.doc();
+        match g {
+            Gesture::Lasso { page, points } => {
+                let items = shown.note.pages.get(page).map(|p| crate::select::lasso(&p.items, doc.items(page), &points)).unwrap_or_default();
+                self.sel = (!items.is_empty()).then_some(Selection { page, items });
+            }
+            Gesture::Move { page, delta, .. } => {
+                if delta[0].abs() + delta[1].abs() > 1e-3 {
+                    if let Some(sel) = self.sel.clone() {
+                        let ops = crate::editor::move_ops(doc, page, &sel.items, delta[0], delta[1]);
+                        self.edit(ops);
+                    }
+                }
+            }
+            Gesture::Resize { page, item, rect, .. } => {
+                if let Some(old) = doc.items(page).get(item).cloned() {
+                    let new = crate::doc::with_rect(&old, rect);
+                    if new != old {
+                        self.edit(vec![crate::ops::Op::Replace { page, at: item, old, new }]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A click: select what is under it (the hand and the lasso), or write there (the text tool,
+    /// or a double click on a text box).
+    fn click(&mut self, at: Pos2, double: bool) {
+        let typing_before = self.typing.is_some();
+        self.commit_typing();
+        let Some((page, c)) = self.page_at(at) else { return };
+        let Some(shown) = self.open.as_ref() else { return };
+        let Some(p) = shown.note.pages.get(page) else { return };
+        let values = shown.session.doc().items(page);
+        let hit = crate::select::hit(&p.items, values, c, 6.0 / self.scale as f64);
+        let is_text = |i: usize| matches!(p.items.get(i), Some(Item::Text(_)));
+        match (self.tool, hit) {
+            (Tool::Text, Some(i)) if is_text(i) => self.start_typing(page, Some(i), c),
+            (Tool::Text, _) => {
+                // A click that only ends typing does not open another box.
+                if !typing_before {
+                    self.start_typing(page, None, c);
+                }
+            }
+            (_, Some(i)) if double && is_text(i) => self.start_typing(page, Some(i), c),
+            (_, Some(i)) => {
+                let mut items = vec![i];
+                crate::select::with_groups(values, &mut items);
+                self.sel = Some(Selection { page, items });
+            }
+            (_, None) => self.sel = None,
+        }
+    }
 }

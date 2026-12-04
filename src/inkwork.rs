@@ -14,12 +14,15 @@ pub enum Built {
     Coverage(Coverage),
 }
 
+/// Per page, per item; each page shared on its own, so an edit replaces only the pages it touched.
+pub type Pages<T> = Arc<Vec<Arc<Vec<T>>>>;
+
 /// Build the strokes in [order] (page, item) at [px] content px per screen pixel.
 pub struct Job {
     pub gen: u64,
     pub px: f32,
-    pub ribbons: Arc<Vec<Vec<Option<Ribbon>>>>,
-    pub translucent: Arc<Vec<Vec<bool>>>,
+    pub ribbons: Pages<Option<Ribbon>>,
+    pub translucent: Pages<bool>,
     pub order: Vec<(usize, usize)>,
 }
 

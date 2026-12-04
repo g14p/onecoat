@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A note open for editing: its manifest as JSON, so every field this program does not know goes
+//! back out unchanged, and its other ZIP entries as raw bytes (docs/xnote-format/02-xnote-bundle.md).
+//!
+//! Writing follows `DocumentCodec`: STORED entries first, the others, then `manifest.json`
+//! (DEFLATE) last. Asset names are kept as they are, so an item reads back exactly as it was
+//! written: that is what lets an edit be found again and replayed (see ops.rs and sync/). Image and
+//! audio assets that no item uses any more are left out, as xnotes leaves them out.
+
+use crate::note::Note;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
+use zip::write::SimpleFileOptions;
+use zip::CompressionMethod;
+
+pub const MANIFEST: &str = "manifest.json";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub name: String,
+    pub data: Arc<Vec<u8>>,
+    pub stored: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Doc {
+    pub manifest: Value,
+    pub entries: Vec<Entry>,
+}
+
+impl Doc {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Doc, String> {
+        let not_note = |why: &str| format!("not an xnotes document ({why})");
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| not_note("not a ZIP file"))?;
+        let mut manifest = None;
+        let mut entries = Vec::new();
+        for i in 0..z.len() {
+            let mut f = z.by_index(i).map_err(|e| not_note(&e.to_string()))?;
+            if f.is_dir() {
+                continue;
+            }
+            let name = f.name().to_string();
+            let stored = f.compression() == CompressionMethod::Stored;
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).map_err(|e| not_note(&e.to_string()))?;
+            if name == MANIFEST {
+                manifest.get_or_insert(serde_json::from_slice::<Value>(&data).map_err(|_| not_note("manifest.json is not JSON"))?);
+            } else {
+                entries.push(Entry { name, data: Arc::new(data), stored });
+            }
+        }
+        let manifest = manifest.ok_or_else(|| not_note("no manifest.json"))?;
+        if manifest.get("format").and_then(Value::as_str) != Some("xnote") {
+            return Err(not_note("format is not \"xnote\""));
+        }
+        let mut d = Doc { manifest, entries };
+        // A note always has a page list to edit.
+        if !d.manifest.get("pages").is_some_and(Value::is_array) {
+            d.manifest["pages"] = json!([]);
+        }
+        Ok(d)
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let used: std::collections::HashSet<&str> = self
+            .pages()
+            .iter()
+            .flat_map(|p| p.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))
+            .filter_map(|it| it.get("asset").and_then(Value::as_str))
+            .collect();
+        let media = |n: &str| n.starts_with("assets/image-") || n.starts_with("assets/audio-");
+        let keep = |e: &&Entry| !media(&e.name) || used.contains(e.name.as_str());
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        // Level 1, like DocumentCodec: saving is time the user waits through.
+        let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1));
+        let io = |e: zip::result::ZipError| format!("cannot write the note: {e}");
+        let ordered = self.entries.iter().filter(keep).filter(|e| e.stored).chain(self.entries.iter().filter(keep).filter(|e| !e.stored));
+        for e in ordered {
+            z.start_file(e.name.as_str(), if e.stored { stored } else { deflated }).map_err(io)?;
+            z.write_all(&e.data).map_err(|e| e.to_string())?;
+        }
+        z.start_file(MANIFEST, deflated).map_err(io)?;
+        serde_json::to_writer(&mut z, &self.manifest).map_err(|e| e.to_string())?;
+        Ok(z.finish().map_err(io)?.into_inner())
+    }
+
+    /// The note as the window draws it.
+    pub fn note(&self) -> Note {
+        let assets: HashMap<String, Arc<Vec<u8>>> = self.entries.iter().map(|e| (e.name.clone(), e.data.clone())).collect();
+        Note::from_parts(&self.manifest, assets).unwrap_or_else(|_| Note::from_parts(&json!({"format": "xnote"}), HashMap::new()).expect("an empty note"))
+    }
+
+    pub fn pages(&self) -> &[Value] {
+        self.manifest.get("pages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn page_count(&self) -> usize {
+        self.pages().len()
+    }
+
+    /// Page [page]'s items, bottom to top (none for a page that does not exist).
+    pub fn items(&self, page: usize) -> &[Value] {
+        self.pages().get(page).and_then(|p| p.get("items")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn items_mut(&mut self, page: usize) -> Option<&mut Vec<Value>> {
+        let p = self.manifest.get_mut("pages")?.as_array_mut()?.get_mut(page)?.as_object_mut()?;
+        let items = p.entry("items").or_insert_with(|| json!([]));
+        if !items.is_array() {
+            *items = json!([]);
+        }
+        items.as_array_mut()
+    }
+
+    pub fn asset(&self, name: &str) -> Option<&Arc<Vec<u8>>> {
+        self.entries.iter().find(|e| e.name == name).map(|e| &e.data)
+    }
+
+    /// A new image asset name (`assets/image-<random>.<ext>`): unique here and, being random, also
+    /// against assets another device adds meanwhile.
+    pub fn fresh_asset_name(&self, ext: &str) -> String {
+        loop {
+            let name = format!("assets/image-{:016x}.{ext}", random());
+            if self.asset(&name).is_none() {
+                return name;
+            }
+        }
+    }
+
+    /// Store [data] under a fresh image asset name; returns the name.
+    pub fn add_asset(&mut self, ext: &str, data: Vec<u8>) -> String {
+        let name = self.fresh_asset_name(ext);
+        self.entries.push(Entry { name: name.clone(), data: Arc::new(data), stored: true });
+        name
+    }
+
+    /// Put an asset in under its own name (when replaying another session's image).
+    pub fn put_asset(&mut self, name: &str, data: Arc<Vec<u8>>) {
+        if self.asset(name).is_none() {
+            self.entries.push(Entry { name: name.to_string(), data, stored: true });
+        }
+    }
+}
+
+fn random() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u64(N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.finish()
+}
+
+// --- items ---
+
+pub fn kind(it: &Value) -> &str {
+    it.get("kind").and_then(Value::as_str).unwrap_or("")
+}
+
+/// A number as xnotes writes it: whole numbers as integers, others rounded to 1/100 px.
+pub fn num(v: f64) -> Value {
+    let r = (v * 100.0).round() / 100.0;
+    if r.fract() == 0.0 && r.abs() < 1e15 { Value::from(r as i64) } else { Value::from(r) }
+}
+
+fn pt(v: &Value) -> Option<[f64; 2]> {
+    let a = v.as_array()?;
+    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])
+}
+
+fn bounds(pts: impl Iterator<Item = [f64; 2]>) -> Option<[f64; 4]> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for [x, y] in pts {
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+    }
+    x0.is_finite().then_some([x0, y0, x1 - x0, y1 - y0])
+}
+
+pub fn rect_of(v: Option<&Value>) -> Option<[f64; 4]> {
+    let a = v?.as_array()?;
+    if a.len() < 4 {
+        return None;
+    }
+    Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?, a[3].as_f64()?])
+}
+
+/// Text box height when it does not set one: its lines at the font size (TextItem's estimate).
+pub fn text_height(it: &Value) -> f64 {
+    match it.get("height").and_then(Value::as_f64) {
+        Some(h) if h > 0.0 => h,
+        _ => {
+            let size = it.get("point_size").and_then(Value::as_f64).unwrap_or(13.0) * 150.0 / 72.0;
+            let lines = it.get("text").and_then(Value::as_str).map_or(1, |t| t.split('\n').count().max(1));
+            size * 1.35 * lines as f64
+        }
+    }
+}
+
+/// The item's box `[x, y, w, h]` in content px, from its geometry (not its ink width).
+pub fn bbox(it: &Value) -> Option<[f64; 4]> {
+    let arr = |k: &str| it.get(k).and_then(Value::as_array);
+    match kind(it) {
+        "stroke" => bounds(arr("samples")?.iter().filter_map(pt)),
+        "tape" => bounds(arr("points")?.iter().filter_map(pt)),
+        "image" | "audio" => rect_of(it.get("rect")),
+        "shape" | "glyphs" | "fill" => match arr("points") {
+            Some(p) if !p.is_empty() => bounds(p.iter().filter_map(pt)),
+            _ => bounds([it.get("start").and_then(pt)?, it.get("end").and_then(pt)?].into_iter()),
+        },
+        "text" => {
+            let [x, y] = it.get("pos").and_then(pt)?;
+            Some([x, y, it.get("width").and_then(Value::as_f64).unwrap_or(300.0), text_height(it)])
+        }
+        _ => None,
+    }
+}
+
+fn shift_pt(v: &mut Value, dx: f64, dy: f64) {
+    if let Some(a) = v.as_array_mut() {
+        if let (Some(x), Some(y)) = (a.first().and_then(Value::as_f64), a.get(1).and_then(Value::as_f64)) {
+            a[0] = num(x + dx);
+            a[1] = num(y + dy);
+        }
+    }
+}
+
+fn shift_all(v: Option<&mut Value>, dx: f64, dy: f64) {
+    if let Some(a) = v.and_then(Value::as_array_mut) {
+        for p in a {
+            shift_pt(p, dx, dy);
+        }
+    }
+}
+
+/// [it] moved by (dx, dy) content px.
+pub fn translated(it: &Value, dx: f64, dy: f64) -> Value {
+    let mut it = it.clone();
+    match kind(&it).to_string().as_str() {
+        "stroke" => {
+            shift_all(it.get_mut("samples"), dx, dy);
+            shift_all(it.get_mut("cuts"), dx, dy);
+        }
+        "text" => {
+            if let Some(p) = it.get_mut("pos") {
+                shift_pt(p, dx, dy);
+            }
+        }
+        "image" | "audio" => {
+            if let Some(r) = it.get_mut("rect") {
+                shift_pt(r, dx, dy);
+            }
+        }
+        "tape" => shift_all(it.get_mut("points"), dx, dy),
+        "shape" | "glyphs" | "fill" => {
+            for k in ["start", "end", "rect"] {
+                if let Some(p) = it.get_mut(k) {
+                    shift_pt(p, dx, dy);
+                }
+            }
+            shift_all(it.get_mut("points"), dx, dy);
+            if let Some(c) = it.get_mut("connector").and_then(Value::as_object_mut) {
+                for end in ["from", "to"] {
+                    if let Some(at) = c.get_mut(end).and_then(|e| e.get_mut("at")) {
+                        shift_pt(at, dx, dy);
+                    }
+                }
+                shift_all(c.get_mut("waypoints"), dx, dy);
+                // Elbow coordinates alternate between axes: xnotes rebuilds them from the moved
+                // stand-in outline (DocumentCodec.buildConnector).
+                c.remove("coords");
+                c.remove("axis");
+            }
+        }
+        _ => {}
+    }
+    it
+}
+
+/// An image item showing [asset] in [rect] `[x, y, w, h]`; [src_w] × [src_h] is its pixel size.
+pub fn image_item(asset: &str, rect: [f64; 4], src_w: u32, src_h: u32) -> Value {
+    json!({ "kind": "image", "asset": asset, "rect": rect.map(num), "src_w": src_w, "src_h": src_h })
+}
+
+/// A text box at [pos] wrapping at [width] content px. Sans, as text typed on a desktop.
+pub fn text_item(pos: [f64; 2], width: f64, text: &str, point_size: f64, rgba: [u8; 4]) -> Value {
+    json!({ "kind": "text", "pos": pos.map(num), "width": num(width), "text": text, "rgba": rgba, "point_size": num(point_size), "font_face": "sans" })
+}
+
+/// [it] (an image) with its box set to [rect].
+pub fn with_rect(it: &Value, rect: [f64; 4]) -> Value {
+    let mut it = it.clone();
+    it["rect"] = json!(rect.map(num));
+    it
+}
+
+/// [it] (a text box) with new text.
+pub fn with_text(it: &Value, text: &str) -> Value {
+    let mut it = it.clone();
+    it["text"] = Value::from(text);
+    it
+}
