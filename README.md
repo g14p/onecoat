@@ -30,6 +30,45 @@ appears in your app menu as **OneCoat Viewer**. Or add the flake's
 compiles again when the source changes: a `cargo build` or an edited README doesn't
 trigger a rebuild.
 
+### Installing it for good on a NixOS that uses flakes
+
+No `package.nix` is needed: `flake.nix` already builds the package and installs the launcher
+entry (`share/applications/onecoat-viewer.desktop`, **OneCoat Viewer**) and the icon. Make
+OneCoat an input of your system flake and add its package:
+
+```nix
+# /etc/nixos/flake.nix (or wherever your system flake is)
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # The folder holding OneCoat's flake.nix (the unzipped onecoat-viewer folder):
+    onecoat.url = "path:/home/you/src/onecoat-viewer";
+    onecoat.inputs.nixpkgs.follows = "nixpkgs"; # build it with your system's nixpkgs
+  };
+
+  outputs = { nixpkgs, onecoat, ... }: {
+    nixosConfigurations.yourhost = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        ({ pkgs, ... }: {
+          environment.systemPackages = [ onecoat.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+        })
+      ];
+    };
+  };
+}
+```
+
+Then `sudo nixos-rebuild switch`: OneCoat is in the launcher (log out and in once if the
+launcher does not pick up new entries by itself) and on the command line as `onecoat-viewer`.
+With Home Manager, put the same package into `home.packages` instead.
+
+A `path:` input is copied into the Nix store and pinned in your `flake.lock`, so a newer
+OneCoat (a new zip unpacked over the folder) is taken by `nix flake update onecoat` followed by
+`sudo nixos-rebuild switch`. Without a system flake, `nix profile install .` in this folder
+does the same for your user only.
+
 It needs OpenGL. Any NixOS desktop has it (`hardware.graphics.enable`, which
 display managers turn on). Both Wayland and X11 work.
 
@@ -45,10 +84,10 @@ OneCoat is laid out like OneNote, with one difference in naming:
 
 | OneNote | OneCoat | On disk |
 |---|---|---|
-| Notebook | the folder you open (File → Open folder) | a folder, e.g. `~/Nextcloud/Notes` |
-| Section | **subfolder** (left list, the *subfolders list*) | a subfolder |
+| Notebook | **OneCoat vault**: the folder you open (File → Open vault) | a folder, e.g. `~/Nextcloud/Notes` |
+| Section | **folder** (left list, the *folders list*) | a folder inside the vault |
 | Page | **note** (middle list, the *notes list*) | an `.xnote` or `.xcanvas` file |
-| Quick Notes | **Quick notes** (top of the left list) | the notes lying directly in the folder you open, outside every subfolder |
+| Quick Notes | **Quick notes** (top of the left list) | the notes lying directly in the vault, outside every folder |
 
 A note is either a **canvas** (`.xcanvas`): one endless area that grows in every direction,
 like a OneNote page, or a **note with pages** (`.xnote`): sheets stacked one under another, as
@@ -85,7 +124,7 @@ nearest the screen first, on several threads at once.
   return.
 * The **first 4 pages of every note in the folder you are in** are rendered ahead, while nothing
   on screen waits, so clicking a note shows its PDF right away.
-* When you **open a folder** (File → Open folder), the **first page of every note** in it and in
+* When you **open a vault** (File → Open vault), the **first page of every note** in it and in
   all its folders is rendered ahead too, after the folder shown.
 * Rendered PDF pages are kept within 1 GB; the pages seen longest ago make room. Pages rendered
   ahead only take room that is free, so they never push out pages you have looked at.
@@ -130,20 +169,19 @@ Moving around works like in the xnotes app:
 | **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
 | **Delete page** (Shift+D) | Deletes the page in view; Undo brings it back. A note keeps at least one page |
 | **+ Add note** (Ctrl+N) | A new note with one empty **A4 landscape** page in the folder chosen, its name ready to be typed; pages added to it are landscape A4 too. Right-click it for an **A4 upright** note, a **canvas** (no typed text) or to **import a PDF** (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too. Where the desktop has no file dialog, a built-in one opens |
-| **+ Add subfolder** (Ctrl+Shift+N) | A new subfolder inside the one chosen, its name ready to be typed |
+| **+ Add folder** (Ctrl+Shift+N) | A new folder inside the one chosen, its name ready to be typed |
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch). The pointer shows resize arrows over a selected picture's corner, a move cross over the selection |
 | Right-click a picture (or a selection) | Copy picture (Ctrl+C), Cut picture (Ctrl+X), Delete. A copied picture goes to the system clipboard: Ctrl+V pastes it here or in other programs |
 | Delete / Backspace | Deletes the selection |
-| Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z | Undo, redo |
+| Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z | Undo, redo (changes in the note, and deleting notes or folders) |
 | Ctrl+V | Pastes a picture (or a copied picture file) under the pointer, or text as a new text box |
-| Double-click a note or subfolder, or right-click → Rename…, or F2 | Renames it. A subfolder keeps its colour |
+| Double-click a note or folder, or right-click → Rename…, or F2 | Renames it. A folder keeps its colour |
 | Double-click the title above the note | Renames the note right there (Enter keeps it, Escape leaves it) |
 | Click a note in the notes list | Picks it (darker grey) and shows it. **Ctrl+click** adds or removes notes, **Shift+click** picks the run from the last click; **↑ ↓** move, **Shift+↑ ↓** or **Ctrl+↑ ↓** pick more; Ctrl+A picks all |
-| Ctrl+C / Ctrl+X, then click a subfolder and Ctrl+V (or right-click → Paste) | Copies / moves the picked notes into that subfolder; a name already there gets " 2". The keys are the notes list's after a click in the lists, the note's after a click in the note. The clipboard holds the notes as `file://` lines, so notes copied in a file manager paste too |
-| Delete with notes picked | Asks, then moves them all to the trash |
+| Ctrl+C / Ctrl+X, then click a folder and Ctrl+V (or right-click → Paste) | Copies / moves the picked notes into that folder; a name already there gets " 2". The keys are the notes list's after a click in the lists, the note's after a click in the note. The clipboard holds the notes as `file://` lines, so notes copied in a file manager paste too |
 | Right-click a folder → Colour | Gives the folder one of ten colours (its bar in the list), or none. Kept in the parent folder's `.xnote/colors.json`, as the xnotes app keeps it, so the phone shows it too |
-| Right-click a note or folder → Delete… | Asks first, then moves it to the desktop's trash (`~/.local/share/Trash`), from where a file manager restores it. A folder goes with every note in it |
+| Right-click a note or folder → Delete, or Delete with notes picked | Moves it to the desktop's trash (`~/.local/share/Trash`) at once, without asking: **Ctrl+Z puts it back** (with its colour), Ctrl+Y deletes it again. A folder goes with every note in it. Ctrl+Z undoes whichever came last, the delete or the last change in the note; after a click in the lists it undoes the delete |
 
 ## Search
 
@@ -198,15 +236,15 @@ The sync logic lives on its own in `src/sync/` (see its README).
 
 ## Opening folders
 
-**File → Open folder…** (Ctrl+O) opens your desktop's own folder dialog,
+**File → Open vault…** (Ctrl+O) opens your desktop's own folder dialog,
 and **File → Open note…** (Ctrl+Shift+O) opens a single `.xnote`. You can
 also drop a folder or a note onto the window.
-Pick any folder with `.xnote` files in it (or in its subfolders) and the window
+Pick any folder with `.xnote` files in it (or in folders inside it) as the vault, and the window
 switches to it and watches it from then on. View mode is read-only.
 
 * **File → Browse folders…** is a built-in browser. It offers Home, your cloud
   folders (Nextcloud, Dropbox, …) and `/`, and shows how many notes each folder holds.
-  It works everywhere, and it is what *Open folder* uses when no desktop dialog is
+  It works everywhere, and it is what *Open vault* uses when no desktop dialog is
   available (no xdg-desktop-portal, or inside Docker).
 * **File → Open recent** lists the last eight folders. Started without a path, the
   viewer reopens the last folder. On the very first start it opens the browser.

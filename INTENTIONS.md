@@ -278,7 +278,8 @@ the direction, not current work.
   (for folders) assign a colour.
 - **Change (awaiting the owner's test)**: folder menu: Rename…, Colour (10 colours plus "No colour"), Delete…; note menu:
   Rename…, Delete…. Colours are written as `#rrggbb` to the parent folder's `.xnote/colors.json`,
-  where xnotes keeps them, so the phone shows them too. Delete asks first, then moves the file or
+  where xnotes keeps them, so the phone shows them too. (Superseded by 16: Delete no longer asks.)
+  Delete asks first, then moves the file or
   folder to the desktop trash (`~/.local/share/Trash`, freedesktop Trash spec), from where a file
   manager restores it.
 
@@ -508,13 +509,13 @@ the direction, not current work.
   here). Copy keeps the original; cut moves it (the note open stays open, saved first). A name
   already in the target gets " 2", " 3", …; nothing is ever replaced. The clipboard holds the notes
   as `file://` lines, so notes copied in a file manager can be pasted too. Delete with several notes
-  picked asks once ("Delete the 3 notes picked?") and moves them all to the trash.
+  picked moves them all to the trash (it asked once until 16 dropped the question).
 
 ### 13.4 Folder vs. subfolder; notes outside subfolders
 - **Request** (Dec 4): "A subfolder is to OneCoat what a section is to OneNote. 'Folder' means the
   folder I open, where all my notes and subfolders are." Edge case: notes not in a subfolder are
   shown inside a folder called "Quick notes".
-- **Change (awaiting the owner's test)**: the UI says *subfolder* ("+ Add subfolder" /
+- **Change (awaiting the owner's test)**: (UI naming superseded by 19: "folder" and "vault".) The UI said *subfolder* ("+ Add subfolder" /
   "+ Unterordner hinzufügen", "New subfolder", dialogs). The top row of the subfolders list, which
   was "All notes (count of every note)" and showed only the notes directly in the folder, is now
   **Quick notes / Schnellnotizen (count of the notes directly in the folder)**; it is hidden while
@@ -546,4 +547,51 @@ the direction, not current work.
   reads the PDF text of whichever note is shown, also when the note changed while the bar was open;
   and the index of the magnifier is brought up to date whenever the folder changes on disk or a
   note is added, not only when the magnifier is opened.
+
+---
+
+## 16. Undo deleting notes and subfolders; no question before deleting (Dec 4)
+
+- **Request** (Dec 4): Ctrl+Z should be able to undo the deletion of a note or folder; then the
+  warning before deleting a note can go.
+- **Change (awaiting the owner's test)**: Delete (right-click → Delete, or the Delete key with
+  notes picked in the notes list) moves the notes or subfolder to the desktop trash at once, with
+  no question (for subfolders too, as they come back the same way). Ctrl+Z (the toolbar's Undo
+  too) puts the last deletion back from the trash: same place, same name (or "name 2" if the name
+  was taken meanwhile; nothing is replaced), the subfolder's colour tag back in `colors.json`, the
+  trash entry removed; restored notes are picked and the first shown. Ctrl+Y deletes it again.
+  Ctrl+Z undoes whichever came last, the deletion or the last change in the open note; after a
+  click in the lists it always undoes the deletion. Deletions can be undone back to the start of
+  the session (`src/files.rs`: `trash_undoable`, `restore`).
+
+## 17. Infos and warnings only in debug mode (Dec 4)
+
+- **Request** (Dec 4): Make all warnings or infos be displayed only in debug mode.
+- **Change (awaiting the owner's test)**: the message line above the note ("3 notes pasted",
+  "Cannot rename: …", "Picture copied", …) is shown only in debug mode (Settings → Debug → Debug
+  mode, or `ONECOAT_DEBUG=1`). Not affected: the sync bar and the conflict panel (they hold
+  buttons to act on), the unsaved-edits question in manual-saving mode, and hover tooltips.
+
+## 18. Installing on NixOS with flakes (question, Dec 4)
+
+- **Request** (Dec 4): How to install OneCoat permanently on a NixOS that uses flakes, shown in the
+  launcher; is a package.nix needed?
+- **Accepted change**: answered in the README ("Installing it for good on a NixOS that uses
+  flakes"): no package.nix; the flake already installs the desktop entry and icon; add it as a
+  `path:` input of the system flake (with `inputs.nixpkgs.follows`) and its
+  `packages.<system>.default` to `environment.systemPackages` (or `home.packages`); update with
+  `nix flake update onecoat` + `nixos-rebuild switch`.
+
+## 19. Naming in the UI: folder and OneCoat vault (Dec 4)
+
+- **Request** (Dec 4): Don't call subfolders "subfolders" in the UI, just "folder". The folder
+  with all the notes and folders inside is called the **OneCoat vault**, to avoid confusion.
+- **Change (awaiting the owner's test)**: UI: "+ Add folder" / "+ Ordner hinzufügen", "New
+  folder", "No notes in this folder", "choose a folder and press Ctrl+V"; File → **Open vault…**
+  (Ctrl+O), "Browse for a vault or note…", "No vault open", the empty window says "Open your
+  OneCoat vault, the folder with your notes and folders: File → Open vault, or Ctrl+O", the
+  built-in browser's button "Open this folder as the vault". README's OneNote table: Notebook =
+  **OneCoat vault**, Section = **folder**, Page = **note**, Quick Notes = **Quick notes** (the
+  notes directly in the vault). GLOSSARY: vault, folder, folders list; "subfolder" and "section"
+  noted as other words for a folder.
 

@@ -150,3 +150,28 @@ fn move_note_into_another_subfolder() {
     assert_eq!(onecoat_viewer::files::move_note(&m, &b).unwrap(), m);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_deletion_is_undone_from_the_trash() {
+    let d = tmp("undo-trash");
+    let trash = d.join("Trash");
+    fs::create_dir_all(d.join("lib/Uni")).unwrap();
+    fs::write(d.join("lib/Uni/A.xnote"), b"a").unwrap();
+    fs::write(d.join("lib/B.xnote"), b"b").unwrap();
+    onecoat_viewer::files::set_color(&d.join("lib/Uni"), Some([0x12, 0x34, 0x56, 255])).unwrap();
+    let t = onecoat_viewer::files::trash_undoable_in(&d.join("lib/Uni"), &trash).unwrap();
+    assert!(!d.join("lib/Uni").exists());
+    assert!(colors(&d.join("lib"))["colors"].get("Uni").is_none());
+    let back = onecoat_viewer::files::restore(&t).unwrap();
+    assert_eq!(back, std::path::absolute(d.join("lib/Uni")).unwrap());
+    assert_eq!(fs::read(d.join("lib/Uni/A.xnote")).unwrap(), b"a");
+    assert_eq!(colors(&d.join("lib"))["colors"]["Uni"], "#123456", "the colour comes back");
+    assert!(!trash.join("files/Uni").exists() && !trash.join("info/Uni.trashinfo").exists(), "gone from the trash");
+    // The name taken meanwhile: it comes back beside it, nothing replaced.
+    let t = onecoat_viewer::files::trash_undoable_in(&d.join("lib/B.xnote"), &trash).unwrap();
+    fs::write(d.join("lib/B.xnote"), b"new").unwrap();
+    let back = onecoat_viewer::files::restore(&t).unwrap();
+    assert_eq!(back.file_name().unwrap(), "B 2.xnote");
+    assert_eq!(fs::read(d.join("lib/B.xnote")).unwrap(), b"new");
+    assert_eq!(fs::read(&back).unwrap(), b"b");
+}

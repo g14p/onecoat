@@ -271,7 +271,14 @@ pub struct App {
     /// The search bar (Ctrl+F, /), while it is open.
     search: Option<Search>,
     renaming: Option<Renaming>,
-    deleting: Option<Deleting>,
+    /// Notes and subfolders deleted, newest last, each with when (Ctrl+Z puts them back).
+    lib_undo: Vec<(Instant, Vec<crate::files::Trashed>)>,
+    /// What Ctrl+Z put back, for Ctrl+Y to delete again.
+    lib_redo: Vec<(Instant, Vec<PathBuf>)>,
+    /// When the note shown was last changed (Ctrl+Z undoes whichever came last).
+    last_edit: Option<Instant>,
+    /// A note to show next frame (put back by Ctrl+Z).
+    pending_select: Option<PathBuf>,
     /// The file dialog for Insert picture, while it is open.
     picture_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
     /// Import PDF: the desktop's file dialog, answering on a thread.
@@ -354,16 +361,6 @@ const FOLDER_COLORS: [([u8; 4], &str, &str); 10] = [
     ([0x75, 0x75, 0x75, 255], "Grey", "Grau"),
 ];
 
-/// A note or folder waiting for "Delete" to be confirmed.
-struct Deleting {
-    path: PathBuf,
-    /// More notes picked with it (several notes deleted at once).
-    more: Vec<PathBuf>,
-    folder: bool,
-    name: String,
-    /// Notes in it and below (a folder).
-    notes: usize,
-}
 
 /// A note or folder being renamed in the side panels.
 struct Renaming {
@@ -515,7 +512,10 @@ impl App {
             may_close: false,
             search: None,
             renaming: None,
-            deleting: None,
+            lib_undo: vec![],
+            lib_redo: vec![],
+            last_edit: None,
+            pending_select: None,
             picture_dialog: None,
             layout: vec![],
             scale: BASE,
@@ -614,7 +614,7 @@ impl App {
             let picked = if note {
                 d.set_title("Open note").add_filter("xnotes note or canvas", &["xnote", "XNOTE", "xcanvas", "XCANVAS"]).pick_file()
             } else {
-                d.set_title("Open folder").pick_folder()
+                d.set_title("Open a OneCoat vault (the folder with your notes)").pick_folder()
             };
             if debug() {
                 eprintln!("onecoat: file dialog returned {picked:?} after {:?}", t.elapsed());
@@ -963,6 +963,7 @@ impl App {
                 let touched = shown.session.touched().to_vec();
                 shown.reshape(Some(&touched), self.ink_gen);
                 self.save_at = Some(Instant::now() + SAVE_DELAY);
+                self.last_edit = Some(Instant::now());
                 true
             }
             Err(e) => {
@@ -974,6 +975,16 @@ impl App {
 
     fn undo_redo(&mut self, back: bool) {
         self.commit_typing();
+        // A delete in the lists is undone when it came after the last change to the note, or
+        // when the lists have the keyboard.
+        let lib_time = if back { self.lib_undo.last().map(|x| x.0) } else { self.lib_redo.last().map(|x| x.0) };
+        let note_can = self.open.as_ref().is_some_and(|s| if back { s.session.can_undo() } else { s.session.can_redo() });
+        if let Some(t) = lib_time {
+            if self.list_focus || !note_can || self.last_edit.is_none_or(|e| t > e) {
+                if back { self.undo_delete() } else { self.redo_delete() }
+                return;
+            }
+        }
         let Some(shown) = self.open.as_mut() else { return };
         let done = if back { shown.session.undo() } else { shown.session.redo() };
         if done {
@@ -1119,6 +1130,9 @@ impl eframe::App for App {
         }
         self.list_keys(ctx);
         self.shortcuts(ctx);
+        if let Some(p) = self.pending_select.take() {
+            self.select(ctx, p);
+        }
         self.edit_keys(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1145,7 +1159,6 @@ impl eframe::App for App {
         self.browser_window(ctx);
         self.settings_window(ctx);
         self.pending_dialog(ctx);
-        self.delete_dialog(ctx);
         self.screenshot(ctx);
         if debug() {
             let t = ctx.input(|i| i.time);
@@ -1169,7 +1182,7 @@ impl App {
                 ui.label(egui::RichText::new("OneCoat").strong().color(ACCENT).size(15.0));
                 ui.add_space(6.0);
                 ui.menu_button("File", |ui| {
-                    if ui.button("Open folder…    Ctrl+O").clicked() {
+                    if ui.button("Open vault…    Ctrl+O").clicked() {
                         ui.close();
                         self.ask(false);
                     }
@@ -1177,7 +1190,7 @@ impl App {
                         ui.close();
                         self.ask(true);
                     }
-                    if ui.button("Browse folders and notes…").on_hover_text("The built-in browser (works without a desktop file dialog, e.g. in Docker)").clicked() {
+                    if ui.button("Browse for a vault or note…").on_hover_text("The built-in browser (works without a desktop file dialog, e.g. in Docker)").clicked() {
                         ui.close();
                         self.browser = Some(Browser::at(self.root.clone()));
                     }
@@ -1230,10 +1243,11 @@ impl App {
                     }
                     ui.separator();
                     let (can_undo, dirty) = self.open.as_ref().map_or((false, false), |s| (s.session.can_undo(), s.session.dirty()));
+                    let can_undo = can_undo || !self.lib_undo.is_empty();
                     if ui.add_enabled(can_undo, egui::Button::new("Undo")).on_hover_text(format!("Undo ({})", self.settings.binding(Action::Undo).label())).clicked() {
                         self.undo_redo(true);
                     }
-                    let can_redo = self.open.as_ref().is_some_and(|s| s.session.can_redo());
+                    let can_redo = self.open.as_ref().is_some_and(|s| s.session.can_redo()) || !self.lib_redo.is_empty();
                     if ui.add_enabled(can_redo, egui::Button::new("Redo")).on_hover_text(format!("Redo ({})", self.settings.binding(Action::Redo).label())).clicked() {
                         self.undo_redo(false);
                     }
@@ -1272,7 +1286,7 @@ impl App {
                             ui.painter().circle_filled(dot.center(), 4.0, Color32::from_rgb(16, 160, 16));
                         }
                         None => {
-                            ui.label(egui::RichText::new("No folder open").color(Color32::from_gray(110)));
+                            ui.label(egui::RichText::new("No vault open").color(Color32::from_gray(110)));
                         }
                     }
                     ui.add_space(16.0);
@@ -1295,8 +1309,8 @@ impl App {
         let ctx = &root.ctx().clone();
         egui::Panel::left("folders").default_size(230.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xe9, 0xe8, 0xe7))).show(root, |ui| {
             ui.add_space(6.0);
-            let add = add_row(ui, self.tr("Add subfolder", "Unterordner hinzufügen"));
-            if add.on_hover_text(format!("{} ({})", self.tr("A new subfolder inside the one chosen (OneNote: a section)", "Ein neuer Unterordner in dem gewählten (OneNote: ein Abschnitt)"), self.settings.binding(Action::NewFolder).label())).clicked() {
+            let add = add_row(ui, self.tr("Add folder", "Ordner hinzufügen"));
+            if add.on_hover_text(format!("{} ({})", self.tr("A new folder inside the one chosen (OneNote: a section)", "Ein neuer Ordner in dem gewählten (OneNote: ein Abschnitt)"), self.settings.binding(Action::NewFolder).label())).clicked() {
                 self.new_folder();
             }
             ui.add_space(4.0);
@@ -1367,8 +1381,8 @@ impl App {
                                 ui.close();
                             }
                             ui.separator();
-                            if ui.button(self.tr("Delete…", "Löschen…")).clicked() {
-                                self.deleting = Some(Deleting { path: path.clone(), more: vec![], folder: true, name: name.clone(), notes: count });
+                            if ui.button(self.tr("Delete", "Löschen")).clicked() {
+                                self.trash_paths(vec![path.clone()]);
                                 ui.close();
                             }
                         });
@@ -1424,7 +1438,7 @@ impl App {
             }
             ui.add_space(4.0);
             if notes.is_empty() {
-                ui.label(egui::RichText::new(format!("   {}", self.tr("No notes in this subfolder", "Keine Notizen in diesem Unterordner"))).color(Color32::from_gray(110)));
+                ui.label(egui::RichText::new(format!("   {}", self.tr("No notes in this folder", "Keine Notizen in diesem Ordner"))).color(Color32::from_gray(110)));
             }
             let list: Vec<PathBuf> = notes.iter().map(|n| n.path.clone()).collect();
             self.picks.keep(&list);
@@ -1482,7 +1496,7 @@ impl App {
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button(format!("{}{k}", self.tr("Delete…", "Löschen…"))).clicked() {
+                        if ui.button(format!("{}{k}    {}", self.tr("Delete", "Löschen"), self.tr("Del", "Entf"))).clicked() {
                             self.delete_picked();
                             ui.close();
                         }
@@ -1529,10 +1543,10 @@ impl App {
         let n = self.picks.marked.len();
         self.note_clip = Some((text, cut));
         self.status = match (cut, self.settings.language == crate::when::Language::German) {
-            (false, false) => format!("{n} note{} copied: choose a subfolder and press Ctrl+V", if n == 1 { "" } else { "s" }),
-            (false, true) => format!("{n} {} kopiert: Unterordner wählen und Strg+V drücken", if n == 1 { "Notiz" } else { "Notizen" }),
-            (true, false) => format!("{n} note{} cut: choose a subfolder and press Ctrl+V to move {}", if n == 1 { "" } else { "s" }, if n == 1 { "it" } else { "them" }),
-            (true, true) => format!("{n} {} ausgeschnitten: Unterordner wählen und mit Strg+V verschieben", if n == 1 { "Notiz" } else { "Notizen" }),
+            (false, false) => format!("{n} note{} copied: choose a folder and press Ctrl+V", if n == 1 { "" } else { "s" }),
+            (false, true) => format!("{n} {} kopiert: Ordner wählen und Strg+V drücken", if n == 1 { "Notiz" } else { "Notizen" }),
+            (true, false) => format!("{n} note{} cut: choose a folder and press Ctrl+V to move {}", if n == 1 { "" } else { "s" }, if n == 1 { "it" } else { "them" }),
+            (true, true) => format!("{n} {} ausgeschnitten: Ordner wählen und mit Strg+V verschieben", if n == 1 { "Notiz" } else { "Notizen" }),
         };
     }
 
@@ -1595,12 +1609,12 @@ impl App {
         };
     }
 
-    /// "Delete…" for the picked notes (asked first).
+    /// Delete for the picked notes (Ctrl+Z brings them back).
     fn delete_picked(&mut self) {
         let picked = self.picks.marked.clone();
         let Some(first) = picked.first().cloned() else { return };
-        let name = crate::library::title_of(&first.file_name().unwrap_or_default().to_string_lossy());
-        self.deleting = Some(Deleting { path: first, more: picked[1..].to_vec(), folder: false, name, notes: picked.len() });
+        let _ = first;
+        self.trash_paths(picked);
     }
 
     /// The notes list's keys, while it was clicked last: arrows (with Shift or Ctrl to pick
@@ -1701,65 +1715,85 @@ impl App {
         }
     }
 
-    /// "Delete…" from a list's menu, asked first: the note or folder goes to the desktop's trash.
-    fn delete_dialog(&mut self, ctx: &egui::Context) {
-        let Some(d) = self.deleting.as_ref() else { return };
-        let (mut yes, mut no) = (false, false);
-        let question = match (d.folder, self.settings.language == crate::when::Language::German) {
-            (true, false) => format!("Delete the subfolder \"{}\" and the {} note{} in it?", d.name, d.notes, if d.notes == 1 { "" } else { "s" }),
-            (true, true) => format!("Den Unterordner \"{}\" und {} darin löschen?", d.name, if d.notes == 1 { "die Notiz".to_string() } else { format!("die {} Notizen", d.notes) }),
-            (false, false) if d.notes > 1 => format!("Delete the {} notes picked?", d.notes),
-            (false, true) if d.notes > 1 => format!("Die {} gewählten Notizen löschen?", d.notes),
-            (false, false) => format!("Delete the note \"{}\"?", d.name),
-            (false, true) => format!("Die Notiz \"{}\" löschen?", d.name),
-        };
-        let modal = egui::Modal::new(egui::Id::unique("delete")).show(ctx, |ui| {
-            ui.set_width(400.0);
-            ui.heading(self.tr("Delete", "Löschen"));
-            ui.label(question);
-            ui.label(egui::RichText::new(self.tr("It goes to the trash, from where the file manager can restore it.", "Es kommt in den Papierkorb, aus dem der Dateimanager es wiederherstellen kann.")).color(Color32::from_gray(100)));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button(egui::RichText::new(self.tr("Delete", "Löschen")).strong().color(Color32::from_rgb(0xc6, 0x28, 0x28))).clicked() {
-                    yes = true;
-                }
-                if ui.button(self.tr("Cancel", "Abbrechen")).clicked() {
-                    no = true;
-                }
-            });
-        });
-        if no || modal.should_close() {
-            self.deleting = None;
+    /// Delete from the lists: the notes or subfolders [all] go to the desktop's trash at once (no
+    /// question: Ctrl+Z puts them back, see [undo_delete]).
+    fn trash_paths(&mut self, all: Vec<PathBuf>) {
+        if all.is_empty() {
             return;
         }
-        if !yes {
-            return;
-        }
-        let Some(d) = self.deleting.take() else { return };
         // The note shown goes too: its unsaved edits are written first, then it is closed, so
         // nothing writes it back after it is gone.
-        let all: Vec<PathBuf> = std::iter::once(d.path.clone()).chain(d.more.iter().cloned()).collect();
         if self.open.as_ref().is_some_and(|s| all.iter().any(|p| s.path.starts_with(p))) {
             self.leave_note();
             self.open = None;
             self.selected = None;
         }
+        let mut done = Vec::new();
         let mut problem = None;
         for p in &all {
-            if let Err(e) = crate::files::trash(p) {
-                problem = Some(e);
+            match crate::files::trash_undoable(p) {
+                Ok(t) => done.push(t),
+                Err(e) => problem = Some(e),
             }
         }
-        if self.folder.starts_with(&d.path) {
-            self.folder = d.path.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
+        if let Some(gone) = all.iter().find(|p| self.folder.starts_with(p)) {
+            self.folder = gone.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
+        }
+        let n = done.len();
+        if n > 0 {
+            self.lib_undo.push((Instant::now(), done));
+            self.lib_redo.clear();
         }
         self.lib = scan(&self.root);
+        self.finder.update(&self.root);
         self.picks.clear();
+        let undo = self.settings.binding(Action::Undo).label();
         self.status = match problem {
             Some(e) => e,
-            None if all.len() > 1 => format!("{} {}", all.len(), self.tr("notes moved to the trash", "Notizen in den Papierkorb verschoben")),
-            None => format!("\"{}\" {}", d.name, self.tr("moved to the trash", "in den Papierkorb verschoben")),
+            None => format!("{n} {} ({undo} {})", self.tr("moved to the trash", "in den Papierkorb verschoben"), self.tr("brings it back", "holt es zurück")),
         };
+    }
+
+    /// Ctrl+Z after a delete in the lists: what was deleted comes back from the trash.
+    fn undo_delete(&mut self) {
+        let Some((_, items)) = self.lib_undo.pop() else { return };
+        let mut back = Vec::new();
+        let mut problem = None;
+        for t in items.iter().rev() {
+            match crate::files::restore(t) {
+                Ok(p) => back.push(p),
+                Err(e) => problem = Some(e),
+            }
+        }
+        back.reverse();
+        self.lib = scan(&self.root);
+        self.finder.update(&self.root);
+        if let Some(first) = back.first().cloned() {
+            self.lib_redo.push((Instant::now(), back.clone()));
+            self.picks.clear();
+            if first.is_dir() {
+                self.folder = first;
+            } else {
+                self.folder = first.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
+                let list: Vec<PathBuf> = self.lib.find(&self.folder).map(|f| f.notes.iter().map(|n| n.path.clone()).collect()).unwrap_or_default();
+                for (i, p) in list.iter().enumerate() {
+                    if back.contains(p) {
+                        self.picks.click(&list, i, crate::notepick::How::Toggle);
+                    }
+                }
+                self.selected = None;
+                self.pending_select = Some(first);
+            }
+        }
+        self.status = problem.unwrap_or_else(|| self.tr("Brought back from the trash", "Aus dem Papierkorb zurückgeholt").into());
+    }
+
+    /// Ctrl+Y after [undo_delete]: deleted again.
+    fn redo_delete(&mut self) {
+        let Some((_, paths)) = self.lib_redo.pop() else { return };
+        let redo = std::mem::take(&mut self.lib_redo);
+        self.trash_paths(paths);
+        self.lib_redo = redo;
     }
 
     fn start_rename(&mut self, path: PathBuf, folder: bool, name: &str) {
@@ -1822,7 +1856,9 @@ impl App {
     }
 
     fn canvas(&mut self, root: &mut egui::Ui) {
-        let status = self.status.clone();
+        // Infos and warnings ("3 notes pasted", "Cannot rename: …") only in debug mode
+        // (Settings → Debug, or ONECOAT_DEBUG=1); otherwise the result is seen in the window itself.
+        let status = if debug() { self.status.clone() } else { String::new() };
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(0xe6, 0xe6, 0xe6))).show(root, |ui| {
             if !status.is_empty() {
                 // Confirmations in green, everything else is a problem to see to.
@@ -1831,7 +1867,7 @@ impl App {
                 ui.label(egui::RichText::new(format!("  {status}")).color(if good { Color32::from_rgb(0x1e, 0x7a, 0x34) } else { Color32::from_rgb(0xa4, 0x26, 0x2c) }));
             }
             let Some(shown) = self.open.as_ref() else {
-                ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Choose a folder with your notes: File → Open folder, or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this folder yet.\nThis view updates as soon as one arrives." } else { "Pick a page on the left." }).size(16.0).color(Color32::from_gray(90))));
+                ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Open your OneCoat vault, the folder with your notes and folders: File → Open vault, or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this vault yet.\nThis view updates as soon as one arrives." } else { "Pick a page on the left." }).size(16.0).color(Color32::from_gray(90))));
                 return;
             };
             // Everything on the canvas scales with the zoom, so zooming about a point is exact.
@@ -2304,7 +2340,7 @@ impl App {
             ui.set_width(560.0);
             ui.set_max_width(560.0);
             ui.heading(match b.pick {
-                Pick::Library => "Open folder or note",
+                Pick::Library => "Open a vault or a note",
                 Pick::Pdf => "Import PDF",
                 Pick::Picture => "Insert picture",
             });
@@ -2345,13 +2381,13 @@ impl App {
             ui.separator();
             if b.pick == Pick::Library {
                 ui.horizontal(|ui| {
-                    ui.label(format!("{} note{} directly in this folder (subfolders are included when opened)", b.notes, if b.notes == 1 { "" } else { "s" }));
+                    ui.label(format!("{} note{} directly in this folder (folders inside it are included when opened as a vault)", b.notes, if b.notes == 1 { "" } else { "s" }));
                 });
             } else {
                 ui.label(egui::RichText::new("The desktop has no file dialog to offer (xdg-desktop-portal without a file chooser), so this one is shown.").color(Color32::from_gray(110)));
             }
             ui.horizontal(|ui| {
-                if b.pick == Pick::Library && ui.button(egui::RichText::new("Open this folder").strong()).clicked() {
+                if b.pick == Pick::Library && ui.button(egui::RichText::new("Open this folder as the vault").strong()).clicked() {
                     open = Some(b.dir.clone());
                 }
                 if ui.button("Cancel").clicked() {
@@ -3687,7 +3723,7 @@ impl App {
 
     /// "+ Add folder": an empty folder in the one chosen, its name ready to be typed.
     fn new_folder(&mut self) {
-        match crate::create::new_folder(&self.target_folder(), self.tr("New subfolder", "Neuer Unterordner")) {
+        match crate::create::new_folder(&self.target_folder(), self.tr("New folder", "Neuer Ordner")) {
             Ok(p) => {
                 self.lib = scan(&self.root);
                 self.find = None;
@@ -3696,7 +3732,7 @@ impl App {
                 let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 self.start_rename(p, true, &name);
             }
-            Err(e) => self.status = format!("Cannot add a subfolder: {e}"),
+            Err(e) => self.status = format!("Cannot add a folder: {e}"),
         }
     }
 

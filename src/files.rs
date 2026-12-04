@@ -170,6 +170,61 @@ pub fn trash_in(path: &Path, trash: &Path) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+/// Something moved to the trash, with what it takes to put it back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trashed {
+    /// Where it was (absolute).
+    pub original: PathBuf,
+    /// Where it is in the trash's `files/`.
+    pub trashed: PathBuf,
+    /// Its colour tag in the parent's `.xnote/colors.json`, if it had one.
+    color: Option<Value>,
+}
+
+/// [trash], remembering what [restore] needs.
+pub fn trash_undoable(path: &Path) -> Result<Trashed, String> {
+    trash_undoable_in(path, &home_trash().ok_or("no trash folder (HOME is not set)")?)
+}
+
+/// [trash_in], remembering what [restore] needs.
+pub fn trash_undoable_in(path: &Path, trash: &Path) -> Result<Trashed, String> {
+    let original = std::path::absolute(path).map_err(|e| e.to_string())?;
+    let color = original.parent().zip(original.file_name()).and_then(|(dir, name)| {
+        let text = std::fs::read_to_string(dir.join(".xnote").join("colors.json")).ok()?;
+        serde_json::from_str::<Value>(&text).ok()?.get("colors")?.get(name.to_string_lossy().as_ref()).cloned()
+    });
+    let trashed = trash_in(&original, trash)?;
+    Ok(Trashed { original, trashed, color })
+}
+
+/// Put [t] back where it was (Ctrl+Z after a delete): under its own name, or, when that was taken
+/// meanwhile, under a free one beside it (`name 2`). Its colour tag comes back and its trash entry
+/// goes. Returns where it is now.
+pub fn restore(t: &Trashed) -> Result<PathBuf, String> {
+    let dir = t.original.parent().ok_or("it has no place to go back to")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot put it back: {e}"))?;
+    let name = t.original.file_name().ok_or("it has no name")?.to_string_lossy().into_owned();
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 && !t.trashed.is_dir() => (&name[..i], &name[i..]),
+        _ => (name.as_str(), ""),
+    };
+    let target = (1..)
+        .map(|n| if n == 1 { dir.join(&name) } else { dir.join(format!("{stem} {n}{ext}")) })
+        .find(|p| !p.exists())
+        .expect("some name is free");
+    move_over(&t.trashed, &target).map_err(|e| format!("cannot put it back: {e}"))?;
+    if let (Some(trash), Some(file)) = (t.trashed.parent().and_then(Path::parent), t.trashed.file_name()) {
+        let _ = std::fs::remove_file(trash.join("info").join(format!("{}.trashinfo", file.to_string_lossy())));
+    }
+    if let Some(c) = &t.color {
+        let new_name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let _ = update_colors(dir, |colors| {
+            colors.insert(new_name, c.clone());
+        });
+    }
+    Ok(target)
+}
+
 /// Rename, or where that cannot cross file systems, copy and then remove.
 fn move_over(from: &Path, to: &Path) -> std::io::Result<()> {
     if std::fs::rename(from, to).is_ok() {
