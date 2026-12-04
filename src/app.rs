@@ -1448,6 +1448,9 @@ impl App {
                         if logging {
                             log.push(now, format!("pinch {e:?} -> factor {f:?}{}", if over_page { "" } else { " (not over the page)" }));
                         }
+                        if matches!(e, crate::pinch::PinchEvent::Begin) {
+                            view.hold(); // scrolling just before must not coast on under the fingers
+                        }
                         if matches!(e, crate::pinch::PinchEvent::End) {
                             self.pinch_quiet_until = now + PINCH_QUIET;
                         }
@@ -1541,6 +1544,7 @@ impl App {
                         view.reveal([a.x, a.y, b.x, b.y]);
                     }
                 }
+                view.center = [!canvas, false];
                 let moved = view.step(now, [cw, ch], [area.width(), area.height()]);
                 zooming = view.zooming() || pinching;
                 if logging && moved {
@@ -1557,8 +1561,9 @@ impl App {
             let off = self.view.offset;
             let mut layout = Vec::with_capacity(shown.note.pages.len());
             self.scale = s;
-            // A paged note is centred when narrower than the window; a canvas starts at the left.
-            let x0 = area.min.x + if canvas { 0.0 } else { ((area.width() - cw) / 2.0).max(0.0) } - off[0];
+            // The view places the content: a paged note narrower than the window is centred there
+            // (a negative offset), a canvas starts at the left (see View::center).
+            let x0 = area.min.x - off[0];
             let origin = Pos2::new(x0 + margin, area.min.y - off[1]);
             self.content_origin = Pos2::new(x0, area.min.y - off[1]);
             // Title and date, the way OneNote heads a page.
@@ -3314,6 +3319,9 @@ impl App {
         let mut smart = self.settings.smart_sync;
         let file = Settings::default_file();
         egui::Window::new("Settings").open(&mut open).collapsible(false).default_width(440.0).show(ctx, |ui| {
+            // The version first, so a bug report can name it.
+            ui.label(egui::RichText::new(format!("OneCoat {}", env!("CARGO_PKG_VERSION"))).strong().color(ACCENT)).on_hover_text("The version of this OneCoat build");
+            ui.separator();
             egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.8).show(ui, |ui| {
                 ui.heading("Saving");
                 ui.checkbox(&mut smart, "Smart sync");

@@ -58,7 +58,17 @@ pub struct View {
     last: Option<f64>,
     /// The last wheel notch and how many quick ones came before it.
     notch: Option<(f64, u32)>,
-    max: [f32; 2],
+    /// How far the view may scroll, per axis: from [lo] to [hi]. A page narrower than the window
+    /// may sit anywhere inside it (lo < 0), so a pinch keeps the point under the fingers.
+    lo: [f32; 2],
+    hi: [f32; 2],
+    /// Per axis: content narrower than the window is centred (opened so, and kept so while
+    /// untouched); otherwise it starts at the window's edge.
+    pub center: [bool; 2],
+    /// Per axis: put the content where it starts (centred) at the next step (a note just opened).
+    recenter: [bool; 2],
+    /// Per axis: the view sits centred over narrow content, and stays so when the window resizes.
+    centred: [bool; 2],
     viewport: [f32; 2],
     /// Smooth zoom: the zoom aimed at (log), the filter, and the point it zooms about.
     zoom_goal: f64,
@@ -89,7 +99,11 @@ impl View {
             touch_last: None,
             last: None,
             notch: None,
-            max: [f32::MAX; 2],
+            lo: [f32::MIN; 2],
+            hi: [f32::MAX; 2],
+            center: [true, false],
+            recenter: [false; 2],
+            centred: [false; 2],
             viewport: [0.0; 2],
             zoom_goal: 0.0,
             zoom_filter: Lowpass::new(ZOOM_TAU, STAGES, 0.0),
@@ -129,6 +143,8 @@ impl View {
     /// Where the page is put on purpose (a test, a note opened at a place): at rest there.
     #[allow(clippy::needless_range_loop)] // both axes alike
     pub fn set_offset(&mut self, o: [f32; 2]) {
+        self.recenter = [false; 2];
+        self.centred = [false; 2];
         self.offset = o;
         self.goal = o;
         self.vel = [0.0; 2];
@@ -274,7 +290,8 @@ impl View {
         }
         self.vel = [self.vel[0] * r, self.vel[1] * r];
         self.zoom = new;
-        self.max = [f32::MAX; 2]; // the content size changed with the zoom; the next step clamps
+        self.centred = [false; 2];
+        self.unbound(); // the content size changed with the zoom; the next step clamps
     }
 
     /// The content moved by [d] points on screen (a canvas page grew to the left or up): move the
@@ -288,7 +305,26 @@ impl View {
             let di = d[i] as f64;
             self.filter[i].map(|s| s + di);
         }
-        self.max = [f32::MAX; 2]; // the next step clamps to the new content
+        self.unbound(); // the next step clamps to the new content
+    }
+
+    fn unbound(&mut self) {
+        self.lo = [f32::MIN; 2];
+        self.hi = [f32::MAX; 2];
+    }
+
+    /// Stop where it is now: no glide, no coasting (a pinch begins; scrolling before it must not
+    /// carry on under the fingers).
+    pub fn hold(&mut self) {
+        self.adopt_offset();
+        self.vel = [0.0; 2];
+        self.touch_last = None;
+        self.samples.clear();
+        self.gliding = false;
+        self.goal = self.offset;
+        for i in 0..2 {
+            self.filter[i].reset(self.offset[i] as f64);
+        }
     }
 
     /// Page Down / Up: most of a screen.
@@ -357,7 +393,22 @@ impl View {
             }
         }
         let k = self.zoom / zoom_before;
-        self.max = [(content[0] * k - viewport[0]).max(0.0), (content[1] * k - viewport[1]).max(0.0)];
+        let quiet = self.vel == [0.0; 2] && self.touch_last.is_none() && !self.gliding && !self.zoom_settling();
+        for i in 0..2 {
+            let ext = content[i] * k;
+            let room = viewport[i] - ext;
+            (self.lo[i], self.hi[i]) = if room <= 0.0 { (0.0, -room) } else if self.center[i] { (-room, 0.0) } else { (0.0, 0.0) };
+            let mid = if room > 0.0 && self.center[i] { -room / 2.0 } else { 0.0 };
+            // Opened, or left centred and untouched while the window or the content changed size.
+            let follow = self.centred[i] && quiet && (self.offset[i] - mid).abs() > 0.01;
+            if (self.recenter[i] && content[i] > 0.0) || follow {
+                self.recenter[i] = false;
+                self.offset[i] = mid;
+                self.goal[i] = mid;
+                self.filter[i].reset(mid as f64);
+                self.centred[i] = room > 0.0 && self.center[i];
+            }
+        }
 
         // A touchpad swipe whose events stopped: the fingers lifted, coast on.
         if let Some(t) = self.touch_last {
@@ -378,18 +429,22 @@ impl View {
             }
         }
         for i in 0..2 {
-            let c = self.goal[i].clamp(0.0, self.max[i]);
+            let c = self.goal[i].clamp(self.lo[i], self.hi[i]);
             if c != self.goal[i] {
                 self.goal[i] = c;
                 self.vel[i] = 0.0; // a fling into an end stops there
             }
-            self.filter[i].clamp(0.0, self.max[i] as f64);
+            self.filter[i].clamp(self.lo[i] as f64, self.hi[i] as f64);
             let mut o = self.filter[i].step(self.goal[i] as f64, dt) as f32;
             if self.filter[i].settled(self.goal[i] as f64, 0.5) && self.vel[i] == 0.0 && self.touch_last.is_none() {
                 o = self.goal[i];
                 self.filter[i].reset(o as f64);
             }
-            self.offset[i] = o.clamp(0.0, self.max[i]);
+            let o = o.clamp(self.lo[i], self.hi[i]);
+            if (o - self.offset[i]).abs() > 0.01 && !self.recenter[i] {
+                self.centred[i] = false; // moved off the centre by the user
+            }
+            self.offset[i] = o;
         }
         if !self.scroll_settling() && self.vel == [0.0; 2] {
             self.gliding = false;
@@ -402,6 +457,7 @@ impl View {
     /// Back to the top, at rest (a different note was opened).
     pub fn reset(&mut self) {
         self.set_offset([0.0; 2]);
+        self.recenter = [true; 2];
         self.touch_last = None;
         self.gliding = false;
         self.samples.clear();

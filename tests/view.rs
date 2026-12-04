@@ -199,3 +199,69 @@ fn a_shift_moves_the_view_with_the_content_even_mid_glide() {
     assert!(t > 0.0);
     assert!((v.offset[1] - (goal[1] + 200.0)).abs() < 1.0, "the glide ends where it was going, shifted: {:?}", v.offset);
 }
+
+/// Where content point [c] (points at zoom 1, from the content's left/top) is on screen.
+fn on_screen(v: &View, c: [f32; 2]) -> [f32; 2] {
+    [c[0] * v.zoom - v.offset[0], c[1] * v.zoom - v.offset[1]]
+}
+
+#[test]
+fn a_page_narrower_than_the_window_opens_centred() {
+    let mut v = View::new();
+    v.reset();
+    v.step(0.0, [600.0, 5000.0], [1000.0, 700.0]);
+    assert_eq!(v.offset[0], -200.0, "centred: drawn 200 points in from the left");
+    assert_eq!(v.offset[1], 0.0);
+}
+
+#[test]
+fn a_pinch_on_a_narrow_page_keeps_the_point_under_the_fingers() {
+    // The 0.9.1 log: a page narrower than the window, pinched far right of its middle.
+    let (content, viewport) = ([800.0, 6000.0], [1300.0, 900.0]);
+    let mut v = View::new();
+    v.reset();
+    v.step(0.0, content, viewport);
+    let fingers = [900.0, 500.0]; // on the page (it spans 250..1050)
+    let under = [(fingers[0] + v.offset[0]) / v.zoom, (fingers[1] + v.offset[1]) / v.zoom];
+    let mut t = 0.0;
+    let mut size = content;
+    for f in [1.1, 1.05, 1.05, 1.04, 1.04, 0.9, 0.9, 0.95] {
+        v.zoom_by(f, fingers);
+        let z0 = v.zoom;
+        t += 1.0 / 60.0;
+        v.step(t, size, viewport);
+        size = [size[0] * v.zoom / z0, size[1] * v.zoom / z0];
+        let p = on_screen(&v, under);
+        assert!((p[0] - fingers[0]).abs() < 0.5 && (p[1] - fingers[1]).abs() < 0.5, "zoom {}: the point is at {p:?}", v.zoom);
+    }
+}
+
+#[test]
+fn a_narrow_page_stays_in_the_window_when_zooming_out() {
+    let (content, viewport) = ([1200.0, 6000.0], [1000.0, 700.0]);
+    let mut v = View::new();
+    v.reset();
+    v.step(0.0, content, viewport);
+    v.zoom_at(0.5, [10.0, 10.0]); // far left: the page would slide out to the right
+    v.step(0.1, [600.0, 3000.0], viewport);
+    assert!(v.offset[0] <= 0.0 && v.offset[0] >= 600.0 - 1000.0, "{:?}", v.offset);
+}
+
+#[test]
+fn a_pinch_stops_a_glide() {
+    let mut v = View::new();
+    v.set_offset([0.0, 500.0]);
+    let mut t = 0.0;
+    for _ in 0..5 {
+        t += 1.0 / 60.0;
+        v.scroll_points([0.0, 30.0], t);
+        v.step(t, CONTENT, VIEWPORT);
+    }
+    t += 0.1;
+    v.step(t, CONTENT, VIEWPORT); // fingers lifted: it coasts
+    assert!(v.moving());
+    v.hold(); // a pinch begins
+    let y = v.offset[1];
+    run(&mut v, t, 1.0);
+    assert!((v.offset[1] - y).abs() < 1.0, "it stopped where it was: {} → {}", y, v.offset[1]);
+}
