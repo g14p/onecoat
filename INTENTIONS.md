@@ -603,3 +603,19 @@ the direction, not current work.
   notes directly in the vault). GLOSSARY: vault, folder, folders list; "subfolder" and "section"
   noted as other words for a folder.
 
+
+## 20. Formatted text boxes and Markdown typing (Dec 5, being planned)
+
+- **Request** (Dec 5): Select text in a text box and right-click it to add formatting; take the
+  kinds of formatting from the old `onecoat` branch (its ribbon: font, size, bold, italic,
+  underline, strikethrough, highlight colour, font colour, bullets, numbering, indent, alignment,
+  styles such as Heading 1). An OneCoat text box is split into many xnote text boxes when written
+  to the note, a new box wherever the formatting changes, with correct coordinates (tested).
+  A settings switch **"Type text as markdown"**: then a text box is typed as Markdown, e.g.
+  `# Heading`, a paragraph, `* bullet point` / `* point 2`; written to the note is not the
+  Markdown but the equivalent formatted text (heading in its own xnote box, the paragraph in
+  another, the two bullets together in one). Colours in the Markdown with HTML tags, so colours
+  survive switching between Markdown and formatted typing. The owner asked whether this is
+  feasible and what questions there are.
+- **Status**: questions put to the owner (xnote text boxes hold one font, size and colour each;
+  bold, italic, underline, strikethrough and highlight cannot be shown by the phone in a text box).
