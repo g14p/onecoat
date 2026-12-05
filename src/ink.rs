@@ -22,6 +22,8 @@ const TAPER_TAIL: f64 = 0.01;
 pub struct Ribbon {
     pub centre: Vec<[f32; 2]>,
     pub half: Vec<f32>,
+    /// The smoothed pen pressure at each centre point, 0..1 (empty: not known, taken as 0.5).
+    pub pressure: Vec<f32>,
 }
 
 /// The pressure response: an S-curve through (0,0), (0.5,0.5) and (1,1). `k <= 0` is linear.
@@ -80,7 +82,7 @@ fn taper_factors(cum: &[f64], tip: f64, smooth_scale: f64) -> Vec<f64> {
 pub fn ribbon(s: &Stroke) -> Ribbon {
     let n = s.samples.len();
     if n == 0 {
-        return Ribbon { centre: vec![], half: vec![] };
+        return Ribbon { centre: vec![], half: vec![], pressure: vec![] };
     }
     let rx: Vec<f64> = s.samples.iter().map(|p| p[0]).collect();
     let ry: Vec<f64> = s.samples.iter().map(|p| p[1]).collect();
@@ -108,7 +110,7 @@ pub fn ribbon(s: &Stroke) -> Ribbon {
     let hw = |i: usize, ty: f64| -> f32 { half_width(s.base_width, s.pressure_enabled, s.pressure_min_factor, s.direction_strength, sp[i], ty) as f32 };
     if n == 1 {
         let ty = if s.direction_strength > 0.0 { 1.5 } else { 0.0 };
-        return Ribbon { centre: vec![[sx[0] as f32, sy[0] as f32]], half: vec![hw(0, ty)] };
+        return Ribbon { centre: vec![[sx[0] as f32, sy[0] as f32]], half: vec![hw(0, ty)], pressure: vec![sp[0] as f32] };
     }
     let taper = s.taper_enabled.then(|| {
         let mut cum = vec![0.0; n];
@@ -129,7 +131,7 @@ pub fn ribbon(s: &Stroke) -> Ribbon {
         }
         half.push(hw(i, ty) * taper.as_ref().map_or(1.0, |t| t[i] as f32));
     }
-    Ribbon { centre: sx.iter().zip(&sy).map(|(x, y)| [*x as f32, *y as f32]).collect(), half }
+    Ribbon { centre: sx.iter().zip(&sy).map(|(x, y)| [*x as f32, *y as f32]).collect(), half, pressure: sp.iter().map(|&v| v as f32).collect() }
 }
 
 /// Triangles (three points each) that fill the ribbon: a quad per segment and a round cap at each end.

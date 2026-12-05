@@ -100,8 +100,15 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
   with smooth edges at any zoom. A highlighter stroke is one even layer: where a stroke crosses
   itself it doesn't get darker, but two highlighter strokes on top of each other do.
 * **Pencil:** a pen stroke that is greyish (HSL saturation under 30 % and its red, green and
-  blue close together), 50–90 % opaque and 1–8 px wide is drawn as pencil: its coverage is
-  multiplied by a paper grain, read from a mip-mapped texture so it stays even at every zoom.
+  blue close together), 50–90 % opaque and 1–8 px wide is drawn as pencil: graphite with a
+  dense core and soft, ragged edges, streaks that follow the stroke, flecks of clean paper, the
+  paper's own bumps, and ends that fade where the lead is set down and lifted. The grain is
+  copied from photos of real pencil on paper. Pressing harder draws darker and a little wider
+  (a mouse draws at half pressure). Its stored 70 % opacity stands for full graphite. The grain
+  evens out into a tone when you zoom out. A page of pencil handwriting is built on several
+  cores in about 50 ms at 100 % and half a second at 400 %; past 400 % the strokes are
+  magnified rather than rebuilt, since their finest grain is half a content px. After an edit,
+  only the strokes it changed are built again, so a stroke just put down has its grain at once.
 * **PDFs:** notes made on a PDF show its pages under the ink. The pages are rendered by
   [hayro](https://github.com/LaurenzV/hayro), in pure Rust. The viewer follows the page's turn,
   the space inserted into it and its margins, and re-renders sharply when you zoom.
@@ -170,7 +177,7 @@ what works is in the bar: no Home tab until text can be formatted.
 |---|---|
 | **Hand** (V) | Drag to scroll; a click selects the item under it |
 | **Pen** (P) | Draws in a OneNote pen colour (16, Windows' named colours) or one already used in the note ("In this note"); widths 1, 2, 3, 5, 8, 12 px. The arrow beside the tool opens colours and widths |
-| **Pencil** (Shift+P) | A grey, 70 % opaque pen stroke 1–8 px wide (soft 6B, HB or hard 2H lead), drawn with a paper grain. xnotes has no pencil: on the phone it is a translucent grey pen line. Every such pen stroke from the phone is drawn as pencil too (see below) |
+| **Pencil** (Shift+P) | A grey, 70 % opaque pen stroke 1–8 px wide (soft 6B, HB or hard 2H lead), drawn as graphite (see below). xnotes has no pencil: on the phone it is a translucent grey pen line. Every such pen stroke from the phone is drawn as pencil too (see below) |
 | **Highlighter** (Shift+H) | Yellow, lime, turquoise, pink, orange or blue at 35 % strength; widths 8, 16, 24, 36 px |
 | **Eraser** (E) | The stroke eraser, as on the phone: wipe over ink and every stroke, shape or tape the circle touches goes whole. Pictures, text boxes and locked items stay. One wipe is one Undo step |
 | **Lasso** (S) | Draw a loop: everything it touches or goes round is selected, like in xnotes (locked items stay out, grouped items come along) |

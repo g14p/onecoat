@@ -19,7 +19,7 @@ is updated.
 | **selection** | The items selected on a page (Hand click, Lasso), drawn in a dashed box. | *Picked notes*. |
 | **note** | One file in a folder (or directly in the vault): an `.xnote` (with pages) or an `.xcanvas` (a canvas). Shown in the notes list. OneNote calls it a *page*. | A *page* of a note. |
 | **pen** | Draw tool: an opaque xnotes `pen` stroke. | |
-| **pencil** | Draw tool: a grey, 70 % opaque `pen` stroke 1–8 px wide (xnotes has no pencil tool). Every pen stroke that is greyish (saturation < 30 %, channels close), 50–90 % opaque and 1–8 px wide is **drawn as pencil**, with a grain. | |
+| **pencil** | Draw tool: a grey, 70 % opaque `pen` stroke 1–8 px wide (xnotes has no pencil tool). Every pen stroke that is greyish (saturation < 30 %, channels close), 50–90 % opaque and 1–8 px wide is **drawn as pencil**: graphite, its grain copied from photos of pencil on paper, darker the harder it is pressed. | |
 | **highlighter** | Draw tool: an xnotes `highlighter` stroke, 35 % strong. | |
 | **stroke eraser** | Tool (E): removes whole every stroke, shape or tape its circle touches (the phone's "stroke" erase mode); pictures and text boxes stay. | eraser |
 | **top bar** | The two rows above everything: the **tab row** (File, Draw, Insert, View, sync status) and the **ribbon** under it. | toolbar |

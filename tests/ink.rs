@@ -136,7 +136,7 @@ fn coverage_across(m: &onecoat_viewer::ink::AaMesh, at: [f32; 2], offset: f32) -
 }
 
 fn line(half: f32) -> onecoat_viewer::ink::Ribbon {
-    onecoat_viewer::ink::Ribbon { centre: (0..=20).map(|i| [i as f32 * 5.0, 0.0]).collect(), half: vec![half; 21] }
+    onecoat_viewer::ink::Ribbon { centre: (0..=20).map(|i| [i as f32 * 5.0, 0.0]).collect(), half: vec![half; 21], pressure: vec![] }
 }
 
 #[test]
@@ -149,8 +149,8 @@ fn aa_mesh_is_well_formed() {
         assert!(m.pos.iter().all(|p| p[0].is_finite() && p[1].is_finite()));
         assert!(m.cov.iter().all(|c| (0.0..=1.0).contains(c)));
     }
-    assert!(aa_mesh(&onecoat_viewer::ink::Ribbon { centre: vec![], half: vec![] }, 1.0).idx.is_empty());
-    let dot = aa_mesh(&onecoat_viewer::ink::Ribbon { centre: vec![[3.0, 4.0]], half: vec![2.0] }, 1.0);
+    assert!(aa_mesh(&onecoat_viewer::ink::Ribbon { centre: vec![], half: vec![], pressure: vec![] }, 1.0).idx.is_empty());
+    let dot = aa_mesh(&onecoat_viewer::ink::Ribbon { centre: vec![[3.0, 4.0]], half: vec![2.0], pressure: vec![] }, 1.0);
     assert!(coverage_across(&dot, [3.0, 4.0], 0.0) > 0.99, "a dot is solid in the middle");
     assert!(coverage_across(&dot, [3.0, 4.0], 2.6) < 0.01, "and fades out within a pixel of its edge");
 }
@@ -202,13 +202,13 @@ fn a_self_crossing_stroke_is_one_even_layer() {
     pts.extend((1..=10).map(|i| [80.0, i as f32 * 2.0]));
     pts.extend((1..=30).map(|i| [80.0 - i as f32 * 2.0, 20.0]));
     pts.extend((1..=20).map(|i| [20.0, 20.0 - i as f32 * 2.0]));
-    let r = onecoat_viewer::ink::Ribbon { half: vec![4.0; pts.len()], centre: pts };
+    let r = onecoat_viewer::ink::Ribbon { half: vec![4.0; pts.len()], centre: pts, pressure: vec![] };
     let c = coverage(&r, 1.0).unwrap();
     assert_eq!(cov_at(&c, 20.0, 0.0), 255, "the crossing is covered once, fully");
     assert_eq!(cov_at(&c, 50.0, 0.0), 255, "like anywhere else inside");
     assert_eq!(cov_at(&c, 50.0, 10.0), 0, "the inside of the loop stays empty");
     // A soft edge: crossing the ribbon's edge, some pixel is partly covered.
-    let thick = onecoat_viewer::ink::Ribbon { half: vec![4.3; r.centre.len()], centre: r.centre.clone() };
+    let thick = onecoat_viewer::ink::Ribbon { half: vec![4.3; r.centre.len()], centre: r.centre.clone(), pressure: vec![] };
     let c2 = coverage(&thick, 1.0).unwrap();
     let column: Vec<u8> = (0..20).map(|k| cov_at(&c2, 50.0, 2.0 + k as f32 * 0.25)).collect();
     assert!(column.iter().any(|v| *v > 20 && *v < 235), "soft edge expected: {column:?}");
@@ -219,7 +219,7 @@ fn a_stroke_going_back_over_itself_has_no_holes() {
     // Out and straight back along the same line: winding cancels if done wrong.
     let mut pts: Vec<[f32; 2]> = (0..=30).map(|i| [i as f32 * 2.0, 0.0]).collect();
     pts.extend((1..=30).map(|i| [60.0 - i as f32 * 2.0, 0.5]));
-    let r = onecoat_viewer::ink::Ribbon { half: vec![5.0; pts.len()], centre: pts };
+    let r = onecoat_viewer::ink::Ribbon { half: vec![5.0; pts.len()], centre: pts, pressure: vec![] };
     let c = coverage(&r, 1.0).unwrap();
     for x in [5.0f32, 20.0, 40.0, 58.0] {
         assert_eq!(cov_at(&c, x, 0.0), 255, "hole at x={x}");
@@ -228,14 +228,14 @@ fn a_stroke_going_back_over_itself_has_no_holes() {
 
 #[test]
 fn coverage_is_sized_to_the_ink() {
-    let r = onecoat_viewer::ink::Ribbon { centre: vec![[10.0, 10.0], [110.0, 10.0]], half: vec![3.0, 3.0] };
+    let r = onecoat_viewer::ink::Ribbon { centre: vec![[10.0, 10.0], [110.0, 10.0]], half: vec![3.0, 3.0], pressure: vec![] };
     let c = coverage(&r, 0.5).unwrap(); // two pixels per content px
     assert!(c.x0 <= 7.0 && c.y0 <= 7.0);
     assert!(c.x0 + c.width as f32 * c.px >= 113.0 && c.y0 + c.height as f32 * c.px >= 13.0);
     assert_eq!(c.alpha.len(), c.width * c.height);
-    assert!(coverage(&onecoat_viewer::ink::Ribbon { centre: vec![], half: vec![] }, 1.0).is_none());
+    assert!(coverage(&onecoat_viewer::ink::Ribbon { centre: vec![], half: vec![], pressure: vec![] }, 1.0).is_none());
     // A huge stroke at a huge zoom stays within a sane size (pixels get coarser instead).
-    let big = onecoat_viewer::ink::Ribbon { centre: vec![[0.0, 0.0], [20000.0, 0.0]], half: vec![10.0, 10.0] };
+    let big = onecoat_viewer::ink::Ribbon { centre: vec![[0.0, 0.0], [20000.0, 0.0]], half: vec![10.0, 10.0], pressure: vec![] };
     let c = coverage(&big, 0.1).unwrap();
     assert!(c.width <= 8192 && c.height <= 8192, "{}x{}", c.width, c.height);
 }

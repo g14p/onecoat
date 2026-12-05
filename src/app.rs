@@ -2219,7 +2219,12 @@ impl App {
                     }
                     let mut pages: Vec<usize> = (0..shown.note.pages.len()).collect();
                     pages.sort_by(|a, b| tops[*a].total_cmp(&tops[*b]));
-                    let order = pages.into_iter().flat_map(|p| (0..shown.ink[p].len()).map(move |i| (p, i))).filter(|(p, i)| shown.ink[*p][*i].is_some()).collect();
+                    // Shapes already made for this zoom step stay: after an edit only the strokes
+                    // it changed are built again, so a stroke just put down is ready at once.
+                    let built = |p: usize, i: usize| {
+                        shown.aa[p].get(i).is_some_and(|a| a.as_ref().is_some_and(|(bp, _)| *bp == px)) || matches!(shown.cov.get(&(p, i)), Some(Some((bp, _, _))) if *bp == px)
+                    };
+                    let order = pages.into_iter().flat_map(|p| (0..shown.ink[p].len()).map(move |i| (p, i))).filter(|(p, i)| shown.ink[*p][*i].is_some() && !built(*p, *i)).collect();
                     self.ink_worker.submit(crate::inkwork::Job { gen: self.ink_gen, px, ribbons: shown.ink.clone(), translucent: shown.translucent.clone(), pencil: shown.pencil.clone(), order });
                 }
                 for d in self.ink_worker.finished() {
@@ -2347,7 +2352,8 @@ impl App {
                                     continue; // off screen: nothing to draw
                                 }
                                 let Some(rib) = &shown.ink[pi][ii] else { continue };
-                                let alpha = st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0;
+                                // Pencil: its stored 70 % stands for full graphite (pencil.rs).
+                                let alpha = if shown.pencil[pi][ii] { crate::pencil::shown_opacity(st.rgba[3]) } else { st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0 };
                                 let to_screen = |p: [f32; 2]| Pos2::new(rect.min.x + p[0] * s, rect.min.y + p[1] * s);
                                 if shown.translucent[pi][ii] || shown.pencil[pi][ii] {
                                     // Translucent ink: its union coverage drawn once, so a stroke
@@ -3194,7 +3200,8 @@ fn wet_stroke(p: &egui::Painter, b: &Brush, points: &[[f64; 3]], rect: Rect, s: 
     let item = crate::draw::stroke(b, points);
     let Ok(note) = Note::from_parts(&serde_json::json!({"format": "xnote", "pages": [{"width": 1.0, "height": 1.0, "items": [item]}]}), HashMap::new()) else { return };
     let Some(Item::Stroke(st)) = note.pages.first().and_then(|pg| pg.items.first()) else { return };
-    let alpha = st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0;
+    // Pencil is drawn as the graphite's average tone until it is put down and gets its grain.
+    let alpha = if crate::pencil::is_pencil(st) { crate::pencil::WET } else { st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0 };
     let mesh_of = ink::aa_mesh(&ink::ribbon(st), 1.0 / s);
     let mut mesh = Mesh::default();
     for (q, cov) in mesh_of.pos.iter().zip(&mesh_of.cov) {

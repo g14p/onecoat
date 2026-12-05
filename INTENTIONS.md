@@ -678,3 +678,61 @@ the direction, not current work.
   pixel density. The tool in use is shaded lilac with a purple icon; hover shades grey; tooltips
   "Name (shortcut)". Left out because nothing behind them works yet: Home (clipboard, font,
   formatting, styles) and Help. The Draw tab is shown first.
+
+## 24. Pencil that looks like graphite (Dec 5)
+
+- **Request** (Dec 5): render the pencil lines like the owner's photo of grey graphite scribbles
+  on white paper; compare on a fresh note, with a bigger pen size, zoomed in, first recreating
+  the photo's strokes as vectors so it is comparable; use octaves and turbulence, Perlin noise and
+  little snippets copied from the reference texture, getting pixelwise close, with an update on
+  each try. A second reference: pencil strokes on rough grey recycled paper. Paper is never
+  perfectly even, so there are artefacts that follow the paper's texture. Try 7 needed more
+  high-frequency artefacts. The stroke should get darker the harder it is pressed; try 9 was
+  not dark enough.
+- **Accepted change** (Dec 5, "like this it looks good"; the pressure demo at 0.2, 0.5, 1.0
+  and a 0→1 ramp): each pixel is placed in the stroke's own frame (distance and side off the
+  centre line, length along it).
+  - Core and edges: a dense core thinning to soft edges (from 0.45 to 1.1 half widths); the
+    edge wanders by 10 %.
+  - Ends: the set-down end fades over 2 half widths; the lifted end trails off over 3 half widths
+    and narrows by 40 %.
+  - Grain, in this order:
+    - streaks along the stroke (3 octaves of Perlin, 8 × 1.6 content px);
+    - the paper's tooth, fixed on the page (1.5 content px);
+    - strips of grain cut from the first photo (×1.1);
+    - bumps cut from the second photo's paper, fixed on the page (0.8 content px a texel, ×0.12);
+    - broad unevenness (±6 % over 30 content px);
+    - flecks of 0.5 content px, half round and fixed on the page, half dragged along the
+      stroke (×0.45).
+  - Pressure: graphite darkness goes from 0.45 at no pressure to 1.55 at full pressure, and the
+    width from 0.8 to 1.2 of the stroke's own. A mouse draws at pressure 0.5.
+  - Opacity: the stored 70 % opacity is drawn as full graphite (max 0.6 of the paper covered at
+    pressure 0.5).
+  - While still being drawn, a pencil stroke is a plain line at 45 % (the graphite's measured
+    average); its grain comes when it is put down.
+
+## 25. Pencil that renders fast (Dec 5)
+
+- **Request** (Dec 5): "now think how can we make this render fast and optimize it".
+- **Change (awaiting the owner's test)**: the same look (the test page's pixels match the
+  earlier renderer to 0.05 of 255 on average), built much faster:
+  - Per stroke, what is the same for every pixel (mip levels, noise octaves, the width and end
+    fades along the stroke) is worked out once.
+  - Perlin noise reads its gradients from a table instead of computing sines and cosines.
+  - The image is built in bands of 32 rows; a large stroke's bands are shared out between
+    cores.
+  - The ink worker builds several strokes at once (all cores but one), nearest first.
+  - Pencil is never built finer than 0.25 content px a pixel (400 % zoom); further in, it is
+    magnified, which looks the same (mean difference 0.7 of 255 at 800 %).
+  - After an edit only the strokes it changed are built again, not the whole note, so a new
+    stroke has its grain within a fraction of a second.
+  - Timings for a page of 240 pencil strokes:
+
+    | Zoom | Before | After |
+    |---|---|---|
+    | 100 % | 363 ms | 53 ms |
+    | 200 % | 1.5 s | 0.15 s |
+    | 400 % | 7.1 s | 0.54 s |
+    | 800 % | 25.5 s | 0.53 s |
+
+    Measure with `cargo run --release --example pencilbench`.

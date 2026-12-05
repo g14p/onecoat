@@ -7,10 +7,16 @@
 //! * 70 % ± 20 % opaque (alpha 50 %–90 %),
 //! * 1 to 8 content px wide.
 //!
-//! Such a stroke is drawn as its coverage image (like any translucent stroke) thinned by a paper
-//! grain. The grain is a tileable noise kept as a mip-map: every level the average of 2 × 2 texels
-//! of the one before, so zoomed out the grain is sampled from a level whose texels are about a pixel
-//! across and the stroke turns one even tone instead of flickering noise.
+//! Such a stroke is drawn as graphite ([pencil_coverage]): a coverage image worked out pixel by
+//! pixel in the stroke's own frame, with grain copied from photos of real pencil on paper. Every
+//! grain is mip-mapped or octave-limited, so zoomed out the stroke turns one even tone instead of
+//! flickering noise.
+//!
+//! Speed: per stroke, everything that is the same for all its pixels is worked out once ([Shade]:
+//! mip levels, octaves, the width and end fades along the stroke); Perlin noise reads its gradients
+//! from a table; the image is worked on in bands of rows, each holding the stroke's frame only for
+//! itself, shared out between threads when the stroke is large; and it is never built finer than
+//! [FINEST].
 
 use crate::ink::Coverage;
 use crate::note::Stroke;
@@ -134,19 +140,619 @@ impl Grain {
     }
 }
 
-/// Thin the coverage image [c] by the grain, each pixel by the grain under its centre at the image's
-/// own scale.
-pub fn grain_on(c: &mut Coverage) {
-    let g = Grain::shared();
-    for j in 0..c.height {
-        let y = c.y0 + (j as f32 + 0.5) * c.px;
-        for i in 0..c.width {
-            let a = &mut c.alpha[j * c.width + i];
-            if *a == 0 {
-                continue;
-            }
-            let x = c.x0 + (i as f32 + 0.5) * c.px;
-            *a = (*a as f32 * g.sample(x, y, c.px)).round() as u8;
+/// How strong a pencil stroke is drawn while it is still being drawn, before it gets its grain:
+/// the graphite's average over a stroke's body at a mouse's pressure (0.5), measured.
+pub const WET: f32 = 0.45;
+
+/// The finest a pencil stroke is built, in content px per pixel (400 % zoom on a plain screen):
+/// its finest grain is half a content px, so finer pixels show nothing new, only cost more. Zoomed
+/// further in, the image is magnified.
+pub const FINEST: f32 = 0.25;
+
+/// The opacity a pencil stroke is stored with (70 %, so the phone shows a translucent grey line)
+/// stands for full graphite in OneCoat: a pencil stroke is shown [shown_opacity] strong, and its
+/// coverage image decides how much of that each spot gets, darkest specks included.
+pub fn shown_opacity(stored_alpha: u8) -> f32 {
+    (stored_alpha as f32 / crate::draw::PENCIL_ALPHA as f32).min(1.0)
+}
+
+/// The numbers of the graphite look ([pencil_coverage]); [Look::default] is what OneCoat draws.
+#[derive(Debug, Clone, Copy)]
+pub struct Look {
+    /// Streak noise wavelength along the stroke and across it, content px.
+    pub streak_along: f32,
+    pub streak_across: f32,
+    /// Paper tooth wavelength, content px (fixed on the page).
+    pub tooth: f32,
+    /// How much of the noise is streak (the rest is tooth).
+    pub streak_mix: f32,
+    /// Octaves of each noise, and how much each next one weighs.
+    pub octaves: u32,
+    pub gain: f32,
+    /// How hard the lead presses in the middle of the stroke (0..1).
+    pub press: f32,
+    /// How much of the paper graphite covers at full pressure.
+    pub max: f32,
+    /// How strongly the paper's grain shows; more where the lead presses lightly.
+    pub grit: f32,
+    /// Where the core starts thinning and where it ends, as fractions of the half width.
+    pub core_from: f32,
+    pub core_to: f32,
+    /// How much the edge wanders, as a fraction of the half width.
+    pub ragged: f32,
+    /// How long the start and the end fade, in half widths.
+    pub set: f32,
+    pub lift: f32,
+    /// How strongly the grain copied from a photo of graphite ([PhotoGrain]) shows.
+    pub photo: f32,
+    /// How strongly the paper's bumps show in the graphite, and their size (content px a texel).
+    pub paper: f32,
+    pub paper_texel: f32,
+    /// The paper's broad unevenness: strength and wavelength (content px).
+    pub uneven: f32,
+    pub uneven_size: f32,
+    /// How much narrower the stroke gets where the lead is lifted (0 none, 1 to a point).
+    pub taper: f32,
+    /// How dark the graphite is at no pressure and at full pressure (0.5, a mouse, halfway).
+    pub dark_from: f32,
+    pub dark_to: f32,
+    /// The finest artefacts: pixel-sized flecks of clean paper and specks of graphite (strength),
+    /// and their size (content px).
+    pub fleck: f32,
+    pub fleck_size: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look {
+            streak_along: 8.0,
+            streak_across: 1.6,
+            tooth: 1.5,
+            streak_mix: 0.6,
+            octaves: 3,
+            gain: 0.55,
+            press: 1.0,
+            max: 0.6,
+            grit: 0.3,
+            core_from: 0.45,
+            core_to: 1.1,
+            ragged: 0.1,
+            set: 2.0,
+            lift: 3.0,
+            photo: 1.1,
+            paper: 0.12,
+            paper_texel: 0.8,
+            uneven: 0.06,
+            uneven_size: 30.0,
+            taper: 0.4,
+            dark_from: 0.45,
+            dark_to: 1.55,
+            fleck: 0.45,
+            fleck_size: 0.5,
         }
+    }
+}
+
+/// The grain of real graphite, copied from a photo of pencil scribbles (the owner's reference):
+/// the cores of two strokes straightened into strips and high-passed, so only the speckle and
+/// the short drag streaks are left (grey levels, about ±13 around 0). Laid along a stroke in its
+/// own frame, mirrored at the strips' ends, and mip-mapped so zoomed out it averages to nothing.
+pub struct PhotoGrain {
+    /// Level 0 at the photo's own scale (1 content px a texel); each next level halves both sides.
+    levels: Vec<(usize, usize, Vec<f32>)>,
+    /// Rows repeat (a stack of strips) instead of mirroring (a patch).
+    wrap_rows: bool,
+}
+
+impl PhotoGrain {
+    fn new() -> PhotoGrain {
+        PhotoGrain::from(include_bytes!("pencil_grain.bin"), true, 2.0)
+    }
+
+    /// From [raw]: width and height (u16 little-endian), then one signed byte per texel, [per] a unit.
+    fn from(raw: &[u8], wrap_rows: bool, per: f32) -> PhotoGrain {
+        let w = u16::from_le_bytes([raw[0], raw[1]]) as usize;
+        let h = u16::from_le_bytes([raw[2], raw[3]]) as usize;
+        let base: Vec<f32> = raw[4..4 + w * h].iter().map(|&b| b as i8 as f32 / per).collect();
+        let mut levels = vec![(w, h, base)];
+        while levels.last().is_some_and(|l| l.0 > 1) {
+            let (pw, ph, prev) = levels.last().expect("a level");
+            let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
+            let mut next = vec![0.0; nw * nh];
+            for y in 0..nh {
+                for x in 0..nw {
+                    let mut sum = 0.0;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        sum += prev[(2 * y + dy).min(ph - 1) * pw + (2 * x + dx).min(pw - 1)];
+                    }
+                    next[y * nw + x] = sum / 4.0;
+                }
+            }
+            levels.push((nw, nh, next));
+        }
+        PhotoGrain { levels, wrap_rows }
+    }
+
+    pub fn shared() -> &'static PhotoGrain {
+        static G: OnceLock<PhotoGrain> = OnceLock::new();
+        G.get_or_init(PhotoGrain::new)
+    }
+
+    /// The paper's surface, copied from a photo of recycled paper (the owner's second reference):
+    /// a stroke-free patch high-passed to its bumps, about ±1. Fixed on the page, so every stroke
+    /// crossing a bump shows it, the way graphite catches on real paper.
+    pub fn paper() -> &'static PhotoGrain {
+        static P: OnceLock<PhotoGrain> = OnceLock::new();
+        P.get_or_init(|| PhotoGrain::from(include_bytes!("pencil_paper.bin"), false, 40.0))
+    }
+
+    /// The grain at arc length [s] and offset [off] from the centre line (content px), seen
+    /// through a pixel [footprint] content px across.
+    pub fn sample(&self, s: f32, off: f32, footprint: f32) -> f32 {
+        self.sample_at(&self.lod(footprint), s, off)
+    }
+
+    /// Which levels a pixel [footprint] content px across reads, worked out once per stroke.
+    fn lod(&self, footprint: f32) -> Lod {
+        let top = (self.levels.len() - 1) as f32;
+        let lod = footprint.max(1e-6).log2().clamp(0.0, top);
+        let l0 = lod.floor() as usize;
+        // Past the coarsest level the grain is gone: it averages to nothing.
+        let fade = smoothstep(top - 0.5, top + 0.5, lod);
+        Lod { l0, l1: (l0 + 1).min(self.levels.len() - 1), t: lod - l0 as f32, keep: 1.0 - fade }
+    }
+
+    fn sample_at(&self, lod: &Lod, s: f32, off: f32) -> f32 {
+        if lod.keep <= 0.0 {
+            return 0.0;
+        }
+        let a = self.bilinear(lod.l0, s, off);
+        let v = if lod.l0 == lod.l1 || lod.t <= 0.0 { a } else { a + (self.bilinear(lod.l1, s, off) - a) * lod.t };
+        v * lod.keep
+    }
+
+    fn bilinear(&self, level: usize, s: f32, off: f32) -> f32 {
+        let (w, h, v) = &self.levels[level];
+        let (w, h) = (*w as i32, *h as i32);
+        let scale = 1.0 / (1 << level) as f32;
+        let (u, r) = (s * scale - 0.5, off * scale + h as f32 / 2.0 - 0.5);
+        let (u0, r0) = (u.floor(), r.floor());
+        let (fu, fr) = (u - u0, r - r0);
+        // Mirrored at the ends along the stroke, so the strips repeat without a seam; across, the
+        // stacked strips simply repeat (the stack is taller than any stroke).
+        let mirror = |i: i32, n: i32| {
+            let m = i.rem_euclid(2 * n);
+            if m < n { m } else { 2 * n - 1 - m }
+        };
+        let (iu, ir) = (u0 as i32, r0 as i32);
+        let (c0, c1) = (mirror(iu, w) as usize, mirror(iu + 1, w) as usize);
+        let row = |j: i32| (if self.wrap_rows { j.rem_euclid(h) } else { mirror(j, h) }) as usize * w as usize;
+        let (r0, r1) = (row(ir), row(ir + 1));
+        let top = v[r0 + c0] + (v[r0 + c1] - v[r0 + c0]) * fu;
+        let bottom = v[r1 + c0] + (v[r1 + c1] - v[r1 + c0]) * fu;
+        top + (bottom - top) * fr
+    }
+}
+
+/// The mip levels a sampling reads and how it blends them: level [l0] and [l1], [t] of the way.
+struct Lod {
+    l0: usize,
+    l1: usize,
+    t: f32,
+    /// How much of the grain is left (none once the pixel is wider than the coarsest level).
+    keep: f32,
+}
+
+impl Grain {
+    fn lod(&self, footprint: f32) -> Lod {
+        let lod = (footprint.max(1e-6) / TEXEL).log2().clamp(0.0, (self.levels.len() - 1) as f32);
+        let l0 = lod.floor() as usize;
+        Lod { l0, l1: (l0 + 1).min(self.levels.len() - 1), t: lod - l0 as f32, keep: 1.0 }
+    }
+
+    fn sample_at(&self, lod: &Lod, x: f32, y: f32) -> f32 {
+        let a = self.bilinear(lod.l0, x, y);
+        if lod.t <= 0.0 || lod.l0 == lod.l1 {
+            return a;
+        }
+        a + (self.bilinear(lod.l1, x, y) - a) * lod.t
+    }
+}
+
+/// Perlin's gradients: 256 directions round the circle.
+fn gradients() -> &'static [[f32; 2]; 256] {
+    static G: OnceLock<[[f32; 2]; 256]> = OnceLock::new();
+    G.get_or_init(|| {
+        let mut g = [[0.0; 2]; 256];
+        for (k, v) in g.iter_mut().enumerate() {
+            let a = (k as f32 + 0.5) / 256.0 * std::f32::consts::TAU;
+            *v = [a.cos(), a.sin()];
+        }
+        g
+    })
+}
+
+/// 2-D Perlin (gradient) noise, about -1..1, smooth, the same for the same point and [seed].
+pub fn perlin(x: f32, y: f32, seed: u32) -> f32 {
+    perlin_with(gradients(), x, y, seed)
+}
+
+#[inline]
+fn perlin_with(g: &[[f32; 2]; 256], x: f32, y: f32, seed: u32) -> f32 {
+    let sh = seed.wrapping_mul(0xCB1A_B31F);
+    let hash = |i: i32, j: i32| {
+        let mut h = (i as u32).wrapping_mul(0x8DA6_B343) ^ (j as u32).wrapping_mul(0xD816_3841) ^ sh;
+        h ^= h >> 13;
+        h = h.wrapping_mul(0x5BD1_E995);
+        h ^= h >> 15;
+        h
+    };
+    let grad = |i: i32, j: i32, dx: f32, dy: f32| {
+        let v = g[((hash(i, j) >> 8) & 0xFF) as usize];
+        v[0] * dx + v[1] * dy
+    };
+    let (xf, yf) = (x.floor(), y.floor());
+    let (i, j) = (xf as i32, yf as i32);
+    let (fx, fy) = (x - xf, y - yf);
+    let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let (u, v) = (fade(fx), fade(fy));
+    let n00 = grad(i, j, fx, fy);
+    let n10 = grad(i + 1, j, fx - 1.0, fy);
+    let n01 = grad(i, j + 1, fx, fy - 1.0);
+    let n11 = grad(i + 1, j + 1, fx - 1.0, fy - 1.0);
+    let a = n00 + (n10 - n00) * u;
+    let b = n01 + (n11 - n01) * u;
+    (a + (b - a) * v) * 1.414
+}
+
+/// Octaves of [perlin] (fractal noise): each next octave twice as fine and [gain] as strong.
+/// Octaves finer than [footprint] (the pixel, in the noise's units) are left out, since a pixel
+/// shows only their average, which is nothing; so zoomed out the noise calms into a tone.
+pub fn fbm(x: f32, y: f32, octaves: u32, gain: f32, footprint: f32, seed: u32) -> f32 {
+    Octaves::new(octaves, gain, footprint, seed).at(gradients(), x, y)
+}
+
+/// The octaves of an [fbm] that a pixel can show, and how much each weighs, worked out once.
+struct Octaves {
+    /// (frequency, weight, seed) of each octave kept.
+    kept: Vec<(f32, f32, u32)>,
+}
+
+impl Octaves {
+    fn new(octaves: u32, gain: f32, footprint: f32, seed: u32) -> Octaves {
+        let (mut amp, mut freq, mut norm) = (1.0f32, 1.0f32, 0.0f32);
+        let mut kept = Vec::new();
+        for o in 0..octaves {
+            // Fade an octave out as its wavelength (1 / freq) shrinks from two pixels to one.
+            let keep = smoothstep(1.0, 0.5, footprint * freq);
+            if keep > 0.0 {
+                kept.push((freq, amp * keep, seed.wrapping_add(o * 7919)));
+            }
+            norm += amp;
+            amp *= gain;
+            freq *= 2.0;
+        }
+        for k in &mut kept {
+            k.1 /= norm;
+        }
+        Octaves { kept }
+    }
+
+    #[inline]
+    fn at(&self, g: &[[f32; 2]; 256], x: f32, y: f32) -> f32 {
+        self.kept.iter().map(|&(f, w, seed)| w * perlin_with(g, x * f, y * f, seed)).sum()
+    }
+}
+
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A pencil stroke's coverage image at [px] content px per pixel, drawn as graphite: every pixel
+/// is placed in the stroke's own frame (how far along it, how far off its centre line), so the
+/// stroke has a dense core that thins to soft, ragged edges, the paper's grain runs in streaks
+/// along the stroke whichever way it goes, and the ends fade where the lead is set down and
+/// lifted. Every grain is mip-mapped or octave-limited, so zoomed out it evens into a tone.
+pub fn pencil_coverage(r: &crate::ink::Ribbon, px: f32) -> Option<Coverage> {
+    pencil_coverage_with(r, px, &Look::default())
+}
+
+/// Rows of the image worked on at a time: the stroke's frame is kept for one band only, and the
+/// bands are shared out between threads.
+const BAND: usize = 32;
+/// Below this many pixels a stroke is drawn on the calling thread alone.
+const ALONE: usize = 48_000;
+/// No pixel's nearest segment yet.
+const NONE: u32 = u32::MAX;
+
+/// A centre-line segment, with what its pixels need.
+struct Seg {
+    a: [f32; 2],
+    d: [f32; 2],
+    len: f32,
+    inv_len2: f32,
+    /// Arc length at its start.
+    arc: f32,
+    half: [f32; 2],
+    pressure: [f32; 2],
+    /// Its pixel rectangle (end exclusive).
+    i: [usize; 2],
+    j: [usize; 2],
+}
+
+/// [pencil_coverage] with the numbers of [look].
+pub fn pencil_coverage_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Option<Coverage> {
+    let n = r.centre.len();
+    if n == 0 {
+        return None;
+    }
+    let px = if px.is_finite() && px > 0.0 { px } else { 1.0 };
+    let reach = |h: f32| h * 1.3 + px;
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (c, &h) in r.centre.iter().zip(&r.half) {
+        x0 = x0.min(c[0] - reach(h));
+        y0 = y0.min(c[1] - reach(h));
+        x1 = x1.max(c[0] + reach(h));
+        y1 = y1.max(c[1] + reach(h));
+    }
+    let px = px.max((x1 - x0).max(y1 - y0) / 8188.0);
+    let width = (((x1 - x0) / px).ceil() as usize).max(1);
+    let height = (((y1 - y0) / px).ceil() as usize).max(1);
+    let pr = |k: usize| r.pressure.get(k).copied().unwrap_or(0.5);
+    let mut segs = Vec::with_capacity(n);
+    let mut arc = 0.0f32;
+    for k in 0..if n == 1 { 1 } else { n - 1 } {
+        let k1 = (k + 1).min(n - 1);
+        let (a, b) = (r.centre[k], r.centre[k1]);
+        let (ha, hb) = (r.half[k], r.half[k1]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        let m = reach(ha.max(hb));
+        let i0 = (((a[0].min(b[0]) - m - x0) / px).floor().max(0.0)) as usize;
+        let i1 = (((a[0].max(b[0]) + m - x0) / px).ceil() as usize).min(width);
+        let j0 = (((a[1].min(b[1]) - m - y0) / px).floor().max(0.0)) as usize;
+        let j1 = (((a[1].max(b[1]) + m - y0) / px).ceil() as usize).min(height);
+        let inv_len2 = if len > 1e-6 { 1.0 / (len * len) } else { 0.0 };
+        segs.push(Seg { a, d, len, inv_len2, arc, half: [ha, hb], pressure: [pr(k), pr(k1)], i: [i0, i1], j: [j0, j1] });
+        arc += len;
+    }
+    // Which segments reach into each band of rows.
+    let bands = height.div_ceil(BAND);
+    let mut in_band: Vec<Vec<u32>> = vec![Vec::new(); bands];
+    for (k, sg) in segs.iter().enumerate() {
+        if sg.j[0] >= sg.j[1] {
+            continue;
+        }
+        let (b0, b1) = (sg.j[0] / BAND, ((sg.j[1] - 1) / BAND).min(bands - 1));
+        for band in &mut in_band[b0..=b1] {
+            band.push(k as u32);
+        }
+    }
+    let shade = Shade::new(r, px, look, arc);
+    let mut alpha = vec![0u8; width * height];
+    let frame = Frame { segs: &segs, x0, y0, px, width };
+    let work = |b: usize, rows: &mut [u8], buf: &mut Buf| frame.band(b, &in_band[b], rows, buf, &shade);
+    let threads = if width * height < ALONE { 1 } else { std::thread::available_parallelism().map_or(1, |t| t.get()).min(bands) };
+    if threads <= 1 {
+        let mut buf = Buf::default();
+        for (b, rows) in alpha.chunks_mut(width * BAND).enumerate() {
+            work(b, rows, &mut buf);
+        }
+    } else {
+        let queue = std::sync::Mutex::new(alpha.chunks_mut(width * BAND).enumerate());
+        std::thread::scope(|sc| {
+            for _ in 0..threads {
+                sc.spawn(|| {
+                    let mut buf = Buf::default();
+                    loop {
+                        let next = queue.lock().map(|mut q| q.next());
+                        let Ok(Some((b, rows))) = next else { break };
+                        work(b, rows, &mut buf);
+                    }
+                });
+            }
+        });
+    }
+    Some(Coverage { x0, y0, px, width, height, alpha })
+}
+
+/// One band's stroke frame: per pixel, the squared distance to the nearest segment, which one,
+/// and how far along it.
+#[derive(Default)]
+struct Buf {
+    d2: Vec<f32>,
+    seg: Vec<u32>,
+    t: Vec<f32>,
+}
+
+struct Frame<'a> {
+    segs: &'a [Seg],
+    x0: f32,
+    y0: f32,
+    px: f32,
+    width: usize,
+}
+
+impl Frame<'_> {
+    /// Band [b] (its pixels [rows]), from the segments [near] that reach into it.
+    fn band(&self, b: usize, near: &[u32], rows: &mut [u8], buf: &mut Buf, shade: &Shade) {
+        if near.is_empty() {
+            return;
+        }
+        let (w, px) = (self.width, self.px);
+        let h = rows.len() / w;
+        let jb = b * BAND;
+        buf.d2.clear();
+        buf.d2.resize(w * h, f32::MAX);
+        buf.seg.clear();
+        buf.seg.resize(w * h, NONE);
+        buf.t.resize(w * h, 0.0);
+        // The nearest segment wins each pixel.
+        let (mut lo, mut hi) = (w, 0);
+        for &k in near {
+            let sg = &self.segs[k as usize];
+            let (j0, j1) = (sg.j[0].max(jb), sg.j[1].min(jb + h));
+            lo = lo.min(sg.i[0]);
+            hi = hi.max(sg.i[1]);
+            for j in j0..j1 {
+                let y = self.y0 + (j as f32 + 0.5) * px;
+                let py = y - sg.a[1];
+                let row = (j - jb) * w;
+                for i in sg.i[0]..sg.i[1] {
+                    let px_ = self.x0 + (i as f32 + 0.5) * px - sg.a[0];
+                    let t = ((px_ * sg.d[0] + py * sg.d[1]) * sg.inv_len2).clamp(0.0, 1.0);
+                    let (ex, ey) = (px_ - sg.d[0] * t, py - sg.d[1] * t);
+                    let d2 = ex * ex + ey * ey;
+                    let at = row + i;
+                    if d2 < buf.d2[at] {
+                        buf.d2[at] = d2;
+                        buf.seg[at] = k;
+                        buf.t[at] = t;
+                    }
+                }
+            }
+        }
+        for jj in 0..h {
+            let y = self.y0 + ((jb + jj) as f32 + 0.5) * px;
+            let row = jj * w;
+            for i in lo..hi {
+                let at = row + i;
+                let k = buf.seg[at];
+                if k == NONE {
+                    continue;
+                }
+                let sg = &self.segs[k as usize];
+                let t = buf.t[at];
+                let x = self.x0 + (i as f32 + 0.5) * px;
+                let d = buf.d2[at].sqrt();
+                // Which side of the line, for the across-the-stroke grain.
+                let off = if sg.len > 1e-6 { (sg.d[0] * (y - sg.a[1]) - sg.d[1] * (x - sg.a[0])) / sg.len } else { d };
+                let s = sg.arc + t * sg.len;
+                let half = sg.half[0] + (sg.half[1] - sg.half[0]) * t;
+                let p = sg.pressure[0] + (sg.pressure[1] - sg.pressure[0]) * t;
+                rows[at] = shade.pixel(Spot { x, y, s, off, d, half, p });
+            }
+        }
+    }
+}
+
+/// A pixel in the stroke's frame: at content point ([x], [y]), [s] along the stroke and [off] off
+/// its centre line ([d] away), where the stroke is [half] wide and pressed [p] hard.
+#[derive(Clone, Copy)]
+struct Spot {
+    x: f32,
+    y: f32,
+    s: f32,
+    off: f32,
+    d: f32,
+    half: f32,
+    p: f32,
+}
+
+/// Everything about a stroke's look that is the same for all its pixels, worked out once.
+struct Shade {
+    look: Look,
+    g: &'static [[f32; 2]; 256],
+    streak: Octaves,
+    tooth: Octaves,
+    photo: (&'static PhotoGrain, Lod),
+    paper: (&'static PhotoGrain, Lod),
+    grain: (&'static Grain, Lod),
+    /// Where along the photo's strips this stroke starts: a different place for every stroke.
+    seed: f32,
+    /// Along the stroke, every [step] content px: how wide it is drawn (taper and ragged edge,
+    /// times the half width) and how dark its ends are.
+    step: f32,
+    along: Vec<[f32; 2]>,
+}
+
+impl Shade {
+    fn new(r: &crate::ink::Ribbon, px: f32, look: &Look, total: f32) -> Shade {
+        let l = *look;
+        let g = gradients();
+        let hmax = r.half.iter().cloned().fold(0.0f32, f32::max).max(0.3);
+        // The ends: where the lead is set down it comes in quickly; where it is lifted it trails off.
+        let set = (hmax * l.set).min(total * 0.2).max(1e-3);
+        let lift = (hmax * l.lift).min(total * 0.35).max(1e-3);
+        // Fine enough for the finest of these (the ragged edge's short wander).
+        let step = (hmax * 0.07).max(0.02);
+        let along = (0..=((total / step).ceil() as usize + 1))
+            .map(|k| {
+                let s = k as f32 * step;
+                let narrow = 1.0 - l.taper * (1.0 - smoothstep(0.0, lift * 1.5, total - s));
+                // A ragged edge: the half width wanders along the stroke.
+                let ragged = 1.0 + l.ragged * (0.7 * perlin_with(g, s / (hmax * 2.5), 0.5, 11) + 0.3 * perlin_with(g, s / (hmax * 0.7), 0.5, 12));
+                let ends = (0.55 + 0.45 * smoothstep(0.0, set, s)) * (0.3 + 0.7 * smoothstep(0.0, lift, total - s));
+                [narrow * ragged, ends]
+            })
+            .collect();
+        let seed = ((r.centre[0][0] * 12.9898 + r.centre[0][1] * 78.233).sin() * 43758.547).fract().abs() * 4000.0;
+        let fz = l.fleck_size / TEXEL;
+        let (photo, paper, grain) = (PhotoGrain::shared(), PhotoGrain::paper(), Grain::shared());
+        Shade {
+            look: l,
+            g,
+            streak: Octaves::new(l.octaves, l.gain, px / l.streak_across, 21),
+            tooth: Octaves::new(l.octaves, l.gain, px / l.tooth, 22),
+            photo: (photo, photo.lod(px)),
+            paper: (paper, paper.lod(px / l.paper_texel)),
+            grain: (grain, grain.lod(px / fz)),
+            seed,
+            step,
+            along,
+        }
+    }
+
+    /// One pixel's coverage.
+    #[inline]
+    fn pixel(&self, at: Spot) -> u8 {
+        let Spot { x, y, s, off, d, half, p } = at;
+        let l = &self.look;
+        let u = s / self.step;
+        let k = (u as usize).min(self.along.len() - 2);
+        let f = u - k as f32;
+        let (a0, a1) = (self.along[k], self.along[k + 1]);
+        let (wide, ends) = (a0[0] + (a1[0] - a0[0]) * f, a0[1] + (a1[1] - a0[1]) * f);
+        // Pressing harder lays the lead flatter: a little wider and much darker.
+        let p = p.clamp(0.0, 1.0);
+        let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
+        let r = d / h;
+        if r >= 1.35 {
+            return 0;
+        }
+        let core = 1.0 - smoothstep(l.core_from, l.core_to, r);
+        let press = core * ends * l.press * (l.dark_from + (l.dark_to - l.dark_from) * p);
+        if press <= 0.0 {
+            return 0;
+        }
+        // The drag streaks, in the stroke's own frame, and the paper's tooth, fixed on the page.
+        let streak = self.streak.at(self.g, s / l.streak_along, off / l.streak_across);
+        let tooth = self.tooth.at(self.g, x / l.tooth, y / l.tooth);
+        let noise = l.streak_mix * streak + (1.0 - l.streak_mix) * tooth;
+        // Graphite fills the paper's tooth the harder the lead presses: an even tone where it
+        // presses hard, only the tooth's peaks taking graphite where it presses lightly.
+        let grain = l.grit * (0.35 + 0.65 * (1.0 - press)) * smoothstep(0.0, 0.25, press);
+        let light = smoothstep(0.0, 0.2, press);
+        // The photo's grain: grey levels on paper, as coverage (darker is more graphite). It shows
+        // more where the lead presses lightly, as the paper's tooth does.
+        let photo = -self.photo.0.sample_at(&self.photo.1, s + self.seed, off) / 186.0;
+        let photo = photo * l.photo * (1.0 + 1.5 * (1.0 - press)) * light;
+        // The paper is never even: its bumps (fixed on the page, shared by every stroke) take more
+        // graphite or less, most where the lead presses lightly; and broad patches take a little
+        // more or less all over.
+        let bump = self.paper.0.sample_at(&self.paper.1, x / l.paper_texel, y / l.paper_texel);
+        let paper = l.paper * bump * (0.5 + 0.5 * (1.0 - press)) * light;
+        let broad = 1.0 + l.uneven * perlin_with(self.g, x / l.uneven_size, y / l.uneven_size, 23);
+        // The finest artefacts: a single fibre's peak left clean, a crumb of graphite caught in a
+        // pit. Half round and fixed on the page (where the paper's fibres are), half drawn out
+        // along the stroke (crumbs dragged by the lead). Mip-mapped, so far out they average away.
+        let fz = l.fleck_size / TEXEL;
+        let round = self.grain.0.sample_at(&self.grain.1, x / fz, y / fz);
+        let dragged = self.grain.0.sample_at(&self.grain.1, s / (fz * 2.5) + 51.0, off / fz + 77.0);
+        let fine = (0.5 * round + 0.5 * dragged - 0.65) / 0.09;
+        let flecks = l.fleck * (0.25 * fine - smoothstep(0.9, 1.8, fine) + 0.5 * smoothstep(0.9, 1.8, -fine)) * light;
+        let a = (l.max * press + grain * noise + photo + paper + flecks) * broad;
+        (a.clamp(0.0, 1.0) * 255.0).round() as u8
     }
 }

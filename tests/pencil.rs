@@ -1,9 +1,10 @@
 //! Pencil strokes (pencil.rs): xnotes has no pencil, so a pen stroke that looks like graphite —
 //! greyish (saturation under 30 %, channels of similar weight), 70 % ± 20 % opaque, 1 to 8 px wide —
-//! is drawn as pencil, with a paper grain that is averaged down (mip-mapped) when zoomed out.
+//! is drawn as pencil: graphite with grain copied from photos of pencil on paper, averaged down
+//! (mip-mapped) when zoomed out.
 
 use onecoat_viewer::note::Stroke;
-use onecoat_viewer::pencil::{grain_on, is_pencil, Grain, PERIOD};
+use onecoat_viewer::pencil::{is_pencil, pencil_coverage, Grain, PERIOD};
 
 fn pen(rgba: [u8; 4], width: f64) -> Stroke {
     Stroke { rgba, base_width: width, samples: vec![[0.0, 0.0, 1.0], [50.0, 0.0, 1.0]], ..Default::default() }
@@ -70,14 +71,122 @@ fn the_grain_tiles_seamlessly_and_is_the_same_every_time() {
     }
 }
 
+// Graphite as drawn (the owner's reference photo of pencil scribbles): a dense core with soft,
+// ragged edges, the paper's grain in streaks that follow the stroke, ends that fade.
+
+fn line(from: [f64; 2], to: [f64; 2], width: f64) -> onecoat_viewer::ink::Coverage {
+    pressed(from, to, width, 0.5, 0.25)
+}
+
+/// A straight pencil line pressed [p] hard, built at [px] content px a pixel.
+fn pressed(from: [f64; 2], to: [f64; 2], width: f64, p: f64, px: f32) -> onecoat_viewer::ink::Coverage {
+    let n = 200;
+    let samples = (0..=n).map(|i| {
+        let t = i as f64 / n as f64;
+        [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, p]
+    });
+    let s = Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: width, pressure_enabled: false, samples: samples.collect(), ..Default::default() };
+    pencil_coverage(&onecoat_viewer::ink::ribbon(&s), px).unwrap()
+}
+
+fn at(c: &onecoat_viewer::ink::Coverage, x: f32, y: f32) -> f32 {
+    let i = ((x - c.x0) / c.px) as usize;
+    let j = ((y - c.y0) / c.px) as usize;
+    c.alpha.get(j * c.width + i).copied().unwrap_or(0) as f32 / 255.0
+}
+
+fn mean(v: &[f32]) -> f32 {
+    v.iter().sum::<f32>() / v.len() as f32
+}
+
+/// How alike the coverage is one content px apart along [step], over the points [pts].
+fn likeness(c: &onecoat_viewer::ink::Coverage, pts: &[[f32; 2]], step: [f32; 2]) -> f32 {
+    let a: Vec<f32> = pts.iter().map(|p| at(c, p[0], p[1])).collect();
+    let b: Vec<f32> = pts.iter().map(|p| at(c, p[0] + step[0], p[1] + step[1])).collect();
+    let (ma, mb) = (mean(&a), mean(&b));
+    let cov: f32 = a.iter().zip(&b).map(|(x, y)| (x - ma) * (y - mb)).sum();
+    let va: f32 = a.iter().map(|x| (x - ma).powi(2)).sum();
+    let vb: f32 = b.iter().map(|y| (y - mb).powi(2)).sum();
+    cov / (va * vb).sqrt().max(1e-6)
+}
+
 #[test]
-fn grain_on_a_coverage_image_thins_it_like_graphite() {
-    let r = onecoat_viewer::ink::ribbon(&pen([64, 64, 64, 179], 6.0));
-    let mut c = onecoat_viewer::ink::coverage(&r, 0.5).unwrap();
-    let before: u64 = c.alpha.iter().map(|&a| a as u64).sum();
-    grain_on(&mut c);
-    let after: u64 = c.alpha.iter().map(|&a| a as u64).sum();
-    assert!(after < before && after * 2 > before, "lighter, not gone: {after} of {before}");
-    let full = c.alpha.iter().filter(|&&a| a > 0).count();
-    assert!(full > 0);
+fn graphite_is_dense_in_the_middle_and_thin_at_the_edges() {
+    let c = line([0.0, 100.0], [400.0, 100.0], 8.0);
+    let row = |dy: f32| mean(&(600..1000).map(|i| at(&c, i as f32 * 0.25, 100.0 + dy)).collect::<Vec<_>>());
+    let (mid, edge) = (row(0.0), (row(3.4) + row(-3.4)) / 2.0);
+    assert!(mid > 0.5, "a dense core (at a mouse's pressure, the look the owner approved): {mid}");
+    assert!(edge > 0.02 && edge < mid * 0.6, "soft edges: {edge} against {mid}");
+    assert!(row(6.0) < 0.05, "nothing far outside: {}", row(6.0));
+    let core: Vec<f32> = (600..1000).map(|i| at(&c, i as f32 * 0.25, 100.0)).collect();
+    let spread = core.iter().map(|v| (v - mid).powi(2)).sum::<f32>() / core.len() as f32;
+    assert!(spread.sqrt() > 0.08, "the paper shows through, even in the core: {}", spread.sqrt());
+}
+
+#[test]
+fn the_grain_streaks_along_the_stroke_whichever_way_it_runs() {
+    for (from, to, along) in [([0.0, 100.0], [400.0, 100.0], [1.0, 0.0]), ([100.0, 0.0], [100.0, 400.0], [0.0, 1.0]), ([0.0, 0.0], [300.0, 300.0], [std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2])] {
+        let c = line(from, to, 8.0);
+        let (fx, fy) = (from[0] as f32, from[1] as f32);
+        let (dx, dy) = (to[0] as f32 - fx, to[1] as f32 - fy);
+        let len = (dx * dx + dy * dy).sqrt();
+        let (ux, uy) = (dx / len, dy / len);
+        // Points over the middle of the stroke, inside its core.
+        let pts: Vec<[f32; 2]> = (0..2000).map(|k| {
+            let s = len * 0.3 + (k / 10) as f32 * len * 0.4 / 200.0;
+            let o = ((k % 10) as f32 - 4.5) * 0.25;
+            [fx + ux * s - uy * o, fy + uy * s + ux * o]
+        }).collect();
+        let a = likeness(&c, &pts, [along[0], along[1]]);
+        let across = likeness(&c, &pts, [-along[1], along[0]]);
+        assert!(a > across + 0.15, "streaks along {along:?}: {a} along, {across} across");
+    }
+}
+
+#[test]
+fn a_pencil_stroke_fades_where_it_ends() {
+    let c = line([0.0, 100.0], [400.0, 100.0], 8.0);
+    let stretch = |x0: f32, x1: f32| mean(&((x0 * 4.0) as usize..(x1 * 4.0) as usize).flat_map(|i| [-1.0, 0.0, 1.0].map(|dy| at(&c, i as f32 * 0.25, 100.0 + dy))).collect::<Vec<_>>());
+    let (start, middle, end) = (stretch(0.0, 6.0), stretch(150.0, 250.0), stretch(394.0, 400.0));
+    assert!(end < middle * 0.75, "lifted at the end: {end} against {middle}");
+    assert!(start < middle, "set down at the start: {start} against {middle}");
+}
+
+#[test]
+fn the_same_stroke_draws_the_same_every_time() {
+    let a = line([10.0, 10.0], [200.0, 60.0], 5.0);
+    let b = line([10.0, 10.0], [200.0, 60.0], 5.0);
+    assert_eq!(a.alpha, b.alpha);
+}
+
+#[test]
+fn pressing_harder_draws_darker_and_a_little_wider() {
+    let body = |c: &onecoat_viewer::ink::Coverage, dy: f32| mean(&(400..1200).map(|i| at(c, i as f32 * 0.25, 100.0 + dy)).collect::<Vec<_>>());
+    let (light, mouse, hard) = (pressed([0.0, 100.0], [400.0, 100.0], 8.0, 0.2, 0.25), line([0.0, 100.0], [400.0, 100.0], 8.0), pressed([0.0, 100.0], [400.0, 100.0], 8.0, 1.0, 0.25));
+    let (l, m, h) = (body(&light, 0.0), body(&mouse, 0.0), body(&hard, 0.0));
+    assert!(l < m && m < h, "darker the harder: {l} < {m} < {h}");
+    assert!(h > 0.75, "full pressure is nearly solid graphite: {h}");
+    assert!(body(&hard, 4.0) > body(&light, 4.0) * 1.5, "and reaches further out: {} against {}", body(&hard, 4.0), body(&light, 4.0));
+}
+
+#[test]
+fn a_large_stroke_shared_out_between_threads_draws_the_same_every_time() {
+    // A long diagonal at 0.1 content px a pixel: millions of pixels, built in bands by several
+    // threads, which must not change a single pixel.
+    let a = pressed([0.0, 0.0], [300.0, 220.0], 6.0, 0.7, 0.1);
+    assert!(a.width * a.height > 1_000_000);
+    for _ in 0..3 {
+        assert_eq!(pressed([0.0, 0.0], [300.0, 220.0], 6.0, 0.7, 0.1).alpha, a.alpha);
+    }
+}
+
+#[test]
+fn zoomed_out_the_grain_evens_into_a_tone() {
+    // The same line far out (4 content px a pixel): an even grey, not noise.
+    let c = pressed([0.0, 100.0], [400.0, 100.0], 8.0, 0.5, 4.0);
+    let core: Vec<f32> = (20..80).map(|i| at(&c, i as f32 * 4.0, 100.0)).collect();
+    let m = mean(&core);
+    let spread = (core.iter().map(|v| (v - m).powi(2)).sum::<f32>() / core.len() as f32).sqrt();
+    assert!(m > 0.3, "still graphite: {m}");
+    assert!(spread < 0.08, "even: {spread}");
 }

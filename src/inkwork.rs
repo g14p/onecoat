@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Builds stroke shapes off the UI thread: the anti-aliased mesh for opaque ink, the union coverage
-//! image for translucent ink. Building them while drawing made a frame stall each time new
-//! handwriting scrolled into view; now the window only ever draws what is ready.
+//! image for translucent ink, graphite for pencil. Building them while drawing made a frame stall
+//! each time new handwriting scrolled into view; now the window only ever draws what is ready. The
+//! strokes of a job are built by several threads at once, nearest first.
 
 use crate::ink::{aa_mesh, coverage, AaMesh, Coverage, Ribbon};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub enum Built {
@@ -23,7 +24,7 @@ pub struct Job {
     pub px: f32,
     pub ribbons: Pages<Option<Ribbon>>,
     pub translucent: Pages<bool>,
-    /// Drawn as pencil: the coverage thinned by the paper grain (pencil.rs).
+    /// Drawn as pencil: graphite (pencil.rs), never finer than [crate::pencil::FINEST].
     pub pencil: Pages<bool>,
     pub order: Vec<(usize, usize)>,
 }
@@ -43,12 +44,14 @@ pub struct InkWorker {
 }
 
 impl InkWorker {
-    /// [progress] is called (from the worker) whenever new shapes are ready to draw.
-    pub fn start(progress: impl Fn() + Send + 'static) -> InkWorker {
+    /// [progress] is called (from the workers) whenever new shapes are ready to draw.
+    pub fn start(progress: impl Fn() + Send + Sync + 'static) -> InkWorker {
         let (jobs, rx): (Sender<Job>, Receiver<Job>) = channel();
         let (tx, done) = channel();
         let current = Arc::new(AtomicU64::new(0));
         let cur = current.clone();
+        // One core is left to the window.
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1).max(1);
         std::thread::Builder::new()
             .name("onecoat-ink".into())
             .spawn(move || {
@@ -57,34 +60,34 @@ impl InkWorker {
                     while let Ok(newer) = rx.try_recv() {
                         job = newer;
                     }
-                    let mut told = Instant::now();
-                    for &(page, item) in &job.order {
-                        if cur.load(Ordering::SeqCst) != job.gen {
-                            break; // the zoom or the note changed: this work is out of date
-                        }
-                        let Some(Some(r)) = job.ribbons.get(page).and_then(|p| p.get(item)) else { continue };
-                        let translucent = job.translucent.get(page).and_then(|p| p.get(item)).copied().unwrap_or(false);
-                        let pencil = job.pencil.get(page).and_then(|p| p.get(item)).copied().unwrap_or(false);
-                        let built = if translucent || pencil {
-                            match coverage(r, job.px) {
-                                Some(mut c) => {
-                                    if pencil {
-                                        crate::pencil::grain_on(&mut c);
-                                    }
-                                    Built::Coverage(c)
+                    // The strokes are taken in order, nearest first, by several threads at once.
+                    let next = AtomicUsize::new(0);
+                    let told = Mutex::new(Instant::now());
+                    let gone = AtomicBool::new(false);
+                    std::thread::scope(|sc| {
+                        for _ in 0..threads.min(job.order.len()) {
+                            sc.spawn(|| loop {
+                                let k = next.fetch_add(1, Ordering::Relaxed);
+                                let Some(&(page, item)) = job.order.get(k) else { break };
+                                if cur.load(Ordering::SeqCst) != job.gen || gone.load(Ordering::Relaxed) {
+                                    break; // the zoom or the note changed: this work is out of date
                                 }
-                                None => continue,
-                            }
-                        } else {
-                            Built::Mesh(aa_mesh(r, job.px))
-                        };
-                        if tx.send(Done { gen: job.gen, px: job.px, page, item, built }).is_err() {
-                            return;
+                                let Some(built) = build(&job, page, item) else { continue };
+                                if tx.send(Done { gen: job.gen, px: job.px, page, item, built }).is_err() {
+                                    gone.store(true, Ordering::Relaxed);
+                                    break;
+                                }
+                                if let Ok(mut t) = told.lock() {
+                                    if t.elapsed() > Duration::from_millis(15) {
+                                        progress();
+                                        *t = Instant::now();
+                                    }
+                                }
+                            });
                         }
-                        if told.elapsed() > Duration::from_millis(15) {
-                            progress();
-                            told = Instant::now();
-                        }
+                    });
+                    if gone.load(Ordering::Relaxed) {
+                        return;
                     }
                     progress();
                 }
@@ -101,5 +104,18 @@ impl InkWorker {
     /// Shapes finished since the last call.
     pub fn finished(&self) -> Vec<Done> {
         self.done.try_iter().collect()
+    }
+}
+
+/// The shape of stroke [item] on [page] at the job's pixel size; None when there is nothing to draw.
+fn build(job: &Job, page: usize, item: usize) -> Option<Built> {
+    let r = job.ribbons.get(page)?.get(item)?.as_ref()?;
+    let flag = |of: &Pages<bool>| of.get(page).and_then(|p| p.get(item)).copied().unwrap_or(false);
+    if flag(&job.pencil) {
+        crate::pencil::pencil_coverage(r, job.px.max(crate::pencil::FINEST)).map(Built::Coverage)
+    } else if flag(&job.translucent) {
+        coverage(r, job.px).map(Built::Coverage)
+    } else {
+        Some(Built::Mesh(aa_mesh(r, job.px)))
     }
 }
