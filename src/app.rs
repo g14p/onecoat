@@ -255,6 +255,8 @@ pub struct App {
     ink_pending: std::collections::VecDeque<crate::inkwork::Done>,
     /// Strokes drawn on the graphics card ("Use GPU for strokes").
     gpu: crate::gpupencil::GpuStrokes,
+    /// Overlapping pencil strokes composited on the card (with "Use GPU for strokes").
+    layers: crate::gpupencil::Layers,
     /// Touchpad pinches, where the window system reports them (see pinch.rs).
     pinch: Option<(std::sync::mpsc::Receiver<crate::pinch::PinchEvent>, crate::pinch::Pinch)>,
     // --- editing ---
@@ -515,6 +517,7 @@ impl App {
             ink_gen: 0,
             ink_pending: Default::default(),
             gpu: Default::default(),
+            layers: Default::default(),
             pinch: {
                 let c = cc.egui_ctx.clone();
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
@@ -2400,12 +2403,34 @@ impl App {
                     }
                     let page_painter = painter.with_clip_rect(paper.intersect(clip));
                     let page_rect = rect;
+                    // Pencil strokes drawn one after another are composited together on the card,
+                    // so where they overlap they darken less (gpupencil.rs `layered`). Anything
+                    // else drawn in between ends the run, so the order stays as it is.
+                    let layering = self.gpu.usable(self.settings.gpu_strokes) && self.layers.failed().is_none();
+                    let mut run: Vec<(egui::TextureId, Rect)> = Vec::new();
+                    let flush = |run: &mut Vec<(egui::TextureId, Rect)>| {
+                        match run.len() {
+                            0 => {}
+                            1 => {
+                                page_painter.image(run[0].0, run[0].1, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                            }
+                            _ => {
+                                page_painter.add(self.layers.shape(paper.intersect(clip), std::mem::take(run), ui.ctx()));
+                            }
+                        }
+                        run.clear();
+                    };
                     for (ii, item) in page.items.iter().enumerate() {
                         if typing_item == Some((pi, ii)) {
                             continue; // drawn by the text field over it
                         }
                         if erasing.is_some_and(|(p, t)| p == pi && t.contains(&ii)) {
                             continue; // wiped away; deleted when the eraser lifts
+                        }
+                        // A pencil stroke with its image joins the run; anything else ends it.
+                        let joins = layering && matches!(item, Item::Stroke(_)) && shown.pencil[pi].get(ii) == Some(&true) && matches!(shown.cov.get(&(pi, ii)), Some(Some(_)));
+                        if !joins {
+                            flush(&mut run);
                         }
                         // Items being dragged are drawn where they are going.
                         let rect = if mv_page == Some(pi) && sel_page == Some(pi) && sel_items.contains(&ii) { page_rect.translate(mv_shift) } else { page_rect };
@@ -2426,6 +2451,10 @@ impl App {
                                     // crossing itself stays one even layer.
                                     if let Some(Some((_, tex, area))) = shown.cov.get(&(pi, ii)) {
                                         let tint = if shown.pencil[pi][ii] { Color32::WHITE } else { Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], (alpha * 255.0).round() as u8) };
+                                        if joins {
+                                            run.push((tex.id(), Rect::from_min_max(to_screen([area.min.x, area.min.y]), to_screen([area.max.x, area.max.y]))));
+                                            continue;
+                                        }
                                         page_painter.image(tex.id(), Rect::from_min_max(to_screen([area.min.x, area.min.y]), to_screen([area.max.x, area.max.y])), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
                                         continue;
                                     }
@@ -2498,6 +2527,7 @@ impl App {
                             Item::Unknown(_) => {}
                         }
                     }
+                    flush(&mut run);
                     let brush = match self.tool {
                         Tool::Draw(k) => Some(self.brushes[k as usize]),
                         _ => None,
@@ -4449,6 +4479,9 @@ impl App {
                     .checkbox(&mut self.settings.gpu_strokes, "Use GPU for strokes")
                     .on_hover_text("Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.")
                     .changed();
+                if let Some(why) = self.layers.failed() {
+                    ui.label(egui::RichText::new(format!("Overlapping pencil strokes are laid over each other plainly: the graphics card could not composite them ({why}).")).color(Color32::from_gray(90)));
+                }
                 if let Some(why) = self.gpu.failed() {
                     ui.label(egui::RichText::new(format!("The graphics card could not draw strokes, so they are drawn on the processor until OneCoat restarts ({why}).")).color(Color32::from_gray(90)));
                 }

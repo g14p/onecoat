@@ -12,6 +12,7 @@
 //! `Err`, and the caller draws on the processor from then on. Large images are drawn in blocks, so
 //! no single draw runs long enough for a driver to give up on it.
 use crate::pencil::{Look, Plan};
+use eframe::egui;
 use eframe::glow::{self, HasContext};
 use std::sync::Arc;
 
@@ -1090,6 +1091,243 @@ impl GpuStrokes {
     pub fn destroy(&mut self) {
         if let Some(g) = self.ready.take() {
             g.destroy();
+        }
+    }
+}
+
+/// How much of the darkening where two pencil strokes overlap is kept, against plain layering
+/// (1). The owner (Dec 5) asked for 30 % less; calibrated by the test of that name so the overlap
+/// darkens 70 % as much as before, seen against a single line.
+pub const BETWEEN: f32 = 0.3;
+
+/// The pencil strokes of a run, laid over each other, as the card composites them: the plain
+/// layering ([over], premultiplied) and the darkest of them per channel ([max]) mixed, keeping
+/// [BETWEEN] of what layering adds over the darkest alone.
+pub fn layered(layers: &[[f32; 4]], keep: f32) -> [f32; 4] {
+    let (mut over, mut max) = ([0.0f32; 4], [0.0f32; 4]);
+    for l in layers {
+        for c in 0..4 {
+            over[c] = l[c] + over[c] * (1.0 - l[3]);
+            max[c] = max[c].max(l[c]);
+        }
+    }
+    std::array::from_fn(|c| max[c] + keep * (over[c] - max[c]))
+}
+
+const QUAD_VERTEX: &str = r#"
+uniform vec4 u_rect; // x0, y0 (top), x1, y1 (bottom) in clip space
+out vec2 v_uv;
+void main() {
+    vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
+    v_uv = c;
+    gl_Position = vec4(mix(u_rect.x, u_rect.z, c.x), mix(u_rect.y, u_rect.w, c.y), 0.0, 1.0);
+}
+"#;
+
+const QUAD_FRAGMENT: &str = r#"
+uniform sampler2D u_tex;
+in vec2 v_uv;
+out vec4 o;
+void main() { o = texture(u_tex, v_uv); }
+"#;
+
+/// [layered] per pixel: the plain layering and the darkest, mixed.
+const MIX_FRAGMENT: &str = r#"
+uniform highp sampler2D u_over;
+uniform highp sampler2D u_max;
+uniform ivec2 u_origin;
+uniform float u_keep;
+out vec4 o;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy) - u_origin;
+    vec4 over = texelFetch(u_over, p, 0);
+    vec4 m = texelFetch(u_max, p, 0);
+    o = m + u_keep * (over - m);
+}
+"#;
+
+/// What the compositor keeps on the card between frames.
+struct LayerGl {
+    quad: glow::Program,
+    mix: glow::Program,
+    vao: glow::VertexArray,
+    fbo: glow::Framebuffer,
+    /// The plain layering and the darkest, at [size].
+    over: glow::Texture,
+    max: glow::Texture,
+    size: [i32; 2],
+}
+
+/// Pencil strokes that overlap, composited together on the card so their overlap darkens
+/// [BETWEEN] as much as plain layering would add (see [layered]). Used only with "Use GPU for
+/// strokes" on; anything that goes wrong turns it off for the session (the strokes are then
+/// laid over each other plainly, as before).
+#[derive(Clone, Default)]
+pub struct Layers {
+    gl: Arc<std::sync::Mutex<Option<LayerGl>>>,
+    failed: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl Layers {
+    /// Why compositing was given up, if it was.
+    pub fn failed(&self) -> Option<String> {
+        self.failed.lock().ok().and_then(|f| f.clone())
+    }
+
+    /// A shape that draws the textures [run] (texture, rectangle in points, in order) composited,
+    /// clipped to [clip]. [ctx] is asked to repaint if it fails, so the plain way takes over.
+    pub fn shape(&self, clip: egui::Rect, run: Vec<(egui::TextureId, egui::Rect)>, ctx: &egui::Context) -> egui::Shape {
+        let me = self.clone();
+        let ctx = ctx.clone();
+        let cb = eframe::egui_glow::CallbackFn::new(move |info, painter| {
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.draw(&info, painter, &run)));
+            let why = match out {
+                Ok(Ok(())) => return,
+                Ok(Err(e)) => e,
+                Err(_) => "the compositor panicked".into(),
+            };
+            eprintln!("OneCoat: overlapping pencil strokes are layered plainly: {why}");
+            if let Ok(mut f) = me.failed.lock() {
+                *f = Some(why);
+            }
+            ctx.request_repaint();
+        });
+        egui::Shape::Callback(egui::PaintCallback { rect: clip, callback: Arc::new(cb) })
+    }
+
+    fn draw(&self, info: &egui::PaintCallbackInfo, painter: &eframe::egui_glow::Painter, run: &[(egui::TextureId, egui::Rect)]) -> Result<(), String> {
+        if self.failed().is_some() {
+            return Ok(());
+        }
+        let gl = painter.gl();
+        let vp = info.viewport_in_pixels();
+        let clip = info.clip_rect_in_pixels();
+        let (w, h) = (vp.width_px.max(1), vp.height_px.max(1));
+        let mut guard = self.gl.lock().map_err(|_| "lock".to_string())?;
+        if guard.is_none() {
+            if std::env::var_os("ONECOAT_GPU_BREAK").is_some() {
+                return Err("ONECOAT_GPU_BREAK is set".into());
+            }
+            *guard = Some(unsafe { LayerGl::new(gl)? });
+        }
+        let lg = guard.as_mut().expect("set up");
+        unsafe {
+            while gl.get_error() != glow::NO_ERROR {}
+            let vao = gl.get_parameter_vertex_array(glow::VERTEX_ARRAY_BINDING);
+            if lg.size != [w, h] {
+                for t in [lg.over, lg.max] {
+                    gl.bind_texture(glow::TEXTURE_2D, Some(t));
+                    gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w, h, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
+                }
+                lg.size = [w, h];
+                gl_err(gl, "sizing the pencil layers")?;
+            }
+            gl.bind_vertex_array(Some(lg.vao));
+            gl.disable(glow::SCISSOR_TEST);
+            gl.use_program(Some(lg.quad));
+            gl.active_texture(glow::TEXTURE0);
+            gl.uniform_1_i32(gl.get_uniform_location(lg.quad, "u_tex").as_ref(), 0);
+            let rect_loc = gl.get_uniform_location(lg.quad, "u_rect");
+            let v = info.viewport;
+            let ndc = |p: egui::Pos2| [(p.x - v.min.x) / v.width() * 2.0 - 1.0, 1.0 - (p.y - v.min.y) / v.height() * 2.0];
+            gl.enable(glow::BLEND);
+            for (target, eq) in [(lg.over, glow::FUNC_ADD), (lg.max, glow::MAX)] {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(lg.fbo));
+                gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(target), 0);
+                if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, painter.intermediate_fbo());
+                    return Err("the card cannot draw the pencil layers".into());
+                }
+                gl.viewport(0, 0, w, h);
+                gl.clear_color(0.0, 0.0, 0.0, 0.0);
+                gl.clear(glow::COLOR_BUFFER_BIT);
+                gl.blend_equation(eq);
+                gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+                for (id, r) in run {
+                    let Some(tex) = painter.texture(*id) else { continue };
+                    gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                    let (a, b) = (ndc(r.min), ndc(r.max));
+                    gl.uniform_4_f32(rect_loc.as_ref(), a[0], a[1], b[0], b[1]);
+                    gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+                }
+            }
+            // Onto the window, over what is there, within the page's clip.
+            gl.bind_framebuffer(glow::FRAMEBUFFER, painter.intermediate_fbo());
+            gl.viewport(vp.left_px, vp.from_bottom_px, w, h);
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px);
+            gl.blend_equation(glow::FUNC_ADD);
+            gl.blend_func_separate(glow::ONE, glow::ONE_MINUS_SRC_ALPHA, glow::ONE_MINUS_DST_ALPHA, glow::ONE);
+            gl.use_program(Some(lg.mix));
+            let loc = |n: &str| gl.get_uniform_location(lg.mix, n);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(lg.over));
+            gl.uniform_1_i32(loc("u_over").as_ref(), 0);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, Some(lg.max));
+            gl.uniform_1_i32(loc("u_max").as_ref(), 1);
+            gl.uniform_2_i32(loc("u_origin").as_ref(), vp.left_px, vp.from_bottom_px);
+            gl.uniform_1_f32(loc("u_keep").as_ref(), BETWEEN);
+            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_vertex_array(vao);
+            gl_err(gl, "compositing pencil")
+        }
+    }
+}
+
+impl LayerGl {
+    unsafe fn new(gl: &glow::Context) -> Result<LayerGl, String> {
+        let version = eframe::egui_glow::ShaderVersion::get(gl);
+        if !version.is_new_shader_interface() {
+            return Err(format!("OpenGL too old for the pencil compositor ({version:?})"));
+        }
+        let es = matches!(version, eframe::egui_glow::ShaderVersion::Es300);
+        let head = if es { "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n" } else { "#version 330 core\n" };
+        unsafe {
+            let link = |vs: &str, fs: &str| -> Result<glow::Program, String> {
+                let program = gl.create_program()?;
+                let mut shaders = Vec::new();
+                for (kind, src) in [(glow::VERTEX_SHADER, vs), (glow::FRAGMENT_SHADER, fs)] {
+                    let sh = gl.create_shader(kind)?;
+                    gl.shader_source(sh, &format!("{head}{src}"));
+                    gl.compile_shader(sh);
+                    if !gl.get_shader_compile_status(sh) {
+                        let log = gl.get_shader_info_log(sh);
+                        gl.delete_shader(sh);
+                        gl.delete_program(program);
+                        return Err(format!("compositor shader: {log}"));
+                    }
+                    gl.attach_shader(program, sh);
+                    shaders.push(sh);
+                }
+                gl.link_program(program);
+                for sh in shaders {
+                    gl.detach_shader(program, sh);
+                    gl.delete_shader(sh);
+                }
+                if !gl.get_program_link_status(program) {
+                    let log = gl.get_program_info_log(program);
+                    gl.delete_program(program);
+                    return Err(format!("compositor program: {log}"));
+                }
+                Ok(program)
+            };
+            let quad = link(QUAD_VERTEX, QUAD_FRAGMENT)?;
+            // The mix covers the whole viewport: the quad's vertex shader with the full rectangle.
+            let mix = link(&QUAD_VERTEX.replace("uniform vec4 u_rect;", "const vec4 u_rect = vec4(-1.0, 1.0, 1.0, -1.0);"), MIX_FRAGMENT)?;
+            let vao = gl.create_vertex_array()?;
+            let fbo = gl.create_framebuffer()?;
+            let mut tex = Vec::new();
+            for _ in 0..2 {
+                let t = gl.create_texture()?;
+                gl.bind_texture(glow::TEXTURE_2D, Some(t));
+                params(gl, 0);
+                tex.push(t);
+            }
+            gl_err(gl, "setting up the pencil compositor")?;
+            Ok(LayerGl { quad, mix, vao, fbo, over: tex[0], max: tex[1], size: [0, 0] })
         }
     }
 }

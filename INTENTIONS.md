@@ -927,6 +927,20 @@ the direction, not current work.
     alone is kept: `cross` = 0.48 (1 was 0.18.0). Measured against a single line, a crossing now
     darkens 70 % as much as before (66 % in the deposit model), and stays clearly visible.
   - Card and processor draw it the same (within 2/255).
-- **Open**: two *different* strokes overlapping still darken as before (each stroke's image is
-  laid over the others by the window's normal blending). Making them 30 % lighter needs the
-  pencil strokes of a page to be composited together on the graphics card.
+- **Two different strokes** (the owner: "yep thats okay for now build it", only with the card):
+  - With "Use GPU for strokes" on, pencil strokes drawn one after another on a page are
+    composited together on the card. It draws them laid over each other as usual and the
+    darkest per pixel, and keeps `BETWEEN` = 0.3 of what layering adds over the darkest.
+  - Measured against a single line, an overlap darkens 70 % as much as before at a mouse's
+    pressure (light pressure about 81 %, hard 55 %); a test measures it.
+  - Anything drawn between two pencil strokes (pen, text, pictures) ends the run, so the order
+    stays as it was.
+  - If the card cannot, strokes are laid over each other plainly, as before; Settings says why.
+  - With the setting off, overlaps of different strokes are as before.
+
+## 36. The card and the processor draw the same (Dec 5, the release after 0.19.0)
+
+- **Request** (Dec 5): "but in the release after that gpu has to render the same appearance as
+  cpu."
+- **Planned** for 0.20.0: the processor composites overlapping pencil strokes the same way, so
+  with the setting on or off a page looks the same.
