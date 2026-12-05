@@ -119,3 +119,62 @@ fn build(job: &Job, page: usize, item: usize) -> Option<Built> {
         Some(Built::Mesh(aa_mesh(r, job.px)))
     }
 }
+
+/// A pencil stroke being drawn, to build as graphite (see [WetWorker]).
+pub struct WetJob {
+    pub id: u64,
+    /// How many of the stroke's points this ribbon is made from.
+    pub points: usize,
+    pub ribbon: Ribbon,
+    pub px: f32,
+}
+
+pub struct WetDone {
+    pub id: u64,
+    pub points: usize,
+    pub coverage: Coverage,
+}
+
+/// Builds the pencil stroke being drawn, as graphite, on its own thread, so the window shows it
+/// live without waiting: it always takes the newest job and drops older ones, and is never held
+/// up by the ink worker's backlog.
+pub struct WetWorker {
+    jobs: Sender<WetJob>,
+    done: Receiver<WetDone>,
+}
+
+/// Most pixels a stroke being drawn is built with; a larger one is built coarser until it is put
+/// down (then the ink worker builds it at full detail).
+pub const WET_PIXELS: usize = 3_000_000;
+
+impl WetWorker {
+    pub fn start(progress: impl Fn() + Send + 'static) -> WetWorker {
+        let (jobs, rx): (Sender<WetJob>, Receiver<WetJob>) = channel();
+        let (tx, done) = channel();
+        std::thread::Builder::new()
+            .name("onecoat-wet".into())
+            .spawn(move || {
+                while let Ok(mut job) = rx.recv() {
+                    while let Ok(newer) = rx.try_recv() {
+                        job = newer;
+                    }
+                    let Some(coverage) = crate::pencil::pencil_coverage_wet(&job.ribbon, job.px.max(crate::pencil::FINEST), WET_PIXELS) else { continue };
+                    if tx.send(WetDone { id: job.id, points: job.points, coverage }).is_err() {
+                        return;
+                    }
+                    progress();
+                }
+            })
+            .expect("cannot start the wet ink thread");
+        WetWorker { jobs, done }
+    }
+
+    pub fn submit(&self, job: WetJob) {
+        let _ = self.jobs.send(job);
+    }
+
+    /// The newest finished build, if any arrived since the last call.
+    pub fn finished(&self) -> Option<WetDone> {
+        self.done.try_iter().last()
+    }
+}

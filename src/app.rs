@@ -246,6 +246,9 @@ pub struct App {
     templates: crate::templatework::TemplateWorker,
     /// Builds stroke shapes off the UI thread.
     ink_worker: crate::inkwork::InkWorker,
+    /// The pencil stroke being drawn, built live as graphite on its own thread.
+    wet_worker: crate::inkwork::WetWorker,
+    wet: Wet,
     ink_gen: u64,
     /// Touchpad pinches, where the window system reports them (see pinch.rs).
     pinch: Option<(std::sync::mpsc::Receiver<crate::pinch::PinchEvent>, crate::pinch::Pinch)>,
@@ -495,6 +498,11 @@ impl App {
             pdf_dialog: None,
             sidebar: true,
             find: None,
+            wet_worker: {
+                let c = cc.egui_ctx.clone();
+                crate::inkwork::WetWorker::start(move || c.request_repaint())
+            },
+            wet: Wet::default(),
             ink_worker: {
                 let c = cc.egui_ctx.clone();
                 crate::inkwork::InkWorker::start(move || c.request_repaint())
@@ -2208,6 +2216,7 @@ impl App {
                 // Stroke shapes: ask for them when the note or the zoom step changes, nearest pages
                 // first; collect what the worker has finished.
                 let px = quarter_octave(1.0 / (s * ppp));
+                wet_step(&mut self.wet, &self.wet_worker, &self.gesture, self.tool, &self.brushes, px, ui.ctx());
                 // While zooming the shapes made for the zoom before are scaled; new ones once it rests.
                 if shown.ink_px != px && (!zooming || shown.ink_px == 0.0) {
                     shown.ink_px = px;
@@ -2385,6 +2394,11 @@ impl App {
                                     page_painter.add(Shape::mesh(mesh));
                                     continue;
                                 }
+                                // A pencil stroke just put down: its live image until its shape is ready.
+                                if let Some(w) = self.wet.settling(pi, ii) {
+                                    page_painter.image(w.tex.id(), Rect::from_min_max(to_screen([w.area.min.x, w.area.min.y]), to_screen([w.area.max.x, w.area.max.y])), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                                    continue;
+                                }
                                 // Not built yet (it is on its way): a plain line of the average width.
                                 let w = rib.half.iter().sum::<f32>() / rib.half.len().max(1) as f32 * 2.0 * s;
                                 let c = Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], (alpha * 255.0).round() as u8);
@@ -2442,7 +2456,7 @@ impl App {
                         Tool::Draw(k) => Some(self.brushes[k as usize]),
                         _ => None,
                     };
-                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.hot_conflict, pi, page_rect, s);
+                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.drawn(), self.hot_conflict, pi, page_rect, s);
                     if let Some(search) = &self.search {
                         for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
                             let r = Rect::from_min_max(page_rect.min + Vec2::new(h.rect[0] as f32 * s, h.rect[1] as f32 * s), page_rect.min + Vec2::new(h.rect[2] as f32 * s, h.rect[3] as f32 * s)).expand(2.0);
@@ -3207,10 +3221,104 @@ fn swatch_grid(ui: &mut egui::Ui, kind: Kind, colors: &[([u8; 3], String)], curr
 }
 
 /// The stroke being drawn, as it will look (the pencil's grain comes once it is put down).
-fn wet_stroke(p: &egui::Painter, b: &Brush, points: &[[f64; 3]], rect: Rect, s: f32) {
+/// The stroke item [b] makes of [points], as it will be read back from the note.
+fn wet_item(b: &Brush, points: &[[f64; 3]]) -> Option<crate::note::Stroke> {
     let item = crate::draw::stroke(b, points);
-    let Ok(note) = Note::from_parts(&serde_json::json!({"format": "xnote", "pages": [{"width": 1.0, "height": 1.0, "items": [item]}]}), HashMap::new()) else { return };
-    let Some(Item::Stroke(st)) = note.pages.first().and_then(|pg| pg.items.first()) else { return };
+    let note = Note::from_parts(&serde_json::json!({"format": "xnote", "pages": [{"width": 1.0, "height": 1.0, "items": [item]}]}), HashMap::new()).ok()?;
+    match note.pages.into_iter().next()?.items.into_iter().next()? {
+        Item::Stroke(st) => Some(st),
+        _ => None,
+    }
+}
+
+/// The pencil stroke being drawn, built live (inkwork::WetWorker), and kept on screen a moment
+/// after it is put down, until its finished shape is ready.
+#[derive(Default)]
+struct Wet {
+    /// Which stroke: a new number for every stroke drawn.
+    stroke: u64,
+    drawing: bool,
+    page: usize,
+    /// Points sent to be built.
+    sent: usize,
+    rgb: [u8; 3],
+    opacity: f32,
+    /// The newest build on screen: how many points it covers, its texture and where it goes
+    /// (content px).
+    shown: Option<(usize, egui::TextureHandle, Rect)>,
+    /// The item the stroke became when put down, and when.
+    put_down: Option<(usize, usize, Instant)>,
+}
+
+/// The wet pencil image to draw: [tex] over [area] (content px) of [page], built from [points].
+#[derive(Clone)]
+struct WetDrawn {
+    page: usize,
+    points: usize,
+    tex: egui::TextureHandle,
+    area: Rect,
+}
+
+impl Wet {
+    fn drawn(&self) -> Option<WetDrawn> {
+        let (points, tex, area) = self.shown.as_ref()?;
+        Some(WetDrawn { page: self.page, points: *points, tex: tex.clone(), area: *area })
+    }
+
+    /// The wet image, for the item at [page], [item] just put down whose shape isn't built yet.
+    fn settling(&self, page: usize, item: usize) -> Option<WetDrawn> {
+        let (p, i, at) = self.put_down?;
+        (p == page && i == item && at.elapsed() < Duration::from_secs(3)).then(|| self.drawn()).flatten()
+    }
+}
+
+/// Each frame: send the pencil stroke being drawn to be built when it has new points, and take
+/// the newest build.
+#[allow(clippy::too_many_arguments)]
+fn wet_step(wet: &mut Wet, worker: &crate::inkwork::WetWorker, gesture: &Option<Gesture>, tool: Tool, brushes: &[Brush], px: f32, ctx: &egui::Context) {
+    match gesture {
+        Some(Gesture::Draw { page, points }) if tool == Tool::Draw(Kind::Pencil) => {
+            if !wet.drawing || points.len() < wet.sent || *page != wet.page {
+                wet.stroke += 1;
+                wet.drawing = true;
+                wet.page = *page;
+                wet.sent = 0;
+                wet.shown = None;
+                wet.put_down = None;
+            }
+            if points.len() > wet.sent {
+                if let Some(st) = wet_item(&brushes[Kind::Pencil as usize], points) {
+                    wet.rgb = [st.rgba[0], st.rgba[1], st.rgba[2]];
+                    wet.opacity = crate::pencil::shown_opacity(st.rgba[3]);
+                    worker.submit(crate::inkwork::WetJob { id: wet.stroke, points: points.len(), ribbon: ink::ribbon(&st), px });
+                }
+                wet.sent = points.len();
+            }
+        }
+        _ => wet.drawing = false,
+    }
+    if let Some(d) = worker.finished() {
+        if d.id == wet.stroke && wet.shown.as_ref().is_none_or(|s| s.0 <= d.points) {
+            let c = d.coverage;
+            let pixels: Vec<Color32> = crate::pencil::pencil_rgba(&c, wet.rgb, wet.opacity).into_iter().map(|[r, g, b, a]| Color32::from_rgba_premultiplied(r, g, b, a)).collect();
+            let image = egui::ColorImage::new([c.width, c.height], pixels);
+            let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+            let area = Rect::from_min_size(Pos2::new(c.x0, c.y0), Vec2::new(c.width as f32 * c.px, c.height as f32 * c.px));
+            let tex = match wet.shown.take() {
+                Some((_, mut tex, _)) => {
+                    tex.set(image, options);
+                    tex
+                }
+                None => ctx.load_texture("wet-pencil", image, options),
+            };
+            wet.shown = Some((d.points, tex, area));
+        }
+    }
+}
+
+fn wet_stroke(p: &egui::Painter, b: &Brush, points: &[[f64; 3]], rect: Rect, s: f32) {
+    let Some(st) = wet_item(b, points) else { return };
+    let st = &st;
     // Pencil is drawn as the graphite's average tone until it is put down and gets its grain.
     let alpha = if crate::pencil::is_pencil(st) { crate::pencil::WET } else { st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0 };
     let mesh_of = ink::aa_mesh(&ink::ribbon(st), 1.0 / s);
@@ -3264,10 +3372,20 @@ fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
 /// The selection's box on screen, its resize handles (one picture selected), the lasso being
 /// drawn, and the items in conflict, for page [pi] whose content box is [rect].
 #[allow(clippy::too_many_arguments)]
-fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &Option<Gesture>, brush: Option<Brush>, hot: Option<usize>, pi: usize, rect: Rect, s: f32) {
+fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &Option<Gesture>, brush: Option<Brush>, wet: Option<WetDrawn>, hot: Option<usize>, pi: usize, rect: Rect, s: f32) {
     if let (Some(Gesture::Draw { page, points }), Some(b)) = (gesture, brush) {
         if *page == pi {
-            wet_stroke(p, &b, points, rect, s);
+            match wet.filter(|w| w.page == pi) {
+                // Pencil: the graphite built so far, and a plain line on to the newest points
+                // until the next build catches up.
+                Some(w) => {
+                    p.image(w.tex.id(), Rect::from_min_max(rect.min + w.area.min.to_vec2() * s, rect.min + w.area.max.to_vec2() * s), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                    if points.len() > w.points {
+                        wet_stroke(p, &b, &points[w.points.saturating_sub(2)..], rect, s);
+                    }
+                }
+                None => wet_stroke(p, &b, points, rect, s),
+            }
         }
     }
     let to = |b: [f64; 4]| Rect::from_min_max(Pos2::new(rect.min.x + b[0] as f32 * s, rect.min.y + b[1] as f32 * s), Pos2::new(rect.min.x + b[2] as f32 * s, rect.min.y + b[3] as f32 * s));
@@ -3583,6 +3701,9 @@ impl App {
     fn add_stroke(&mut self, page: usize, kind: Kind, points: &[[f64; 3]]) {
         let Some(shown) = self.open.as_ref() else { return };
         let at = shown.session.doc().items(page).len();
+        if kind == Kind::Pencil {
+            self.wet.put_down = Some((page, at, Instant::now()));
+        }
         let item = crate::draw::stroke(&self.brushes[kind as usize], points);
         self.edit(vec![crate::ops::Op::Add { page, at, item }]);
     }

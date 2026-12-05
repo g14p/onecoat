@@ -503,6 +503,18 @@ struct Seg {
 
 /// [pencil_coverage] with the numbers of [look].
 pub fn pencil_coverage_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Option<Coverage> {
+    build(r, px, look, true, 0)
+}
+
+/// A pencil stroke still being drawn, as [pencil_coverage] will draw it once it is put down,
+/// except that its end is not faded yet (the lead is still on the paper). When the image would
+/// have more than [max_pixels] pixels (0: no limit) it is built that much coarser, so a huge
+/// stroke stays quick to show while it grows.
+pub fn pencil_coverage_wet(r: &crate::ink::Ribbon, px: f32, max_pixels: usize) -> Option<Coverage> {
+    build(r, px, &Look::default(), false, max_pixels)
+}
+
+fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels: usize) -> Option<Coverage> {
     let n = r.centre.len();
     if n == 0 {
         return None;
@@ -519,7 +531,11 @@ pub fn pencil_coverage_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Opt
         x1 = x1.max(c[0] + reach(h) + pad);
         y1 = y1.max(c[1] + reach(h) + pad);
     }
-    let px = px.max((x1 - x0).max(y1 - y0) / 8188.0);
+    let mut px = px.max((x1 - x0).max(y1 - y0) / 8188.0);
+    if max_pixels > 0 {
+        let area = (x1 - x0) * (y1 - y0);
+        px = px.max((area / max_pixels as f32).sqrt() * 1.01);
+    }
     let width = (((x1 - x0) / px).ceil() as usize).max(1);
     let height = (((y1 - y0) / px).ceil() as usize).max(1);
     let pr = |k: usize| r.pressure.get(k).copied().unwrap_or(0.5);
@@ -552,7 +568,7 @@ pub fn pencil_coverage_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Opt
             band.push(k as u32);
         }
     }
-    let shade = Shade::new(r, px, look, arc);
+    let shade = Shade::new(r, px, look, arc, lifted);
     let mut alpha = vec![0u8; width * height];
     let frame = Frame { segs: &segs, x0, y0, px, width, gap: 3.0 * reach(hmax) };
     let work = |b: usize, rows: &mut [u8], buf: &mut Buf| frame.band(b, &in_band[b], rows, buf, &shade);
@@ -744,7 +760,7 @@ struct Shade {
 }
 
 impl Shade {
-    fn new(r: &crate::ink::Ribbon, px: f32, look: &Look, total: f32) -> Shade {
+    fn new(r: &crate::ink::Ribbon, px: f32, look: &Look, total: f32, lifted: bool) -> Shade {
         let l = *look;
         let g = gradients();
         let hmax = r.half.iter().cloned().fold(0.0f32, f32::max).max(0.3);
@@ -753,13 +769,16 @@ impl Shade {
         let lift = (hmax * l.lift).min(total * 0.35).max(1e-3);
         // Fine enough for the finest of these (the ragged edge's short wander).
         let step = (hmax * 0.07).max(0.02);
+        // Where the lead leaves the paper: the stroke's end once it is lifted; while it is still
+        // being drawn, nowhere yet.
+        let gone = if lifted { total } else { total + 1e6 };
         let along = (0..=((total / step).ceil() as usize + 1))
             .map(|k| {
                 let s = k as f32 * step;
-                let narrow = 1.0 - l.taper * (1.0 - smoothstep(0.0, lift * 1.5, total - s));
+                let narrow = 1.0 - l.taper * (1.0 - smoothstep(0.0, lift * 1.5, gone - s));
                 // A ragged edge: the half width wanders along the stroke.
                 let ragged = 1.0 + l.ragged * (0.7 * perlin_with(g, s / (hmax * 2.5), 0.5, 11) + 0.3 * perlin_with(g, s / (hmax * 0.7), 0.5, 12));
-                let ends = (0.55 + 0.45 * smoothstep(0.0, set, s)) * (0.3 + 0.7 * smoothstep(0.0, lift, total - s));
+                let ends = (0.55 + 0.45 * smoothstep(0.0, set, s)) * (0.3 + 0.7 * smoothstep(0.0, lift, gone - s));
                 [narrow * ragged, ends]
             })
             .collect();

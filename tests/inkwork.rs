@@ -86,3 +86,27 @@ fn pencil_is_never_built_finer_than_its_finest_grain() {
     }
     assert_eq!(seen, 2);
 }
+
+#[test]
+fn the_wet_worker_builds_the_newest_stroke_and_skips_older_ones() {
+    use onecoat_viewer::inkwork::{WetJob, WetWorker};
+    let w = WetWorker::start(|| {});
+    let stroke = |n: usize| ribbon(&Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: 6.0, samples: (0..n).map(|i| [i as f64, 10.0, 0.5]).collect(), ..Stroke::default() });
+    for (id, n) in [(1, 20), (2, 40), (3, 80)] {
+        w.submit(WetJob { id, points: n, ribbon: stroke(n), px: 0.5 });
+    }
+    let end = Instant::now() + Duration::from_secs(20);
+    let mut last = None;
+    while Instant::now() < end {
+        if let Some(d) = w.finished() {
+            last = Some((d.id, d.points, d.coverage.width));
+            if d.id == 3 {
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (id, points, width) = last.expect("built");
+    assert_eq!((id, points), (3, 80), "the newest");
+    assert!(width as f32 * 0.5 > 80.0, "the whole stroke: {width} pixels");
+}

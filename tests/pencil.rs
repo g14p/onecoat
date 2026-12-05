@@ -225,3 +225,31 @@ fn a_turn_is_not_doubled() {
     let (turn, leg) = (patch(209.0, 110.0), (patch(100.0, 100.0) + patch(100.0, 120.0)) / 2.0);
     assert!(turn < leg * 1.2, "the turn is not a crossing: {turn} against {leg}");
 }
+
+#[test]
+fn a_stroke_still_being_drawn_has_no_lifted_end_yet() {
+    // While the lead is still down its end is as dark as the rest; the fade comes when it lifts.
+    let n = 200;
+    let samples: Vec<[f64; 3]> = (0..=n).map(|i| [i as f64 * 2.0, 100.0, 0.5]).collect();
+    let s = Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: 8.0, pressure_enabled: false, samples, ..Default::default() };
+    let r = onecoat_viewer::ink::ribbon(&s);
+    let wet = onecoat_viewer::pencil::pencil_coverage_wet(&r, 0.25, 0).unwrap();
+    let done = pencil_coverage(&r, 0.25).unwrap();
+    let end = |c: &onecoat_viewer::ink::Coverage| mean(&(1560..1590).flat_map(|i| [-1.0, 0.0, 1.0].map(|dy| at(c, i as f32 * 0.25, 100.0 + dy))).collect::<Vec<_>>());
+    let middle = |c: &onecoat_viewer::ink::Coverage| mean(&(600..1000).flat_map(|i| [-1.0, 0.0, 1.0].map(|dy| at(c, i as f32 * 0.25, 100.0 + dy))).collect::<Vec<_>>());
+    assert!(end(&wet) > middle(&wet) * 0.8, "wet: the end is not faded: {} against {}", end(&wet), middle(&wet));
+    assert!(end(&done) < end(&wet) * 0.8, "lifted, it fades: {} against {}", end(&done), end(&wet));
+    // Elsewhere the wet stroke is what the finished one will be.
+    assert!((middle(&wet) - middle(&done)).abs() < 0.01);
+}
+
+#[test]
+fn a_huge_stroke_still_being_drawn_is_built_coarser_to_stay_quick() {
+    // A scribble across a whole page at 0.25 content px a pixel would be 30 megapixels.
+    let samples: Vec<[f64; 3]> = (0..=400).map(|i| [i as f64 * 4.0, (i % 2) as f64 * 1200.0, 0.5]).collect();
+    let s = Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: 6.0, pressure_enabled: false, samples, ..Default::default() };
+    let r = onecoat_viewer::ink::ribbon(&s);
+    let c = onecoat_viewer::pencil::pencil_coverage_wet(&r, 0.25, 4_000_000).unwrap();
+    assert!(c.width * c.height <= 4_100_000, "{} pixels", c.width * c.height);
+    assert!(c.px > 0.25);
+}

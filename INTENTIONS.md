@@ -808,3 +808,20 @@ the direction, not current work.
 
     Without fonts, flow text falls back to egui's built-in font and the status bar says so.
   - The font licenses (OFL, Apache-2.0, Ubuntu Font Licence) go into `THIRD-PARTY-NOTICES.txt`.
+
+## 29. Pencil strokes look like graphite while they are drawn (Dec 5)
+
+- **Request** (Dec 5): "please make pencil strokes render live while drawing. this is a necessary
+  design choice to ensure user experience."
+- **Change (awaiting the owner's test)**: the wet pencil stroke (see GLOSSARY) is built as graphite
+  while the pen is down, the same look it has once put down.
+  - The stroke is built on its own thread (`inkwork::WetWorker`), so drawing never waits for it.
+    It always builds the newest points and skips the ones in between.
+  - The few newest points not built yet are drawn as a plain grey line, until the next build
+    catches up (usually a frame or two later).
+  - While being drawn, the stroke's end isn't faded as a lifted pencil is; the fade appears when
+    it is put down.
+  - A very long stroke is built at most 3 million pixels big while it is drawn (a bit coarser
+    when zoomed in far); when it is put down it is built at full detail.
+  - Once put down, the live image stays on screen (up to 3 s) until the finished stroke is ready,
+    so the stroke never flashes back to a plain line.
