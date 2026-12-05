@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Icon outlines from Lucide (ISC, Lucide Contributors) and Feather (MIT, Cole Bemis), as the
+// xnotes app uses them (MIT, Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! The toolbar's icons: the xnotes app's line icons (`ui/icons/XnotesIcons.kt`, Feather and
 //! Lucide shapes on a 24 × 24 grid, drawn as round-capped lines), plus the Lucide hand, pen and
 //! pencil the app has no glyph of its own for. Each is drawn as an alpha mask the window tints.

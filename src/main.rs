@@ -7,6 +7,7 @@ use onecoat_viewer::watch::{Mode, DEFAULT_POLL};
 
 const USAGE: &str = "OneCoat Viewer: view xnotes .xnote files; the window updates when the folder changes
 Copyright (C) 2026 the OneCoat authors. GPL-3.0-or-later: free software, no warranty.
+Portions MIT (c) 2026 Shardul Vikram Singh (the xnotes app) and others: THIRD-PARTY-NOTICES.txt.
 
 USAGE
   onecoat-viewer [OPTIONS] [FOLDER | FILE.xnote]

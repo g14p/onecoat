@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions ported from the xnotes app (shardulvs/xnotes-android, MIT License,
+// Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! Ink: turns a stroke's samples into the variable-width ribbon xnotes draws. A port of the core of
 //! `StrokeEngine.build` (docs/xnote-format/06-rendering.md): low-pass smoothing over arc length,
 //! the logistic pressure curve, held ends for pen and highlighter, and the calligraphy direction

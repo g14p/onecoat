@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions ported from the xnotes app (shardulvs/xnotes-android, MIT License,
+// Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! xtemplate page templates, as the xnotes app draws them (TemplateReader.kt, TemplateExpr.kt,
 //! TemplateEval.kt, TemplateOutput.kt, TemplatePainter.kt; the format's SPEC is the app's
 //! `assets/templates/AI.md`). A template is JSON, or a ZIP package holding `template.json` and the

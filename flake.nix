@@ -27,7 +27,7 @@
             # change leaves this the same, so `nix run .` reuses the finished build.
             src = pkgs.lib.fileset.toSource {
               root = ./.;
-              fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./tests ./assets ];
+              fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./tests ./assets ./LICENSE ./THIRD-PARTY-NOTICES.txt ];
             };
             strictDeps = true;
           };
@@ -40,6 +40,8 @@
             inherit cargoArtifacts;
             nativeBuildInputs = [ pkgs.makeWrapper ];
             postInstall = ''
+              install -Dm644 LICENSE $out/share/doc/onecoat-viewer/LICENSE
+              install -Dm644 THIRD-PARTY-NOTICES.txt $out/share/doc/onecoat-viewer/THIRD-PARTY-NOTICES.txt
               install -Dm644 assets/onecoat-viewer.desktop $out/share/applications/onecoat-viewer.desktop
               install -Dm644 assets/onecoat-viewer.svg $out/share/icons/hicolor/scalable/apps/onecoat-viewer.svg
               install -Dm644 assets/onecoat-viewer.png $out/share/icons/hicolor/256x256/apps/onecoat-viewer.png

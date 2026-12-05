@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions ported from the xnotes app (shardulvs/xnotes-android, MIT License,
+// Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! New notes and folders: a blank note, a note made from a PDF (a page per PDF page, as the xnotes
 //! app imports one, platform/Pdf.kt), and free names for them. Nothing existing is ever replaced.
 

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions ported from the xnotes app (shardulvs/xnotes-android, MIT License,
+// Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! The flow: a note's flowing rich text (paragraphs that run across all its pages inside the
 //! margins, like an .odt body), kept in the `.xnote` bundle as `flow.xml`. A port of the xnotes
 //! app's model (`core/text/TextFlow.kt`, `FlowTable.kt`) and of its reader and writer

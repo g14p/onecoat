@@ -8,7 +8,7 @@
 //! * 1 to 8 content px wide.
 //!
 //! Such a stroke is drawn as graphite ([pencil_coverage]): a coverage image worked out pixel by
-//! pixel in the stroke's own frame, with grain copied from photos of real pencil on paper. Every
+//! pixel in the stroke's own frame, with grain copied from the owner's own photo of pencil on paper. Every
 //! grain is mip-mapped or octave-limited, so zoomed out the stroke turns one even tone instead of
 //! flickering noise.
 //!
@@ -233,12 +233,13 @@ impl Default for Look {
     }
 }
 
-/// The grain of real graphite, copied from a photo of pencil scribbles (the owner's reference):
-/// the cores of two strokes straightened into strips and high-passed, so only the speckle and
-/// the short drag streaks are left (grey levels, about ±13 around 0). Laid along a stroke in its
-/// own frame, mirrored at the strips' ends, and mip-mapped so zoomed out it averages to nothing.
+/// The grain of real graphite, copied from the owner's own photo of pencil strokes on recycled
+/// paper (made by `tools/pencil_grain.py`): the cores of four strokes straightened into strips,
+/// high-passed so only the speckle is left, smoothed a little along the stroke into drag streaks
+/// (grey levels, about ±19 around 0). Laid along a stroke in its own frame, mirrored at the
+/// strips' ends, and mip-mapped so zoomed out it averages to nothing.
 pub struct PhotoGrain {
-    /// Level 0 at the photo's own scale (1 content px a texel); each next level halves both sides.
+    /// Level 0 at 1 content px a texel; each next level halves both sides.
     levels: Vec<(usize, usize, Vec<f32>)>,
     /// Rows repeat (a stack of strips) instead of mirroring (a patch).
     wrap_rows: bool,
@@ -278,7 +279,7 @@ impl PhotoGrain {
         G.get_or_init(PhotoGrain::new)
     }
 
-    /// The paper's surface, copied from a photo of recycled paper (the owner's second reference):
+    /// The paper's surface, copied from the same photo of the owner's (recycled paper):
     /// a stroke-free patch high-passed to its bumps, about ±1. Fixed on the page, so every stroke
     /// crossing a bump shows it, the way graphite catches on real paper.
     pub fn paper() -> &'static PhotoGrain {

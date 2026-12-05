@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions ported from the xnotes app (shardulvs/xnotes-android, MIT License,
+// Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! Reading `.xnote` files (docs/xnote-format/02 and 03) into something drawable. Read-only and
 //! forgiving like the xnotes reader: unknown kinds and fields are skipped, missing ones defaulted.
 

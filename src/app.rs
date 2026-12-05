@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions ported from the xnotes app (shardulvs/xnotes-android, MIT License,
+// Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! The window: folders and pages on the left, the open note on the right, editable, and kept in
 //! step with its file whenever the folder changes on disk (through src/sync, and only through it).
 

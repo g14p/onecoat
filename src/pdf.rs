@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions ported from the xnotes app (shardulvs/xnotes-android, MIT License,
+// Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! PDF backgrounds: the PDF a note annotates is drawn under its ink, rendered in pure Rust by
 //! hayro. Where room was inserted into a page, its PDF page is cut into bands that the room pushes
 //! apart (Room.kt `Rooms.bands`).

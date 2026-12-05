@@ -1,4 +1,6 @@
 // OneCoat Viewer — Copyright (C) 2026 the OneCoat authors
+// Portions: Copyright (c) 2026 Shardul Vikram Singh (the xnotes app, MIT) and others; see
+// THIRD-PARTY-NOTICES.txt.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // This program is free software: you can redistribute it and/or modify it under the terms of the

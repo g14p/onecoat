@@ -103,7 +103,7 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
   blue close together), 50–90 % opaque and 1–8 px wide is drawn as pencil: graphite with a
   dense core and soft, ragged edges, streaks that follow the stroke, flecks of clean paper, the
   paper's own bumps, and ends that fade where the lead is set down and lifted. The grain is
-  copied from photos of real pencil on paper. Pressing harder draws darker and a little wider
+  copied from the owner's own photo of pencil on recycled paper. Pressing harder draws darker and a little wider
   (a mouse draws at half pressure). Its stored 70 % opacity stands for full graphite. The grain
   evens out into a tone when you zoom out. A page of pencil handwriting is built on several
   cores in about 50 ms at 100 % and half a second at 400 %; past 400 % the strokes are
@@ -362,6 +362,22 @@ and the `onecoat` branch.
 
 ## License
 
-GPL-3.0-or-later. See `LICENSE`. The libraries it uses (egui, winit, notify, zip,
-image, serde_json) are MIT/Apache-2.0, which is compatible with the GPL. The file
-format notes in `../docs/xnote-format/` describe the MIT-licensed xnotes app.
+GPL-3.0-or-later. See `LICENSE`.
+
+OneCoat contains works by others under their own licenses, all of which may be combined into a
+GPL-3.0 program. Their notices and license texts are in `THIRD-PARTY-NOTICES.txt`, which ships
+with the source, the zip and the Nix package (`share/doc/onecoat-viewer/`):
+
+* Much of the code is ported from the xnotes app
+  ([shardulvs/xnotes-android](https://github.com/shardulvs/xnotes-android)), MIT License,
+  Copyright (c) 2026 Shardul Vikram Singh. Each ported file says so in its header. The sample
+  notes come from the same repository.
+* The toolbar icons' outlines come from Lucide (ISC) and Feather (MIT).
+* The fonts egui puts in the program: Ubuntu-Light (Ubuntu Font Licence 1.0), Noto Emoji
+  (SIL OFL 1.1), Hack and emoji-icon-font (MIT).
+* The 239 Rust crates linked into it: MIT, Apache-2.0, BSD, ISC, Zlib, BSL-1.0, CC0 and
+  Unicode-3.0 licenses.
+* The pencil grain is cut from the owner's own photo (`tools/pencil_grain.py`).
+
+After changing dependencies, run `python3 tools/third_party_notices.py` to regenerate the
+notices. `LICENSE_AUDIT.md` has the full audit and a diagram.

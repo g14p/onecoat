@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions ported from the xnotes app (shardulvs/xnotes-android, MIT License,
+// Copyright (c) 2026 Shardul Vikram Singh); see THIRD-PARTY-NOTICES.txt.
 //! Which items a lasso takes, and which item a click is on. The lasso follows xnotes'
 //! SelectionMath: an item is in when the loop touches what the item draws (its ink within the
 //! ink's half width, a shape's outline, an image's edge, a text box's frame) or goes all the way
