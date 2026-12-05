@@ -237,8 +237,15 @@ pub struct Look {
     pub deposit: f32,
     /// Graphite crumbs smeared into the valleys, growing with the square of the load (third body).
     pub smear: f32,
-    /// Burnished graphite on the peaks under a heavy load reflects light: how much lighter.
+    /// Specular highlight: graphite pressed flat on the peaks under a heavy load, on their sides
+    /// facing the light (top left), glints: how much lighter at most.
     pub sheen: f32,
+    /// With [physical]: how much of the deposit model is shown, the rest the look model
+    /// (1: the deposit model alone; 0.5: half each, weighted linearly).
+    pub blend: f32,
+    /// Deposit model: shadow in the paper's valleys under the line, lit from the top left (a
+    /// share of black where a slope faces away from the light or a valley is deep).
+    pub shadow: f32,
 }
 
 impl Default for Look {
@@ -277,15 +284,17 @@ impl Default for Look {
             fuzz: 0.15,
             knee: 0.75,
             physical: false,
-            load_from: 0.2,
-            load_to: 1.0,
+            load_from: 0.35,
+            load_to: 1.2,
             reach_top: 1.8,
             reach_bottom: -1.8,
             reach_soft: 0.5,
             face: 1.0,
             deposit: 1.4,
-            smear: 0.7,
-            sheen: 0.15,
+            smear: 1.8,
+            sheen: 0.4,
+            blend: 1.0,
+            shadow: 1.2,
         }
     }
 }
@@ -745,7 +754,7 @@ impl Frame<'_> {
                 let x = self.x0 + (i as f32 + 0.5) * px;
                 // Graphite laid twice where the stroke crosses itself: one layer over the other.
                 let (mut clear, mut both) = (1.0f32, 0.0f32);
-                let (mut laid, mut sheen) = (0.0f32, 0.0f32);
+                let (mut laid, mut sheen, mut shadow) = (0.0f32, 0.0f32, 0.0f32);
                 for pass in &buf.pass {
                     let k = pass.seg[at];
                     if k == NONE {
@@ -764,16 +773,27 @@ impl Frame<'_> {
                         // darkens as 1 - e^-thickness. A pass in a new direction meets faces the
                         // first left bare, so it darkens more than a second pass the same way.
                         let dir = if sg.len > 1e-6 { [sg.d[0] / sg.len, sg.d[1] / sg.len] } else { [1.0, 0.0] };
-                        let (t, sh) = shade.deposit(spot, dir);
+                        let (t, sh, dark) = shade.deposit(spot, dir);
                         laid += t;
                         sheen = sheen.max(sh);
-                        continue;
+                        shadow = shadow.max(dark);
+                        if shade.look.blend >= 1.0 {
+                            continue;
+                        }
                     }
                     let a = shade.pixel(spot);
                     both = if clear < 1.0 { (1.0 - clear) * a } else { 0.0 };
                     clear *= 1.0 - a;
                 }
-                let a = if shade.look.physical { (1.0 - (-laid).exp()) * (1.0 - sheen) } else { 1.0 - clear + shade.look.overlap * both };
+                let looks = 1.0 - clear + shade.look.overlap * both;
+                let a = if shade.look.physical {
+                    let w = shade.look.blend.clamp(0.0, 1.0);
+                    // Graphite, and the shadowed paper showing between it.
+                    let c = (1.0 - (-laid).exp()) * (1.0 - sheen);
+                    w * (c + (1.0 - c) * shadow) + (1.0 - w) * looks.clamp(0.0, 1.0)
+                } else {
+                    looks
+                };
                 rows[at] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
@@ -865,7 +885,7 @@ impl Shade {
     /// load (Archard's law of wear), more on the faces of the bumps that face its motion. Crumbs
     /// it drags along smear into the valleys, more the harder it presses.
     #[inline]
-    fn deposit(&self, at: Spot, dir: [f32; 2]) -> (f32, f32) {
+    fn deposit(&self, at: Spot, dir: [f32; 2]) -> (f32, f32, f32) {
         let Spot { x, y, s, off, d, half, p } = at;
         let l = &self.look;
         let u = s / self.step;
@@ -877,7 +897,7 @@ impl Shade {
         let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
         let r = d / h;
         if r >= 1.4 {
-            return (0.0, 0.0);
+            return (0.0, 0.0, 0.0);
         }
         // The load across the lead's face: full in its flat middle, falling off at its rounded
         // edge (and a little beyond, where it only brushes the tallest fibres).
@@ -886,7 +906,7 @@ impl Shade {
         let ridges = 1.0 + 0.35 * self.streak.at(self.g, s / l.streak_along, off / l.streak_across);
         let load = face_load * ends * l.press * (l.load_from + (l.load_to - l.load_from) * p) * ridges;
         if load <= 0.0 {
-            return (0.0, 0.0);
+            return (0.0, 0.0, 0.0);
         }
         // The paper under the pixel: its height and the slope against the lead's motion.
         let [hgt, gx, gy] = self.height.0.at(&self.height.1, x, y);
@@ -900,10 +920,18 @@ impl Shade {
         // The graphite's own flakes (from the photo of the owner's strokes).
         let flakes = 1.0 - self.photo.0.sample_at(&self.photo.1, (s + self.seed) / l.photo_texel, off / l.photo_texel) / 186.0 * l.photo * 2.0;
         let broad = 1.0 + l.uneven * perlin_with(self.g, x / l.uneven_size, y / l.uneven_size, 23);
-        let laid = (l.deposit * load * touched * (1.0 + l.face * 0.5 * facing.clamp(-1.0, 1.0)).max(0.0) + l.smear * load * load) * flakes.max(0.0) * broad;
-        // Peaks pressed hard are burnished flat: they shine.
-        let sheen = l.sheen * smoothstep(0.5, 1.0, load) * smoothstep(level + 0.5, level + 2.0, hgt);
-        (laid.max(0.0), sheen)
+        let laid = (l.deposit * load * touched * (1.0 + l.face * 0.5 * facing.clamp(-1.0, 1.0)).max(0.0) + l.smear * load * smoothstep(0.55, 1.2, load)) * flakes.max(0.0) * broad;
+        // Specular: graphite pressed flat on a peak is a tiny mirror. Lit from the top left, the
+        // peaks' sides turned towards the light glint, only under a heavy load.
+        let toward = ((gx + gy) * std::f32::consts::FRAC_1_SQRT_2 * spread).clamp(0.0, 2.0);
+        let sheen = l.sheen * smoothstep(0.6, 1.1, load) * smoothstep(0.3, 1.6, hgt) * smoothstep(0.4, 1.4, toward);
+        // Shadow: light falls from the top left, low over the paper; slopes turned away from
+        // it (down and to the right) and deep valleys lie in shade. Only under the line, where
+        // the lead pressed the paper and its valleys show between the graphite.
+        let away = (-(gx + gy) * std::f32::consts::FRAC_1_SQRT_2 * spread).clamp(0.0, 1.0);
+        let deep = smoothstep(-0.5, 1.2, -hgt) * spread;
+        let shadow = l.shadow * face_load * ends * (0.6 * away + 0.4 * deep).min(1.0);
+        (laid.max(0.0), sheen, shadow)
     }
 
     /// One pixel's coverage, 0..1.

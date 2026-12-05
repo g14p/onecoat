@@ -57,6 +57,8 @@ fn main() {
             "deposit" => look.deposit = f,
             "smear" => look.smear = f,
             "sheen" => look.sheen = f,
+            "blend" => look.blend = f,
+            "shadow" => look.shadow = f,
             _ => panic!("unknown {k}"),
         }
     }

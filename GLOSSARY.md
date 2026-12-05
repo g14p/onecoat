@@ -32,6 +32,9 @@ is updated.
 | **Archard's law** | The basic law of wear: material worn off grows in proportion to the load and the distance rubbed. A 2026 study found pencil graphite follows it. | |
 | **smear (third body)** | Crumbs of graphite dragged between lead and paper that get pushed into the valleys, more the harder you press. Part of why a hard-pressed line is even. | |
 | **sheen** | The silvery shine of graphite that was pressed flat (burnished); it looks a little lighter. | **glints**: the look model's bright flecks. |
+| **specular highlight** | A tiny mirror-like glint: graphite pressed flat on a paper peak reflects the light. In OneCoat it appears only under hard pressure, on peak sides facing the top left. | **sheen** (same thing in the code). |
+| **valley shadow** | Fake shading of the paper's valleys under a pencil line, as if light fell low from the top left: slopes facing away and deep valleys are darker. | **dent**: the whole line pressed into the paper. |
+| **blend** | Mixing the deposit model and the look model: each pixel is w × deposit + (1 − w) × look. | |
 | **look model / deposit model** | Two ways OneCoat draws pencil. Look model: tuned layers of noise and photo grain that look right. Deposit model: the physics, with paper as a height field, a lead that wears onto it by load and direction, and passes that add up (see PENCIL_MODEL.md). | |
 | **highlighter** | Draw tool: an xnotes `highlighter` stroke, 35 % strong. | |
 | **stroke eraser** | Tool (E): removes whole every stroke, shape or tape its circle touches (the phone's "stroke" erase mode); pictures and text boxes stay. | eraser |

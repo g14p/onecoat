@@ -841,3 +841,21 @@ the direction, not current work.
   new graphite. Compare with recent research, model it, and show the result.
 - **Change (awaiting the owner's decision)**: a deposit model (PENCIL_MODEL.md, `src/tooth.rs`),
   built beside the look model and switched off (`physical: false`) until the owner chooses.
+
+## 31. The deposit model improved, a blend, valley shadow and highlights (Dec 5)
+
+- **Request** (Dec 5): the scientific model already looks better; improve it. Only if that brings
+  it closer to real pencil, make hard-pressed lines darker and more even. Also try a linear
+  blend of both models. Then: "both is too light still … a fake shadow … light falls in from
+  left top direction setting shadow to some valleys in the mountain that is paper", and "add some
+  fake specular reflection to the mountain tops when pressure gets high".
+- **Change (awaiting the owner's choice)**: the deposit model now has:
+  - load 0.35 → 1.2;
+  - smear 1.8, only from load 0.55 up;
+  - valley shadow 1.2, lit from the top left;
+  - specular highlight 0.4, on light-facing peaks under a heavy load;
+  - `blend`, a linear mix with the look model.
+
+  Measured on the close-up: the hard-pressed core is as dark relative to the paper as in the
+  owner's spiral photo. Still switched off (`physical: false`) until the owner chooses deposit,
+  look, or a blend.

@@ -67,12 +67,27 @@ Per pixel, per pass of the lead (a crossing stroke has two passes there):
 6. **Passes add up**: thickness = sum of passes. What you see is 1 − e^(−thickness), so layers
    saturate, as light passing through graphite does. A pass in a new direction touches new faces
    and new pixels, so it darkens more than a second pass the same way.
-7. **Sheen**: peaks under a heavy load are burnished and look a little lighter (15 %).
+7. **Specular highlight** (`sheen` 0.4): under a heavy load, graphite on the peaks is pressed
+   flat into tiny mirrors. Where a peak's side faces the light (top left), it glints lighter.
+8. **Valley shadow** (`shadow` 1.2, owner's idea): light falls low from the top left. Under the
+   line, slopes facing away from it and deep valleys lie in shade, so the paper showing between
+   the graphite is not bright white.
+9. **Smear threshold**: crumbs only crush and smear under a firm press (load from 0.55 up), so
+   medium pressure stays grainy and hard pressure fills in evenly (`smear` 1.8, load 0.35 → 1.2).
+10. **Blend** (`blend`): the deposit model and the look model mixed linearly. 1 is the deposit
+    model alone, 0.5 is half each.
 
 Not modelled yet:
 - graphite already on the paper changing how the next pass grips;
 - the lead wearing flat over a stroke;
 - the paper's dent changing the height field (the dent is drawn separately, as before).
+
+## Trade-off seen in the comparison
+
+Since the deposit model was made darker, a medium-pressure single pass is already nearly
+saturated, so double passes and crossings darken it only a little. The 50/50 blend keeps visible
+crossings (from the look model's overlap) and gets the deposit model's grain and pressure
+behaviour.
 
 ## Status
 
