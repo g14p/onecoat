@@ -859,3 +859,20 @@ the direction, not current work.
   Measured on the close-up: the hard-pressed core is as dark relative to the paper as in the
   owner's spiral photo. Still switched off (`physical: false`) until the owner chooses deposit,
   look, or a blend.
+
+## 32. One crisp edge, one frayed edge: the pencil is tilted towards the hand (Dec 5)
+
+- **Request** (Dec 5): "your pencil lines look ausgefranst on both sides. mine only on one side.
+  this comes from how a pencil is held … left handed people hold it from the topleft which
+  results in concise contrast on the southeast side of a line while the northwest side of a line
+  is more ausgefranst."
+- **Change (awaiting the owner's test)**:
+  - Each side of a line gets the lead's edge facing it. Away from the hand the edge is crisp:
+    it falls off between 0.88 and 1.02 half widths in the deposit model (0.88 to 0.98 in the
+    look model).
+  - On the hand's side the edge frays: 0.3 to 1.75 half widths (0.32 to 1.3), with the fibre
+    fuzz only there.
+  - A line running towards the hand frays a little on both sides.
+  - Defaults: `hand` 225° (up-left, the owner's left-handed hold), `lean` 0.8. It works in both
+    models.
+- **Open**: a Settings choice (left- or right-handed, or the angle) if the owner wants one.

@@ -246,6 +246,13 @@ pub struct Look {
     /// Deposit model: shadow in the paper's valleys under the line, lit from the top left (a
     /// share of black where a slope faces away from the light or a valley is deep).
     pub shadow: f32,
+    /// Where the hand holds the pencil, seen from the tip: an angle in degrees on the page (0 to
+    /// the right, 90 down; 225 is up-left, a left-hander's hold from the top left). The lead is
+    /// tilted that way: on the side away from the hand its worn flat leaves a crisp edge, on the
+    /// hand's side its rounded flank frays out.
+    pub hand: f32,
+    /// How much the tilt shows (0: both edges alike).
+    pub lean: f32,
 }
 
 impl Default for Look {
@@ -295,6 +302,8 @@ impl Default for Look {
             sheen: 0.4,
             blend: 1.0,
             shadow: 1.2,
+            hand: 225.0,
+            lean: 0.8,
         }
     }
 }
@@ -509,6 +518,13 @@ impl Octaves {
     fn at(&self, g: &[[f32; 2]; 256], x: f32, y: f32) -> f32 {
         self.kept.iter().map(|&(f, w, seed)| w * perlin_with(g, x * f, y * f, seed)).sum()
     }
+}
+
+/// An edge (where it starts falling, where it is gone) for side [fray] of a tilted lead: [crisp]
+/// at 0, [even] at 0.5 (no tilt), [frayed] at 1.
+fn tilted(fray: f32, crisp: (f32, f32), even: (f32, f32), frayed: (f32, f32)) -> (f32, f32) {
+    let mix = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+    if fray < 0.5 { mix(crisp, even, fray * 2.0) } else { mix(even, frayed, fray * 2.0 - 1.0) }
 }
 
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
@@ -767,7 +783,14 @@ impl Frame<'_> {
                     let off = if sg.len > 1e-6 { (sg.d[0] * (y - sg.a[1]) - sg.d[1] * (x - sg.a[0])) / sg.len } else { d };
                     let half = sg.half[0] + (sg.half[1] - sg.half[0]) * t;
                     let p = sg.pressure[0] + (sg.pressure[1] - sg.pressure[0]) * t;
-                    let spot = Spot { x, y, s: pass.s[at], off, d, half, p };
+                    // The side of the line this pixel is on, against where the hand tilts the lead.
+                    let fray = if sg.len > 1e-6 {
+                        let toward = (-sg.d[1] * shade.hand[0] + sg.d[0] * shade.hand[1]) / sg.len;
+                        0.5 + 0.5 * shade.look.lean * (off.signum() * toward).clamp(-1.0, 1.0)
+                    } else {
+                        0.5
+                    };
+                    let spot = Spot { x, y, s: pass.s[at], off, d, half, p, fray };
                     if shade.look.physical {
                         // Each pass lays its graphite; layers add up, and seen through, graphite
                         // darkens as 1 - e^-thickness. A pass in a new direction meets faces the
@@ -811,11 +834,16 @@ struct Spot {
     d: f32,
     half: f32,
     p: f32,
+    /// Which edge of the tilted lead this side of the line gets: 0 its crisp edge, 1 its frayed
+    /// flank, 0.5 neither (as with no tilt).
+    fray: f32,
 }
 
 /// Everything about a stroke's look that is the same for all its pixels, worked out once.
 struct Shade {
     look: Look,
+    /// Unit vector from the tip towards the hand.
+    hand: [f32; 2],
     g: &'static [[f32; 2]; 256],
     streak: Octaves,
     tooth: Octaves,
@@ -860,6 +888,7 @@ impl Shade {
         let (photo, paper, grain) = (PhotoGrain::shared(), PhotoGrain::paper(), Grain::shared());
         Shade {
             look: l,
+            hand: [l.hand.to_radians().cos(), l.hand.to_radians().sin()],
             g,
             streak: Octaves::new(l.octaves, l.gain, px / l.streak_across, 21),
             tooth: Octaves::new(l.octaves, l.gain, px / l.tooth, 22),
@@ -886,7 +915,7 @@ impl Shade {
     /// it drags along smear into the valleys, more the harder it presses.
     #[inline]
     fn deposit(&self, at: Spot, dir: [f32; 2]) -> (f32, f32, f32) {
-        let Spot { x, y, s, off, d, half, p } = at;
+        let Spot { x, y, s, off, d, half, p, fray } = at;
         let l = &self.look;
         let u = s / self.step;
         let k = (u as usize).min(self.along.len() - 2);
@@ -896,12 +925,14 @@ impl Shade {
         let p = p.clamp(0.0, 1.0);
         let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
         let r = d / h;
-        if r >= 1.4 {
+        // The load across the lead's face: full in its flat middle, falling off at its edge (and a
+        // little beyond, where it only brushes the tallest fibres): sharply on the crisp side,
+        // slowly on the frayed one.
+        let (e0, e1) = tilted(fray, (0.88, 1.02), (l.core_from, 1.4), (0.3, 1.75));
+        if r >= e1 {
             return (0.0, 0.0, 0.0);
         }
-        // The load across the lead's face: full in its flat middle, falling off at its rounded
-        // edge (and a little beyond, where it only brushes the tallest fibres).
-        let face_load = 1.0 - smoothstep(l.core_from, 1.4, r);
+        let face_load = 1.0 - smoothstep(e0, e1, r);
         // The tip's own ridges drag streaks along the stroke.
         let ridges = 1.0 + 0.35 * self.streak.at(self.g, s / l.streak_along, off / l.streak_across);
         let load = face_load * ends * l.press * (l.load_from + (l.load_to - l.load_from) * p) * ridges;
@@ -937,7 +968,7 @@ impl Shade {
     /// One pixel's coverage, 0..1.
     #[inline]
     fn pixel(&self, at: Spot) -> f32 {
-        let Spot { x, y, s, off, d, half, p } = at;
+        let Spot { x, y, s, off, d, half, p, fray } = at;
         let l = &self.look;
         let u = s / self.step;
         let k = (u as usize).min(self.along.len() - 2);
@@ -949,15 +980,17 @@ impl Shade {
         let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
         let mut r = d / h;
         let fz = l.fleck_size / TEXEL;
-        if l.fuzz > 0.0 && r > 0.5 && r < 1.35 + l.fuzz {
-            // Fibres: the edge pulled in and out by the paper's finest grain, fixed on the page.
+        if l.fuzz > 0.0 && r > 0.5 && r < 1.6 + l.fuzz {
+            // Fibres: the edge pulled in and out by the paper's finest grain, fixed on the page;
+            // most on the frayed side of the tilted lead.
             let fibre = self.grain.0.sample_at(&self.grain.1, x / fz + 13.0, y / fz + 29.0);
-            r -= l.fuzz * ((fibre - 0.65) / 0.09).clamp(-2.0, 2.0) * 0.5 * smoothstep(0.5, 1.0, r);
+            r -= l.fuzz * 2.0 * fray * ((fibre - 0.65) / 0.09).clamp(-2.0, 2.0) * 0.5 * smoothstep(0.5, 1.0, r);
         }
-        if r >= 1.35 {
+        let (e0, e1) = tilted(fray, (0.88, 0.98), (l.core_from, l.core_to), (0.32, 1.3));
+        if r >= e1.max(1.35) {
             return 0.0;
         }
-        let core = 1.0 - smoothstep(l.core_from, l.core_to, r);
+        let core = 1.0 - smoothstep(e0, e1, r);
         let press = core * ends * l.press * (l.dark_from + (l.dark_to - l.dark_from) * p);
         if press <= 0.0 {
             return 0.0;

@@ -82,6 +82,11 @@ Not modelled yet:
 - the lead wearing flat over a stroke;
 - the paper's dent changing the height field (the dent is drawn separately, as before).
 
+11. **Tilted lead** (owner's observation): the pencil leans towards the hand (`hand` 225°,
+    up-left, for a left-hander; `lean` 0.8). On the side away from the hand the lead's worn flat
+    gives a crisp edge; on the hand's side its rounded flank brushes further out with less load,
+    touching only the peaks, so the edge frays.
+
 ## Trade-off seen in the comparison
 
 Since the deposit model was made darker, a medium-pressure single pass is already nearly

@@ -59,6 +59,8 @@ fn main() {
             "sheen" => look.sheen = f,
             "blend" => look.blend = f,
             "shadow" => look.shadow = f,
+            "hand" => look.hand = f,
+            "lean" => look.lean = f,
             _ => panic!("unknown {k}"),
         }
     }
