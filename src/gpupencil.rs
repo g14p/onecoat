@@ -67,6 +67,7 @@ fn look_values(l: &Look) -> Vec<(&'static str, f32)> {
         ("blend", l.blend),
         ("shadow", l.shadow),
         ("lean", l.lean),
+        ("cross", l.cross),
     ]
 }
 
@@ -419,6 +420,8 @@ void main() {
     float laid = 0.0;
     float sheen = 0.0;
     float shadow = 0.0;
+    float most = 0.0;
+    float thickest = 0.0;
     bool physical = L_physical > 0.5;
     for (int pass = 0; pass < 2; pass++) {
         int k = pass == 0 ? ka : kb;
@@ -444,19 +447,23 @@ void main() {
             vec2 dir = len > 1e-6 ? vec2(ad.z / len, ad.w / len) : vec2(1.0, 0.0);
             vec3 dep = deposit(x, y, s, off, d, half_, p, fray, dir);
             laid += dep.x;
+            thickest = max(thickest, dep.x);
             sheen = max(sheen, dep.y);
             shadow = max(shadow, dep.z);
             if (L_blend >= 1.0) continue;
         }
         float a = pixel(x, y, s, off, d, half_, p, fray);
+        most = max(most, a);
         both = clear < 1.0 ? (1.0 - clear) * a : 0.0;
         clear *= 1.0 - a;
     }
     float looks = 1.0 - clear + L_overlap * both;
+    looks = most + L_cross * (looks - most);
     float a = looks;
     if (physical) {
         float w = clamp(L_blend, 0.0, 1.0);
-        float c = (1.0 - exp(-laid)) * (1.0 - sheen);
+        float one = 1.0 - exp(-thickest);
+        float c = (one + L_cross * (1.0 - exp(-laid) - one)) * (1.0 - sheen);
         a = w * (c + (1.0 - c) * shadow) + (1.0 - w) * clamp(looks, 0.0, 1.0);
     }
     a = clamp(a, 0.0, 1.0);

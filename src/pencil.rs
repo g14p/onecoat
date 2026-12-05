@@ -258,6 +258,11 @@ pub struct Look {
     pub thin: f32,
     pub thick: f32,
     pub width_power: f32,
+    /// Where a stroke crosses itself: how much of what the second pass adds over the darker
+    /// pass alone is kept (1: all, as up to 0.18.0). The owner found crossings "too overkill
+    /// dark" and asked for 30 % less: 0.48 leaves 70 % of the darkening seen against a single
+    /// line (66 % in the deposit model), measured by the test of that name.
+    pub cross: f32,
 }
 
 impl Default for Look {
@@ -312,6 +317,7 @@ impl Default for Look {
             thin: 0.45,
             thick: 1.2,
             width_power: 0.7,
+            cross: 0.48,
         }
     }
 }
@@ -919,6 +925,8 @@ impl Frame<'_> {
                 // Graphite laid twice where the stroke crosses itself: one layer over the other.
                 let (mut clear, mut both) = (1.0f32, 0.0f32);
                 let (mut laid, mut sheen, mut shadow) = (0.0f32, 0.0f32, 0.0f32);
+                // The darkest single pass, to keep only [Look::cross] of what a crossing adds.
+                let (mut most, mut thickest) = (0.0f32, 0.0f32);
                 for pass in &buf.pass {
                     let k = pass.seg[at];
                     if k == NONE {
@@ -946,6 +954,7 @@ impl Frame<'_> {
                         let dir = if sg.len > 1e-6 { [sg.d[0] / sg.len, sg.d[1] / sg.len] } else { [1.0, 0.0] };
                         let (t, sh, dark) = shade.deposit(spot, dir);
                         laid += t;
+                        thickest = thickest.max(t);
                         sheen = sheen.max(sh);
                         shadow = shadow.max(dark);
                         if shade.look.blend >= 1.0 {
@@ -953,14 +962,18 @@ impl Frame<'_> {
                         }
                     }
                     let a = shade.pixel(spot);
+                    most = most.max(a);
                     both = if clear < 1.0 { (1.0 - clear) * a } else { 0.0 };
                     clear *= 1.0 - a;
                 }
+                let cross = shade.look.cross;
                 let looks = 1.0 - clear + shade.look.overlap * both;
+                let looks = most + cross * (looks - most);
                 let a = if shade.look.physical {
                     let w = shade.look.blend.clamp(0.0, 1.0);
                     // Graphite, and the shadowed paper showing between it.
-                    let c = (1.0 - fexp_neg(-laid)) * (1.0 - sheen);
+                    let one = 1.0 - fexp_neg(-thickest);
+                    let c = (one + cross * (1.0 - fexp_neg(-laid) - one)) * (1.0 - sheen);
                     w * (c + (1.0 - c) * shadow) + (1.0 - w) * looks.clamp(0.0, 1.0)
                 } else {
                     looks

@@ -922,5 +922,11 @@ the direction, not current work.
   two different ones … the darkening due to overlap should reduced for 30% compared to
   currently. (it has to be noticable but not in an unrealistic way) do this only after the next
   release".
-- **Planned**: after 0.18.0, the extra darkening where a stroke crosses itself, and where two
-  strokes overlap, drops by 30 %.
+- **Change (awaiting the owner's test)**, after 0.18.0:
+  - Where a stroke crosses itself, only part of what the second pass adds over the darker pass
+    alone is kept: `cross` = 0.48 (1 was 0.18.0). Measured against a single line, a crossing now
+    darkens 70 % as much as before (66 % in the deposit model), and stays clearly visible.
+  - Card and processor draw it the same (within 2/255).
+- **Open**: two *different* strokes overlapping still darken as before (each stroke's image is
+  laid over the others by the window's normal blending). Making them 30 % lighter needs the
+  pencil strokes of a page to be composited together on the graphics card.

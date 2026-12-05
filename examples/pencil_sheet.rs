@@ -64,6 +64,7 @@ fn main() {
             "thin" => look.thin = f,
             "thick" => look.thick = f,
             "width_power" => look.width_power = f,
+            "cross" => look.cross = f,
             _ => panic!("unknown {k}"),
         }
     }

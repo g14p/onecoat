@@ -60,3 +60,4 @@ is updated.
 | **shader** | A small program the graphics card runs once per pixel. OneCoat's pencil shader repeats the processor's pencil steps. | |
 | **plan** (of a pencil stroke) | What is worked out once per stroke before its pixels are drawn: its centre line's segments, its image's size and place, the look's numbers. The processor or the card then draws the pixels from it. | |
 | **fallback** | When the card cannot draw a stroke, OneCoat draws it on the processor instead, for the rest of the session, without crashing. | |
+| **crossing darkening** | How much darker a pencil line gets where it crosses itself (two passes of the lead). Since Dec 5: 30 % less than in 0.18.0 (`cross` in pencil.rs). | Two different strokes overlapping (their images laid over each other). |

@@ -200,6 +200,10 @@ fn zoomed_out_the_grain_evens_into_a_tone() {
 
 /// A pencil stroke through [pts] (content px), pressure 0.5, built at 0.25 content px a pixel.
 fn path(pts: &[[f64; 2]], width: f64) -> onecoat_viewer::ink::Coverage {
+    path_with(pts, width, &Look::default())
+}
+
+fn path_with(pts: &[[f64; 2]], width: f64, look: &Look) -> onecoat_viewer::ink::Coverage {
     let mut samples = Vec::new();
     for w in pts.windows(2) {
         for i in 0..100 {
@@ -210,7 +214,7 @@ fn path(pts: &[[f64; 2]], width: f64) -> onecoat_viewer::ink::Coverage {
     let last = pts[pts.len() - 1];
     samples.push([last[0], last[1], 0.5]);
     let s = Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: width, pressure_enabled: false, samples, ..Default::default() };
-    pencil_coverage(&onecoat_viewer::ink::ribbon(&s), 0.25).unwrap()
+    pencil_coverage_with(&onecoat_viewer::ink::ribbon(&s), 0.25, look).unwrap()
 }
 
 #[test]
@@ -286,4 +290,25 @@ fn light_pressure_draws_a_thinner_line() {
     };
     let (light, mouse, hard) = (width(0.15), width(0.5), width(1.0));
     assert!(light < mouse * 0.8 && mouse < hard, "wider the harder it is pressed: {light} {mouse} {hard}");
+}
+
+#[test]
+fn a_crossing_darkens_30_percent_less_than_before_but_still_shows() {
+    // The owner (Dec 5): crossings looked "too overkill dark"; their extra darkness is cut by
+    // 30 %, and must stay noticeable. `cross: 1.0` is how it was before.
+    let pts = [[0.0, 100.0], [300.0, 100.0], [300.0, 200.0], [150.0, 200.0], [150.0, 0.0]];
+    for look in [Look::default(), Look { physical: true, ..Look::default() }, Look { physical: true, blend: 0.5, ..Look::default() }] {
+        let darkening = |l: &Look| {
+            let c = path_with(&pts, 6.0, l);
+            let patch = |x: f32, y: f32| mean(&(0..64).map(|k| at(&c, x - 1.0 + (k % 8) as f32 * 0.25, y - 1.0 + (k / 8) as f32 * 0.25)).collect::<Vec<_>>());
+            let one = (patch(80.0, 100.0) + patch(220.0, 100.0) + patch(150.0, 50.0) + patch(150.0, 150.0)) / 4.0;
+            (patch(150.0, 100.0), one)
+        };
+        let (old, one_old) = darkening(&Look { cross: 1.0, ..look });
+        let (new, one) = darkening(&look);
+        assert!((one - one_old).abs() < 1e-3, "a single pass is unchanged: {one} against {one_old}");
+        let ratio = (new - one) / (old - one);
+        assert!((0.62..0.78).contains(&ratio), "physical {} blend {}: darkening {} → {} ({ratio})", look.physical, look.blend, old - one, new - one);
+        assert!(new > one + 0.05, "still noticeable: {new} against {one}");
+    }
 }
