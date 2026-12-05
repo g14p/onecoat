@@ -22,6 +22,8 @@ is updated.
 | **pencil** | Draw tool: a grey, 70 % opaque `pen` stroke 1–8 px wide (xnotes has no pencil tool). Every pen stroke that is greyish (saturation < 30 %, channels close), 50–90 % opaque and 1–8 px wide is **drawn as pencil**, with a grain. | |
 | **highlighter** | Draw tool: an xnotes `highlighter` stroke, 35 % strong. | |
 | **stroke eraser** | Tool (E): removes whole every stroke, shape or tape its circle touches (the phone's "stroke" erase mode); pictures and text boxes stay. | eraser |
+| **top bar** | The two rows above everything: the **tab row** (File, Draw, Insert, View, sync status) and the **ribbon** under it. | toolbar |
+| **ribbon** | The row of icon buttons of the tab chosen (OneNote's word). Undo and Redo lead it. | |
 | **page** | One page **inside** an `.xnote` file (the A4 sheets stacked one under another). When "page" seems to mean a whole note (the OneNote sense), Claude asks or points it out. | A *note* (the whole file). |
 | **canvas** | An `.xcanvas` note: one endless area with no pages, growing in every direction as you draw past its edges. Holds no typed text. Made from the right-click menu of **+ Add note**. | A *page*. |
 | **paged note** | An `.xnote`: a note made of pages (blank, or one per page of an imported PDF). What **+ Add note** makes: one A4 landscape page. | |

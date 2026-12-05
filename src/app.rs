@@ -4,6 +4,7 @@
 
 use crate::browse::{self, Entry};
 use crate::draw::{Brush, Kind};
+use crate::icons::Icon;
 use crate::editor::{Gesture, Selection, Tool, Typing};
 use crate::ink;
 use crate::inkwork::Pages;
@@ -248,6 +249,10 @@ pub struct App {
     pinch: Option<(std::sync::mpsc::Receiver<crate::pinch::PinchEvent>, crate::pinch::Pinch)>,
     // --- editing ---
     tool: Tool,
+    /// The ribbon tab shown under the tab row.
+    ribbon: Ribbon,
+    /// Toolbar icons drawn for the screen, by icon and pixel size.
+    icon_tex: HashMap<(Icon, u32), egui::TextureHandle>,
     /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
     brushes: [Brush; 3],
     sel: Option<Selection>,
@@ -498,6 +503,8 @@ impl App {
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
             },
             tool: Tool::Hand,
+            ribbon: Ribbon::Draw,
+            icon_tex: HashMap::new(),
             brushes: [Kind::Pen.default_brush(), Kind::Pencil.default_brush(), Kind::Highlighter.default_brush()],
             sel: None,
             gesture: None,
@@ -1175,13 +1182,24 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// The top bar, laid out as OneNote's: a row of tabs (File, Draw, Insert, View) and under it
+    /// the ribbon of the tab chosen, its commands as icon buttons. Undo and Redo lead every ribbon.
+    /// Only what works is offered; hovering a button names it and its shortcut.
     fn top_bar(&mut self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
-        egui::Panel::top("top").exact_size(40.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xf3, 0xf2, 0xf1)).inner_margin(egui::Margin::symmetric(12, 6))).show(root, |ui| {
+        let bar = Color32::from_rgb(0xf3, 0xf2, 0xf1);
+        egui::Panel::top("tabs").exact_size(34.0).frame(egui::Frame::new().fill(bar).inner_margin(egui::Margin { left: 12, right: 12, top: 4, bottom: 0 })).show(root, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(egui::RichText::new("OneCoat").strong().color(ACCENT).size(15.0));
-                ui.add_space(6.0);
-                ui.menu_button("File", |ui| {
+                ui.add_space(10.0);
+                // File opens its menu but looks like the tabs beside it, as in OneNote.
+                let file = egui::RichText::new(self.tr("File", "Datei")).size(14.0).color(Color32::from_gray(70));
+                let w = &mut ui.visuals_mut().widgets;
+                (w.inactive.weak_bg_fill, w.inactive.bg_stroke) = (Color32::TRANSPARENT, Stroke::NONE);
+                w.hovered.weak_bg_fill = Color32::from_black_alpha(10);
+                w.hovered.bg_stroke = Stroke::NONE;
+                ui.spacing_mut().button_padding = Vec2::new(11.0, 5.0);
+                ui.menu_button(file, |ui| {
                     if ui.button("Open vault…    Ctrl+O").clicked() {
                         ui.close();
                         self.ask(false);
@@ -1205,65 +1223,21 @@ impl App {
                             }
                         });
                     });
+                    if ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label())).clicked() {
+                        ui.close();
+                        self.settings_open = true;
+                    }
                     ui.separator();
                     if ui.button("Quit    Ctrl+Q").clicked() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });
-                ui.add_space(6.0);
-                ui.separator();
-                let has_note = self.open.is_some();
-                ui.add_enabled_ui(has_note, |ui| {
-                    for (t, label, tip, key) in [
-                        (Tool::Hand, "Hand", "Scroll by dragging; click an item to select it, drag the selection to move it", Action::Hand),
-                        (Tool::Lasso, "Lasso", "Draw a loop round items to select them", Action::Lasso),
-                        (Tool::Text, "Text", "Click to write a text box, or click into one to change it", Action::Text),
-                        (Tool::Draw(Kind::Pen), "Pen", "Draw with the pen", Action::Pen),
-                        (Tool::Draw(Kind::Pencil), "Pencil", "Draw with the pencil: grey graphite on the paper's grain", Action::Pencil),
-                        (Tool::Draw(Kind::Highlighter), "Highlighter", "Mark with the highlighter", Action::Highlighter),
-                        (Tool::Erase, "Eraser", "Stroke eraser: wipe over strokes to remove them whole (pictures and text stay)", Action::Eraser),
-                    ] {
-                        let tip = format!("{tip} ({})", self.settings.binding(key).label());
-                        if ui.selectable_label(self.tool == t, label).on_hover_text(tip).clicked() {
-                            self.commit_typing();
-                            self.tool = t;
-                        }
+                ui.add_space(4.0);
+                for (r, en, de) in [(Ribbon::Draw, "Draw", "Zeichnen"), (Ribbon::Insert, "Insert", "Einfügen"), (Ribbon::View, "View", "Ansicht")] {
+                    if ribbon_tab(ui, self.tr(en, de), self.ribbon == r).clicked() {
+                        self.ribbon = r;
                     }
-                    if let Tool::Draw(kind) = self.tool {
-                        self.brush_menu(ui, kind);
-                    }
-                    if ui.button("Picture…").on_hover_text(format!("Insert a picture from a file ({}). You can also paste one (Ctrl+V) or drop a file onto the page", self.settings.binding(Action::InsertPicture).label())).clicked() {
-                        self.ask_picture();
-                    }
-                    let paged = !self.open.as_ref().is_some_and(|s| s.note.canvas);
-                    if paged && ui.button("New page").on_hover_text(format!("Insert an empty page after the one in view ({})", self.settings.binding(Action::InsertPage).label())).clicked() {
-                        self.insert_page();
-                    }
-                    if paged && ui.button("Delete page").on_hover_text(format!("Delete the page in view ({}); Undo brings it back", self.settings.binding(Action::DeletePage).label())).clicked() {
-                        self.delete_page();
-                    }
-                    ui.separator();
-                    let (can_undo, dirty) = self.open.as_ref().map_or((false, false), |s| (s.session.can_undo(), s.session.dirty()));
-                    let can_undo = can_undo || !self.lib_undo.is_empty();
-                    if ui.add_enabled(can_undo, egui::Button::new("Undo")).on_hover_text(format!("Undo ({})", self.settings.binding(Action::Undo).label())).clicked() {
-                        self.undo_redo(true);
-                    }
-                    let can_redo = self.open.as_ref().is_some_and(|s| s.session.can_redo()) || !self.lib_redo.is_empty();
-                    if ui.add_enabled(can_redo, egui::Button::new("Redo")).on_hover_text(format!("Redo ({})", self.settings.binding(Action::Redo).label())).clicked() {
-                        self.undo_redo(false);
-                    }
-                    if self.sel.is_some() && ui.button("Delete").on_hover_text("Delete the selection (Delete)").clicked() {
-                        self.delete_selection();
-                    }
-                    if has_note {
-                        let (text, c) = if dirty { ("Unsaved", Color32::from_gray(120)) } else { ("Saved", Color32::from_rgb(16, 124, 16)) };
-                        let r = ui.label(egui::RichText::new(text).size(12.0).color(c));
-                        if !self.settings.smart_sync {
-                            r.on_hover_text(format!("Manual saving: {} writes the note", self.settings.binding(Action::Save).label()));
-                        }
-                    }
-                });
-
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     match &self.watch {
                         Some(w) => {
@@ -1290,20 +1264,157 @@ impl App {
                             ui.label(egui::RichText::new("No vault open").color(Color32::from_gray(110)));
                         }
                     }
-                    ui.add_space(16.0);
-                    let mid = [self.canvas_rect.width() / 2.0, self.canvas_rect.height() / 2.0];
-                    if ui.button("+").on_hover_text("Zoom in (Ctrl +, Ctrl+wheel, pinch)").clicked() {
-                        self.view.zoom_by(1.25, mid);
-                    }
-                    if ui.button(format!("{:.0} %", self.view.zoom * 100.0)).on_hover_text("Back to 100 % (Ctrl 0)").clicked() {
-                        self.view.zoom_by(1.0 / self.view.zoom_target(), mid);
-                    }
-                    if ui.button("−").on_hover_text("Zoom out (Ctrl −)").clicked() {
-                        self.view.zoom_by(0.8, mid);
+                    if let Some(s) = self.open.as_ref() {
+                        ui.add_space(14.0);
+                        let (text, c) = if s.session.dirty() { ("Unsaved", Color32::from_gray(120)) } else { ("Saved", Color32::from_rgb(16, 124, 16)) };
+                        let r = ui.label(egui::RichText::new(text).size(12.0).color(c));
+                        if !self.settings.smart_sync {
+                            r.on_hover_text(format!("Manual saving: {} writes the note", self.settings.binding(Action::Save).label()));
+                        }
                     }
                 });
             });
         });
+        egui::Panel::top("ribbon").exact_size(44.0).frame(egui::Frame::new().fill(bar).inner_margin(egui::Margin { left: 10, right: 12, top: 4, bottom: 6 })).show(root, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let has_note = self.open.is_some();
+                let can_undo = self.open.as_ref().is_some_and(|s| s.session.can_undo()) || !self.lib_undo.is_empty();
+                let can_redo = self.open.as_ref().is_some_and(|s| s.session.can_redo()) || !self.lib_redo.is_empty();
+                if self.icon_button(ui, Icon::Undo, false, can_undo, None, format!("Undo ({})", self.settings.binding(Action::Undo).label())).clicked() {
+                    self.undo_redo(true);
+                }
+                if self.icon_button(ui, Icon::Redo, false, can_redo, None, format!("Redo ({})", self.settings.binding(Action::Redo).label())).clicked() {
+                    self.undo_redo(false);
+                }
+                ribbon_gap(ui);
+                match self.ribbon {
+                    Ribbon::Draw => {
+                        let tools = [
+                            (Tool::Text, Icon::Text, "Type: click to write a text box, or click into one to change it", Action::Text),
+                            (Tool::Lasso, Icon::Lasso, "Lasso select: draw a loop round items to select them", Action::Lasso),
+                            (Tool::Hand, Icon::Hand, "Hand: scroll by dragging; click an item to select it, drag the selection to move it", Action::Hand),
+                            (Tool::Erase, Icon::Eraser, "Stroke eraser: wipe over strokes to remove them whole (pictures and text stay)", Action::Eraser),
+                        ];
+                        for (t, icon, tip, key) in tools {
+                            let tip = format!("{tip} ({})", self.settings.binding(key).label());
+                            if self.icon_button(ui, icon, self.tool == t, has_note, None, tip).clicked() {
+                                self.commit_typing();
+                                self.tool = t;
+                            }
+                        }
+                        ribbon_gap(ui);
+                        let pens = [
+                            (Kind::Pen, Icon::Pen, "Pen", Action::Pen),
+                            (Kind::Pencil, Icon::Pencil, "Pencil: grey graphite on the paper's grain", Action::Pencil),
+                            (Kind::Highlighter, Icon::Highlighter, "Highlighter", Action::Highlighter),
+                        ];
+                        for (k, icon, tip, key) in pens {
+                            let b = self.brushes[k as usize];
+                            let tip = format!("{tip} ({})", self.settings.binding(key).label());
+                            if self.icon_button(ui, icon, self.tool == Tool::Draw(k), has_note, Some(swatch_color(k, [b.rgba[0], b.rgba[1], b.rgba[2]])), tip).clicked() {
+                                self.commit_typing();
+                                self.tool = Tool::Draw(k);
+                            }
+                        }
+                        if let Tool::Draw(kind) = self.tool {
+                            ui.add_space(4.0);
+                            self.brush_menu(ui, kind);
+                        }
+                        if self.sel.is_some() {
+                            ribbon_gap(ui);
+                            if self.icon_button(ui, Icon::Trash, false, true, None, "Delete the selection (Delete)".into()).clicked() {
+                                self.delete_selection();
+                            }
+                        }
+                    }
+                    Ribbon::Insert => {
+                        let tip = format!("Insert a picture from a file ({}). You can also paste one (Ctrl+V) or drop a file onto the page", self.settings.binding(Action::InsertPicture).label());
+                        if self.labelled_button(ui, Icon::Picture, self.tr("Picture", "Bild"), has_note, tip).clicked() {
+                            self.ask_picture();
+                        }
+                        let paged = has_note && !self.open.as_ref().is_some_and(|s| s.note.canvas);
+                        if paged {
+                            ribbon_gap(ui);
+                            let tip = format!("Insert an empty page after the one in view ({})", self.settings.binding(Action::InsertPage).label());
+                            if self.labelled_button(ui, Icon::NewPage, self.tr("New page", "Neue Seite"), true, tip).clicked() {
+                                self.insert_page();
+                            }
+                            let tip = format!("Delete the page in view ({}); Undo brings it back", self.settings.binding(Action::DeletePage).label());
+                            if self.labelled_button(ui, Icon::DeletePage, self.tr("Delete page", "Seite löschen"), true, tip).clicked() {
+                                self.delete_page();
+                            }
+                        }
+                    }
+                    Ribbon::View => {
+                        let mid = [self.canvas_rect.width() / 2.0, self.canvas_rect.height() / 2.0];
+                        if self.icon_button(ui, Icon::ZoomOut, false, has_note, None, "Zoom out (Ctrl −)".into()).clicked() {
+                            self.view.zoom_by(0.8, mid);
+                        }
+                        let pct = egui::Button::new(egui::RichText::new(format!("{:.0} %", self.view.zoom * 100.0)).size(13.0)).frame(false).min_size(Vec2::new(54.0, 32.0));
+                        if ui.add_enabled(has_note, pct).on_hover_text("Back to 100 % (Ctrl 0)").clicked() {
+                            self.view.zoom_by(1.0 / self.view.zoom_target(), mid);
+                        }
+                        if self.icon_button(ui, Icon::ZoomIn, false, has_note, None, "Zoom in (Ctrl +, Ctrl+wheel, pinch)".into()).clicked() {
+                            self.view.zoom_by(1.25, mid);
+                        }
+                        ribbon_gap(ui);
+                        let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                        if self.icon_button(ui, Icon::Fullscreen, full, true, None, format!("Full screen ({})", self.settings.binding(Action::Fullscreen).label())).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+                        }
+                        if self.icon_button(ui, Icon::Sidebar, self.sidebar, true, None, format!("Show or hide the folder and note lists ({})", self.settings.binding(Action::ToggleSidebar).label())).clicked() {
+                            self.toggle_sidebar();
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    /// A ribbon button: [icon] on a square that shades on hover and stays shaded while [on]
+    /// (the tool in use). [bar]: a colour strip under the icon (a pen's colour, as OneNote shows it).
+    fn icon_button(&mut self, ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, bar: Option<Color32>, tip: String) -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(34.0, 32.0), if enabled { Sense::click() } else { Sense::hover() });
+        self.paint_icon(ui, rect, icon, on, enabled, &resp, bar, Vec2::ZERO);
+        resp.on_hover_text(tip)
+    }
+
+    /// A ribbon button with a word beside its icon (OneNote's Insert tab).
+    fn labelled_button(&mut self, ui: &mut egui::Ui, icon: Icon, label: &str, enabled: bool, tip: String) -> egui::Response {
+        let font = FontId::proportional(13.0);
+        let w = ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::BLACK).size().x);
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(34.0 + w + 8.0, 32.0), if enabled { Sense::click() } else { Sense::hover() });
+        self.paint_icon(ui, rect, icon, false, enabled, &resp, None, Vec2::new(-(w + 8.0) / 2.0, 0.0));
+        let c = if enabled { Color32::from_gray(50) } else { Color32::from_gray(165) };
+        ui.painter().text(Pos2::new(rect.min.x + 32.0, rect.center().y), egui::Align2::LEFT_CENTER, label, font, c);
+        resp.on_hover_text(tip)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_icon(&mut self, ui: &egui::Ui, rect: Rect, icon: Icon, on: bool, enabled: bool, resp: &egui::Response, bar: Option<Color32>, shift: Vec2) {
+        let p = ui.painter();
+        if on {
+            p.rect_filled(rect, 4.0, Color32::from_rgb(0xdc, 0xd9, 0xe6));
+            p.rect_stroke(rect, 4.0, Stroke::new(1.0, Color32::from_rgb(0xb9, 0xa6, 0xcc)), StrokeKind::Inside);
+        } else if enabled && resp.hovered() {
+            p.rect_filled(rect, 4.0, Color32::from_black_alpha(if resp.is_pointer_button_down_on() { 26 } else { 14 }));
+        }
+        let size = 20.0;
+        let px = (size * ui.ctx().pixels_per_point()).round().max(8.0) as u32;
+        let tex = self.icon_tex.entry((icon, px)).or_insert_with(|| {
+            let m = crate::icons::mask(icon, px);
+            let pixels: Vec<Color32> = m.iter().map(|&a| Color32::from_rgba_premultiplied(a, a, a, a)).collect();
+            ui.ctx().load_texture(format!("icon-{icon:?}-{px}"), egui::ColorImage::new([px as usize, px as usize], pixels), egui::TextureOptions::LINEAR)
+        });
+        let center = rect.center() + shift - Vec2::new(0.0, if bar.is_some() { 2.0 } else { 0.0 });
+        let at = Rect::from_center_size(center, Vec2::splat(size));
+        let tint = if !enabled { Color32::from_gray(170) } else if on { Color32::from_rgb(0x4b, 0x10, 0x6c) } else { Color32::from_gray(60) };
+        p.image(tex.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+        if let Some(c) = bar {
+            let strip = Rect::from_center_size(Pos2::new(center.x, at.max.y + 2.5), Vec2::new(16.0, 3.0));
+            p.rect_filled(strip, 1.5, if enabled { c } else { c.gamma_multiply(0.4) });
+        }
     }
 
     fn folders(&mut self, root: &mut egui::Ui) {
@@ -2485,13 +2596,13 @@ fn add_row(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 
 #[derive(Clone, Copy)]
-enum Icon {
+enum RailIcon {
     Books,
     Lens,
 }
 
 /// A button in the rail: an icon, marked by a bar and the accent colour while what it opens shows.
-fn rail_button(ui: &mut egui::Ui, icon: Icon, active: bool) -> egui::Response {
+fn rail_button(ui: &mut egui::Ui, icon: RailIcon, active: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
     let p = ui.painter();
     if resp.hovered() {
@@ -2503,14 +2614,14 @@ fn rail_button(ui: &mut egui::Ui, icon: Icon, active: bool) -> egui::Response {
     let col = if active { ACCENT } else { Color32::from_gray(60) };
     let c = rect.center();
     match icon {
-        Icon::Books => {
+        RailIcon::Books => {
             let st = Stroke::new(2.6, col);
             for dx in [-8.0, -3.5, 1.0] {
                 p.line_segment([c + Vec2::new(dx, -8.0), c + Vec2::new(dx, 8.0)], st);
             }
             p.line_segment([c + Vec2::new(4.0, -7.5), c + Vec2::new(9.0, 8.0)], st);
         }
-        Icon::Lens => {
+        RailIcon::Lens => {
             p.circle_stroke(c + Vec2::new(-2.0, -2.0), 6.0, Stroke::new(2.0, col));
             p.line_segment([c + Vec2::new(2.5, 2.5), c + Vec2::new(8.5, 8.5)], Stroke::new(2.6, col));
         }
@@ -3092,6 +3203,39 @@ fn wet_stroke(p: &egui::Painter, b: &Brush, points: &[[f64; 3]], rect: Rect, s: 
     }
     mesh.indices.extend_from_slice(&mesh_of.idx);
     p.add(Shape::mesh(mesh));
+}
+
+/// The ribbon tabs under the title row, as in OneNote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ribbon {
+    Draw,
+    Insert,
+    View,
+}
+
+/// A tab in the tab row: its name, underlined in the accent colour while chosen.
+fn ribbon_tab(ui: &mut egui::Ui, name: &str, on: bool) -> egui::Response {
+    let font = FontId::proportional(14.0);
+    let w = ui.fonts_mut(|f| f.layout_no_wrap(name.to_string(), font.clone(), Color32::BLACK).size().x);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w + 22.0, 28.0), Sense::click());
+    if resp.hovered() && !on {
+        ui.painter().rect_filled(rect, 4.0, Color32::from_black_alpha(10));
+    }
+    let c = if on { Color32::from_gray(20) } else { Color32::from_gray(70) };
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, name, font, c);
+    if on {
+        let line = Rect::from_center_size(Pos2::new(rect.center().x, rect.max.y - 2.0), Vec2::new(w.max(16.0), 3.0));
+        ui.painter().rect_filled(line, 1.5, ACCENT);
+    }
+    resp
+}
+
+/// The thin upright line between groups of ribbon buttons.
+fn ribbon_gap(ui: &mut egui::Ui) {
+    ui.add_space(5.0);
+    let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 24.0), Sense::hover());
+    ui.painter().rect_filled(r, 0.0, Color32::from_gray(205));
+    ui.add_space(5.0);
 }
 
 fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
@@ -3821,9 +3965,9 @@ impl App {
         egui::Panel::left("rail").exact_size(46.0).resizable(false).frame(egui::Frame::new().fill(Color32::from_rgb(0xf3, 0xf2, 0xf1))).show(root, |ui| {
             ui.add_space(6.0);
             let lists = format!("{} ({})", self.tr("Folders and notes", "Ordner und Notizen"), self.settings.binding(Action::ToggleSidebar).label());
-            books = rail_button(ui, Icon::Books, self.sidebar && self.find.is_none()).on_hover_text(lists).clicked();
+            books = rail_button(ui, RailIcon::Books, self.sidebar && self.find.is_none()).on_hover_text(lists).clicked();
             let tip = format!("{} ({})", self.tr("Find notes by name, text or PDF text", "Notizen nach Name, Text oder PDF-Text suchen"), self.settings.binding(Action::FindNotes).label());
-            lens = rail_button(ui, Icon::Lens, self.find.is_some()).on_hover_text(tip).clicked();
+            lens = rail_button(ui, RailIcon::Lens, self.find.is_some()).on_hover_text(tip).clicked();
         });
         if books {
             self.toggle_sidebar();

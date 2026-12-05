@@ -658,3 +658,23 @@ the direction, not current work.
   the pointer's path, so a fast wipe can't jump over a thin line. Wiped items vanish at once;
   the deletion is written when the eraser lifts, as one Undo step (Ctrl+Z brings back the whole
   wipe). A single click erases under the circle too.
+
+## 23. A OneNote-like top bar with icon buttons (Dec 5)
+
+- **Request** (Dec 5): Make the top bar more OneNote-like; look at the old branch's screenshots
+  (the `onecoat` branch's OneNote mock: a tab row Home / Insert / Draw / View / Help over a
+  ribbon of small icon buttons in groups), but never make UI for something that doesn't work
+  yet. Hovering a tool keeps showing its shortcut. Buttons more OneNote-ish and icon-like.
+- **Change (awaiting the owner's test)**: two rows. **Tab row**: OneCoat, **File** (drawn as a
+  tab; Datei in German) with its menu (open vault/note, browse, recent, **Settings…** added,
+  Quit), tabs **Draw / Insert / View** (Zeichnen / Einfügen / Ansicht), the chosen one
+  underlined in the accent purple; on the right the Saved/Unsaved label and the Live status.
+  **Ribbon** (44 px): Undo and Redo first in every tab, then: Draw = Type, Lasso, Hand, Eraser |
+  Pen, Pencil, Highlighter (a strip in each brush's colour under its icon) + colour/width of the
+  tool in use | Delete (only with a selection); Insert = Picture, New page, Delete page (icon and
+  word, pages only for notes with pages); View = zoom out, zoom %, zoom in | full screen, lists
+  (shaded while shown). Icons: the xnotes app's line icons (`XnotesIcons.kt`, Lucide/Feather,
+  24-unit grid) plus Lucide's hand, pen nib and pencil, drawn at 1.75-unit lines for the screen's
+  pixel density. The tool in use is shaded lilac with a purple icon; hover shades grey; tooltips
+  "Name (shortcut)". Left out because nothing behind them works yet: Home (clipboard, font,
+  formatting, styles) and Help. The Draw tab is shown first.

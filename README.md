@@ -157,6 +157,15 @@ Moving around works like in the xnotes app:
 
 ## Editing
 
+The top bar is laid out as OneNote's: a row of tabs (**File**, **Draw**, **Insert**, **View**)
+and under it the **ribbon** of the tab chosen, its commands as icon buttons (the xnotes app's line
+icons). **Undo** and **Redo** lead every ribbon. **Draw**: Type (text box), Lasso, Hand, Eraser;
+Pen, Pencil, Highlighter (each with its colour under the icon) and the colour and width of the one
+in use; Delete when something is selected. **Insert**: Picture, New page, Delete page. **View**:
+zoom out, the zoom (click: 100 %), zoom in, full screen, show or hide the lists. **File**: open a
+vault or a note, recent vaults, Settings, Quit. Hovering a button names it and its shortcut. Only
+what works is in the bar: no Home tab until text can be formatted.
+
 | | |
 |---|---|
 | **Hand** (V) | Drag to scroll; a click selects the item under it |
