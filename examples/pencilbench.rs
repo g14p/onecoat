@@ -4,7 +4,7 @@
 use onecoat_viewer::ink::{coverage, ribbon, Ribbon};
 use onecoat_viewer::note::Stroke;
 use onecoat_viewer::inkwork::{InkWorker, Job};
-use onecoat_viewer::pencil::pencil_coverage;
+use onecoat_viewer::pencil::{pencil_coverage_wet_with, pencil_coverage_with, Look};
 use std::io::Write;
 use std::sync::Arc;
 use std::time::Instant;
@@ -35,12 +35,69 @@ fn page() -> Vec<Ribbon> {
     out
 }
 
+/// The look to time: the default, or the deposit model with PHYSICAL=1; LOOK="dent=0 …" switches
+/// parts off, to see what each costs.
+fn look() -> Look {
+    let mut l = Look { physical: std::env::var("PHYSICAL").is_ok_and(|v| v == "1"), ..Look::default() };
+    for kv in std::env::var("LOOK").unwrap_or_default().split_whitespace() {
+        let (k, v) = kv.split_once('=').expect("k=v");
+        let f: f32 = v.parse().expect("a number");
+        match k {
+            "dent" => l.dent = f,
+            "fuzz" => l.fuzz = f,
+            "lean" => l.lean = f,
+            "photo" => l.photo = f,
+            "fleck" => l.fleck = f,
+            "glint" => l.glint = f,
+            "paper" => l.paper = f,
+            "uneven" => l.uneven = f,
+            "grit" => l.grit = f,
+            "octaves" => l.octaves = f as u32,
+            _ => panic!("unknown {k}"),
+        }
+    }
+    l
+}
+
 fn main() {
     let dump = std::env::args().nth(1);
+    let only_page = std::env::var_os("ONLY_PAGE").is_some();
+    // The stroke being drawn (wet): one long loopy stroke, as the wet worker builds it each time
+    // new points arrive. Real time means a build well inside a frame (16 ms).
+    if !only_page {
+        let samples: Vec<[f64; 3]> = (0..400)
+            .map(|i| {
+                let t = i as f64;
+                [100.0 + t * 0.9 + 12.0 * (t * 0.3).cos(), 100.0 + 16.0 * (t * 0.39).sin(), 0.3 + 0.6 * (t / 400.0)]
+            })
+            .collect();
+        println!("{:>6} {:>8} {:>10} {:>10}", "zoom", "points", "pen ms", "wet ms");
+        for zoom in [1.0f32, 2.0, 4.0] {
+            for n in [50usize, 200, 400] {
+                let s = Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: 5.0, pressure_enabled: true, smooth_scale: 1.0, samples: samples[..n].to_vec(), ..Default::default() };
+                let r = ribbon(&s);
+                let px = (1.0 / zoom).max(onecoat_viewer::pencil::FINEST);
+                let t = Instant::now();
+                for _ in 0..5 {
+                    let _ = coverage(&r, px);
+                }
+                let pen = t.elapsed().as_secs_f64() * 1e3 / 5.0;
+                let t = Instant::now();
+                for _ in 0..5 {
+                    let _ = pencil_coverage_wet_with(&r, px, &look(), 3_000_000);
+                }
+                let wet = t.elapsed().as_secs_f64() * 1e3 / 5.0;
+                println!("{zoom:>6} {n:>8} {pen:>10.2} {wet:>10.2}");
+            }
+        }
+        println!();
+    }
     let ribbons = page();
     let mut bytes = Vec::new();
     println!("{:>6} {:>10} {:>10} {:>8} {:>10}", "zoom", "plain ms", "pencil ms", "ratio", "Mpx");
-    for zoom in [0.5f32, 1.0, 2.0, 4.0, 8.0] {
+    let zooms: Vec<f32> = std::env::var("ZOOMS").map_or(vec![0.5, 1.0, 2.0, 4.0, 8.0], |z| z.split(',').map(|v| v.parse().expect("zoom")).collect());
+    let runs: usize = std::env::var("RUNS").map_or(1, |v| v.parse().expect("runs"));
+    for &zoom in &zooms {
         let px = 1.0 / zoom;
         let t = Instant::now();
         let mut pixels = 0usize;
@@ -50,16 +107,25 @@ fn main() {
             }
         }
         let plain = t.elapsed().as_secs_f64() * 1e3;
-        let t = Instant::now();
-        for r in &ribbons {
-            if let Some(c) = pencil_coverage(r, px) {
-                if dump.is_some() {
-                    bytes.extend_from_slice(&c.alpha);
+        let mut pencil = f64::MAX;
+        for run in 0..runs.max(1) {
+            let t = Instant::now();
+            for r in &ribbons {
+                if let Some(c) = pencil_coverage_with(r, px, &look()) {
+                    if dump.is_some() && run == 0 {
+                        bytes.extend_from_slice(&c.alpha);
+                    }
                 }
             }
+            pencil = pencil.min(t.elapsed().as_secs_f64() * 1e3);
         }
-        let pencil = t.elapsed().as_secs_f64() * 1e3;
         println!("{zoom:>6} {plain:>10.1} {pencil:>10.1} {:>8.1} {:>10.2}", pencil / plain, pixels as f64 / 1e6);
+    }
+    if only_page {
+        if let Some(path) = dump {
+            std::fs::File::create(path).and_then(|mut f| f.write_all(&bytes)).expect("dump");
+        }
+        return;
     }
     // As the window gets them: the ink worker (several threads, pencil no finer than FINEST).
     println!("\n{:>6} {:>12}", "zoom", "worker ms");
@@ -67,7 +133,7 @@ fn main() {
     let n = ribbons.len();
     let pages = Arc::new(vec![Arc::new(ribbons.iter().cloned().map(Some).collect::<Vec<_>>())]);
     let yes = Arc::new(vec![Arc::new(vec![true; n])]);
-    for (gen, zoom) in [0.5f32, 1.0, 2.0, 4.0, 8.0].into_iter().enumerate() {
+    for (gen, &zoom) in zooms.iter().enumerate() {
         let t = Instant::now();
         worker.submit(Job { gen: gen as u64 + 1, px: 1.0 / zoom, ribbons: pages.clone(), translucent: yes.clone(), pencil: yes.clone(), order: (0..n).map(|i| (0, i)).collect() });
         let mut got = 0;

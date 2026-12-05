@@ -128,12 +128,11 @@ impl Grain {
         let side = SIZE >> level;
         let texel = TEXEL * (1 << level) as f32;
         let (u, v) = (x / texel - 0.5, y / texel - 0.5);
-        let (u0, v0) = (u.floor(), v.floor());
+        let (u0, v0) = (ffloor(u), ffloor(v));
         let (fu, fv) = (u - u0, v - v0);
-        let get = |i: f32, j: f32| {
-            let s = side as i64;
-            lv[((j as i64).rem_euclid(s) * s + (i as i64).rem_euclid(s)) as usize]
-        };
+        // The side is a power of two: wrapping is a mask.
+        let mask = side as i64 - 1;
+        let get = |i: f32, j: f32| lv[(((j as i64) & mask) * side as i64 + ((i as i64) & mask)) as usize];
         let top = get(u0, v0) * (1.0 - fu) + get(u0 + 1.0, v0) * fu;
         let bottom = get(u0, v0 + 1.0) * (1.0 - fu) + get(u0 + 1.0, v0 + 1.0) * fu;
         top * (1.0 - fv) + bottom * fv
@@ -401,7 +400,7 @@ impl PhotoGrain {
         let (w, h) = (*w as i32, *h as i32);
         let scale = 1.0 / (1 << level) as f32;
         let (u, r) = (s * scale - 0.5, off * scale + h as f32 / 2.0 - 0.5);
-        let (u0, r0) = (u.floor(), r.floor());
+        let (u0, r0) = (ffloor(u), ffloor(r));
         let (fu, fr) = (u - u0, r - r0);
         // Mirrored at the ends along the stroke, so the strips repeat without a seam; across, the
         // stacked strips simply repeat (the stack is taller than any stroke).
@@ -476,7 +475,7 @@ fn perlin_with(g: &[[f32; 2]; 256], x: f32, y: f32, seed: u32) -> f32 {
         let v = g[((hash(i, j) >> 8) & 0xFF) as usize];
         v[0] * dx + v[1] * dy
     };
-    let (xf, yf) = (x.floor(), y.floor());
+    let (xf, yf) = (ffloor(x), ffloor(y));
     let (i, j) = (xf as i32, yf as i32);
     let (fx, fy) = (x - xf, y - yf);
     let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
@@ -536,6 +535,25 @@ fn tilted(fray: f32, crisp: (f32, f32), even: (f32, f32), frayed: (f32, f32)) ->
     if fray < 0.5 { mix(crisp, even, fray * 2.0) } else { mix(even, frayed, fray * 2.0 - 1.0) }
 }
 
+/// [f32::floor] without a call into the maths library (the default x86-64 target has no
+/// rounding instruction, so `floor` is a slow function call); for |x| < 2^31.
+#[inline]
+pub fn ffloor(x: f32) -> f32 {
+    let t = x as i32 as f32;
+    if t > x { t - 1.0 } else { t }
+}
+
+/// e^x for x <= 0, to about 1e-4: 2^(x·log2 e) from its exponent bits and a cubic for the
+/// fraction. Graphite's darkening and the soft knee need no more.
+#[inline]
+pub fn fexp_neg(x: f32) -> f32 {
+    let y = (x * std::f32::consts::LOG2_E).max(-126.0);
+    let i = ffloor(y);
+    let f = y - i;
+    let p = 1.0 + f * (0.695_976_1 + f * (0.224_940_2 + f * 0.079_440_24));
+    f32::from_bits(((i as i32 + 127) as u32) << 23) * p
+}
+
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -571,6 +589,8 @@ struct Seg {
     /// Its pixel rectangle (end exclusive).
     i: [usize; 2],
     j: [usize; 2],
+    /// How far from it graphite can reach (content px).
+    reach: f32,
 }
 
 /// [pencil_coverage] with the numbers of [look].
@@ -583,7 +603,12 @@ pub fn pencil_coverage_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Opt
 /// have more than [max_pixels] pixels (0: no limit) it is built that much coarser, so a huge
 /// stroke stays quick to show while it grows.
 pub fn pencil_coverage_wet(r: &crate::ink::Ribbon, px: f32, max_pixels: usize) -> Option<Coverage> {
-    build(r, px, &Look::default(), false, max_pixels)
+    pencil_coverage_wet_with(r, px, &Look::default(), max_pixels)
+}
+
+/// [pencil_coverage_wet] in [look].
+pub fn pencil_coverage_wet_with(r: &crate::ink::Ribbon, px: f32, look: &Look, max_pixels: usize) -> Option<Coverage> {
+    build(r, px, look, false, max_pixels)
 }
 
 fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels: usize) -> Option<Coverage> {
@@ -613,10 +638,14 @@ fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels:
     let width = (((x1 - x0) / px).ceil() as usize).max(1);
     let height = (((y1 - y0) / px).ceil() as usize).max(1);
     let pr = |k: usize| r.pressure.get(k).copied().unwrap_or(0.5);
-    let mut segs = Vec::with_capacity(n);
+    // Fewer, longer segments: points that lie (within a fraction of a pixel) on the line between
+    // their neighbours, with width and pressure changing evenly, are left out. A pixel then
+    // measures against a few segments instead of a dozen short ones; the line is the same.
+    let keep = simplified(r, (px * 0.2).max(0.01), 12.0 * hmax);
+    let mut segs = Vec::with_capacity(keep.len());
     let mut arc = 0.0f32;
-    for k in 0..if n == 1 { 1 } else { n - 1 } {
-        let k1 = (k + 1).min(n - 1);
+    for w in 0..if keep.len() == 1 { 1 } else { keep.len() - 1 } {
+        let (k, k1) = (keep[w], keep[(w + 1).min(keep.len() - 1)]);
         let (a, b) = (r.centre[k], r.centre[k1]);
         let (ha, hb) = (r.half[k], r.half[k1]);
         let d = [b[0] - a[0], b[1] - a[1]];
@@ -627,7 +656,7 @@ fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels:
         let j0 = (((a[1].min(b[1]) - m - y0) / px).floor().max(0.0)) as usize;
         let j1 = (((a[1].max(b[1]) + m - y0) / px).ceil() as usize).min(height);
         let inv_len2 = if len > 1e-6 { 1.0 / (len * len) } else { 0.0 };
-        segs.push(Seg { a, d, len, inv_len2, arc, half: [ha, hb], pressure: [pr(k), pr(k1)], i: [i0, i1], j: [j0, j1] });
+        segs.push(Seg { a, d, len, inv_len2, arc, half: [ha, hb], pressure: [pr(k), pr(k1)], i: [i0, i1], j: [j0, j1], reach: m });
         arc += len;
     }
     // Which segments reach into each band of rows.
@@ -669,6 +698,49 @@ fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels:
     }
     let relief = relief(&alpha, width, height, px, hmax, look);
     Some(Coverage { x0, y0, px, width, height, alpha, relief })
+}
+
+/// The points of [r] to keep as segment ends: from each kept point, the furthest next point
+/// (at most [longest] content px on) such that every point between lies within [tol] content px
+/// of the straight line, its half width within [tol] and its pressure within 0.02 of a straight
+/// change.
+fn simplified(r: &crate::ink::Ribbon, tol: f32, longest: f32) -> Vec<usize> {
+    let n = r.centre.len();
+    if n <= 2 {
+        return (0..n).collect();
+    }
+    let pr = |k: usize| r.pressure.get(k).copied().unwrap_or(0.5);
+    let fits = |i: usize, j: usize| {
+        let (a, b) = (r.centre[i], r.centre[j]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        if len > longest {
+            return false;
+        }
+        (i + 1..j).all(|k| {
+            let c = r.centre[k];
+            let e = [c[0] - a[0], c[1] - a[1]];
+            let t = if len > 1e-6 { ((e[0] * d[0] + e[1] * d[1]) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
+            let off = ((e[0] - d[0] * t).powi(2) + (e[1] - d[1] * t).powi(2)).sqrt();
+            // Along the chord, the point's share of the way, for width and pressure.
+            let u = (k - i) as f32 / (j - i) as f32;
+            let u = if len > 1e-6 { t } else { u };
+            off <= tol
+                && (r.half[k] - (r.half[i] + (r.half[j] - r.half[i]) * u)).abs() <= tol
+                && (pr(k) - (pr(i) + (pr(j) - pr(i)) * u)).abs() <= 0.02
+        })
+    };
+    let mut keep = vec![0];
+    let mut i = 0;
+    while i < n - 1 {
+        let mut j = i + 1;
+        while j + 1 < n && j - i < 48 && fits(i, j + 1) {
+            j += 1;
+        }
+        keep.push(j);
+        i = j;
+    }
+    keep
 }
 
 /// One band's stroke frame: per pixel, the squared distance to the nearest segment, which one,
@@ -745,7 +817,17 @@ impl Frame<'_> {
                 let y = self.y0 + (j as f32 + 0.5) * px;
                 let py = y - sg.a[1];
                 let row = (j - jb) * w;
-                for i in sg.i[0]..sg.i[1] {
+                // Only the pixels of this row near the segment: within its reach of the line
+                // through it (a band across a slanting segment, narrower than its box).
+                let (mut i0, mut i1) = (sg.i[0], sg.i[1]);
+                if sg.d[1].abs() > 1e-6 {
+                    let (c, wd) = (sg.a[0] + sg.d[0] * py / sg.d[1], (sg.reach * sg.len / sg.d[1]).abs());
+                    let lo = ffloor((c - wd - self.x0) / px).max(0.0) as usize;
+                    let hi = ffloor((c + wd - self.x0) / px).max(0.0) as usize + 2;
+                    i0 = i0.max(lo);
+                    i1 = i1.min(hi);
+                }
+                for i in i0..i1 {
                     let px_ = self.x0 + (i as f32 + 0.5) * px - sg.a[0];
                     let t = ((px_ * sg.d[0] + py * sg.d[1]) * sg.inv_len2).clamp(0.0, 1.0);
                     let (ex, ey) = (px_ - sg.d[0] * t, py - sg.d[1] * t);
@@ -823,12 +905,12 @@ impl Frame<'_> {
                 let a = if shade.look.physical {
                     let w = shade.look.blend.clamp(0.0, 1.0);
                     // Graphite, and the shadowed paper showing between it.
-                    let c = (1.0 - (-laid).exp()) * (1.0 - sheen);
+                    let c = (1.0 - fexp_neg(-laid)) * (1.0 - sheen);
                     w * (c + (1.0 - c) * shadow) + (1.0 - w) * looks.clamp(0.0, 1.0)
                 } else {
                     looks
                 };
-                rows[at] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+                rows[at] = (a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
             }
         }
     }
@@ -861,8 +943,10 @@ struct Shade {
     photo: (&'static PhotoGrain, Lod),
     paper: (&'static PhotoGrain, Lod),
     grain: (&'static Grain, Lod),
-    /// The paper's height field, for the deposit model.
-    height: (&'static crate::tooth::Tooth, crate::tooth::ToothLod),
+    /// The paper's height field, for the deposit model (only built for it).
+    height: Option<(&'static crate::tooth::Tooth, crate::tooth::ToothLod)>,
+    /// The line's width factor at pressures 0, 1/32, … 1 ([Look::thin] to [Look::thick]).
+    widths: [f32; 33],
     /// Where along the photo's strips this stroke starts: a different place for every stroke.
     seed: f32,
     /// Along the stroke, every [step] content px: how wide it is drawn (taper and ragged edge,
@@ -906,14 +990,24 @@ impl Shade {
             photo: (photo, photo.lod(px / l.photo_texel)),
             paper: (paper, paper.lod(px / l.paper_texel)),
             grain: (grain, grain.lod(px / fz)),
-            height: {
+            height: l.physical.then(|| {
                 let t = crate::tooth::Tooth::shared();
                 (t, t.lod(px))
-            },
+            }),
+            widths: std::array::from_fn(|k| l.thin + (l.thick - l.thin) * (k as f32 / 32.0).powf(l.width_power)),
             seed,
             step,
             along,
         }
+    }
+
+    /// The line's width factor at pressure [p] (0..1), from [widths].
+    #[inline]
+    fn widen(&self, p: f32) -> f32 {
+        let u = p.clamp(0.0, 1.0) * 32.0;
+        let k = (u as usize).min(31);
+        let f = u - k as f32;
+        self.widths[k] + (self.widths[k + 1] - self.widths[k]) * f
     }
 
     /// The deposit model: graphite laid at one pixel by one pass of the lead moving along [dir]
@@ -934,7 +1028,7 @@ impl Shade {
         let (a0, a1) = (self.along[k], self.along[k + 1]);
         let (wide, ends) = (a0[0] + (a1[0] - a0[0]) * f, a0[1] + (a1[1] - a0[1]) * f);
         let p = p.clamp(0.0, 1.0);
-        let h = half.max(0.3) * (l.thin + (l.thick - l.thin) * p.powf(l.width_power)) * wide;
+        let h = half.max(0.3) * self.widen(p) * wide;
         let r = d / h;
         // The load across the lead's face: full in its flat middle, falling off at its edge (and a
         // little beyond, where it only brushes the tallest fibres): sharply on the crisp side,
@@ -951,8 +1045,9 @@ impl Shade {
             return (0.0, 0.0, 0.0);
         }
         // The paper under the pixel: its height and the slope against the lead's motion.
-        let [hgt, gx, gy] = self.height.0.at(&self.height.1, x, y);
-        let spread = self.height.1.spread;
+        let Some((tooth, lod)) = &self.height else { return (0.0, 0.0, 0.0) };
+        let [hgt, gx, gy] = tooth.at(lod, x, y);
+        let spread = lod.spread;
         let facing = -(gx * dir[0] + gy * dir[1]);
         // How deep the lead reaches at this load. Zoomed out a pixel sees many bumps averaged: the
         // height spread lost to averaging softens the contact, so the share touched stays right.
@@ -988,7 +1083,7 @@ impl Shade {
         let (wide, ends) = (a0[0] + (a1[0] - a0[0]) * f, a0[1] + (a1[1] - a0[1]) * f);
         // Pressing harder sinks the lead into the paper: wider, and much darker.
         let p = p.clamp(0.0, 1.0);
-        let h = half.max(0.3) * (l.thin + (l.thick - l.thin) * p.powf(l.width_power)) * wide;
+        let h = half.max(0.3) * self.widen(p) * wide;
         let mut r = d / h;
         let fz = l.fleck_size / TEXEL;
         if l.fuzz > 0.0 && r > 0.5 && r < 1.6 + l.fuzz {
@@ -1035,7 +1130,7 @@ impl Shade {
         let a = (l.max * press + grain * noise + photo + paper + flecks) * broad;
         // Graphite saturates softly: past the knee it nears full coverage without reaching it.
         let k = l.knee;
-        let a = if a > k && k < 1.0 { k + (1.0 - k) * (1.0 - (-(a - k) / (1.0 - k)).exp()) } else { a };
+        let a = if a > k && k < 1.0 { k + (1.0 - k) * (1.0 - fexp_neg(-(a - k) / (1.0 - k))) } else { a };
         a.clamp(0.0, 1.0)
     }
 }
@@ -1114,8 +1209,8 @@ pub fn pencil_rgba(c: &Coverage, rgb: [u8; 3], opacity: f32) -> Vec<[u8; 4]> {
             let v = c.relief.get(k).map_or(0.0, |&r| r as f32 / 127.0 * RELIEF);
             // The paper's shading: white for light, black for shadow, v strong.
             let (sr, sa) = if v >= 0.0 { (v, v) } else { (0.0, -v) };
-            let px = |g: u8| ((g as f32 / 255.0 * a + sr * (1.0 - a)) * 255.0).round() as u8;
-            [px(rgb[0]), px(rgb[1]), px(rgb[2]), ((a + sa * (1.0 - a)) * 255.0).round() as u8]
+            let px = |g: u8| ((g as f32 / 255.0 * a + sr * (1.0 - a)) * 255.0 + 0.5) as u8;
+            [px(rgb[0]), px(rgb[1]), px(rgb[2]), ((a + sa * (1.0 - a)) * 255.0 + 0.5) as u8]
         })
         .collect()
 }

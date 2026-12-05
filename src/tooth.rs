@@ -203,11 +203,13 @@ impl Tooth {
         let n = *n as i32;
         let scale = 1.0 / (TEXEL * (1 << level) as f32);
         let (u, w) = (x * scale - 0.5, y * scale - 0.5);
-        let (u0, w0) = (u.floor(), w.floor());
+        let (u0, w0) = (crate::pencil::ffloor(u), crate::pencil::ffloor(w));
         let (fu, fw) = (u - u0, w - w0);
         let (i, j) = (u0 as i32, w0 as i32);
-        let (c0, c1) = (i.rem_euclid(n) as usize, (i + 1).rem_euclid(n) as usize);
-        let (r0, r1) = (j.rem_euclid(n) as usize * n as usize, (j + 1).rem_euclid(n) as usize * n as usize);
+        // Every level's side is a power of two: wrapping is a mask.
+        let m = n - 1;
+        let (c0, c1) = ((i & m) as usize, ((i + 1) & m) as usize);
+        let (r0, r1) = ((j & m) as usize * n as usize, ((j + 1) & m) as usize * n as usize);
         let mut out = [0.0; 3];
         for (c, o) in out.iter_mut().enumerate() {
             let top = v[r0 + c0][c] + (v[r0 + c1][c] - v[r0 + c0][c]) * fu;
