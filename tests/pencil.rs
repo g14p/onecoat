@@ -275,3 +275,15 @@ fn a_tilted_lead_frays_the_edge_towards_the_hand_only() {
         assert!(row(-4.4) > row(4.4) + 0.08, "the same sides drawn leftwards ({physical})");
     }
 }
+
+#[test]
+fn light_pressure_draws_a_thinner_line() {
+    // How far out from the centre a line has graphite (coverage above 0.1), at a pressure.
+    let width = |p: f64| {
+        let c = looked([0.0, 100.0], [400.0, 100.0], 8.0, p, 0.25, &Look { lean: 0.0, ..Look::default() });
+        let row = |dy: f32| mean(&(600..1000).map(|i| at(&c, i as f32 * 0.25, 100.0 + dy)).collect::<Vec<_>>());
+        (0..80).map(|k| k as f32 * 0.1).take_while(|&dy| row(dy) > 0.1).last().unwrap_or(0.0)
+    };
+    let (light, mouse, hard) = (width(0.15), width(0.5), width(1.0));
+    assert!(light < mouse * 0.8 && mouse < hard, "wider the harder it is pressed: {light} {mouse} {hard}");
+}
