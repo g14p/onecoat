@@ -26,8 +26,20 @@ pub fn first_page(note: &Note) -> usize {
 /// [flow] laid out on [note]'s pages, measured with [fonts].
 pub fn layout_note(flow: &TextFlow, note: &Note, fonts: &Fonts) -> FlowFrame {
     let boxes: Vec<PageBox> = note.pages.iter().map(|p| PageBox { width: p.width, height: p.height }).collect();
-    let opts = LayoutOptions { first_page: first_page(note), ..LayoutOptions::default() };
+    let opts = LayoutOptions { first_page: first_page(note), auto_color: Some(auto_color(note)), ..LayoutOptions::default() };
     layout(flow, &boxes, note.dpi.round().max(1.0) as u32, fonts, &opts)
+}
+
+/// Text colour when the flow sets none: near-black on light paper, light on dark paper (the
+/// phone's `defaultTextColor`, which follows its theme; OneCoat follows the paper).
+pub fn auto_color(note: &Note) -> crate::flowlayout::Rgba {
+    let paper = note.pages.get(first_page(note)).and_then(|p| p.style.page_color).unwrap_or([255; 4]);
+    let lum = 0.2126 * paper[0] as f64 + 0.7152 * paper[1] as f64 + 0.0722 * paper[2] as f64;
+    if lum < 128.0 {
+        crate::flowlayout::DEFAULT_TEXT_COLOR
+    } else {
+        [28, 28, 28, 255]
+    }
 }
 
 /// Whether [dir] holds the phone's fonts (one folder per family).
@@ -75,4 +87,56 @@ pub fn face_of(fonts: &Fonts, font: &FontSpec) -> Face {
     let f = fonts.resolve(font);
     let name = format!("flow:{}", f.path.strip_prefix(fonts.dir()).unwrap_or(&f.path).display());
     Face { name, path: f.path, weight: f.weight, fake_italic: f.fake_italic, fake_bold: f.fake_bold }
+}
+
+/// The fonts the window measures and draws the flow with, found once (see [fonts_dir]). With
+/// none found, layout measures on estimates.
+pub fn shared_fonts() -> &'static Fonts {
+    static FONTS: std::sync::OnceLock<Fonts> = std::sync::OnceLock::new();
+    FONTS.get_or_init(|| match fonts_dir() {
+        Some(d) => Fonts::new(d),
+        None => {
+            eprintln!("OneCoat: the phone's fonts were not found (set ONECOAT_FONTS to their folder); flow text uses estimates");
+            Fonts::new("/nonexistent/onecoat-fonts")
+        }
+    })
+}
+
+/// What a laid-out flow was made from: the flow.xml bytes (their address) and the pages' sizes
+/// and first page. When it stays the same, the layout is reused.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlowKey {
+    bytes: usize,
+    pages: Vec<[u64; 2]>,
+    first: usize,
+}
+
+pub fn flow_key(note: &Note) -> Option<FlowKey> {
+    let bytes = note.assets.get(ENTRY)?;
+    Some(FlowKey {
+        bytes: std::sync::Arc::as_ptr(bytes) as usize,
+        pages: note.pages.iter().map(|p| [p.width.to_bits(), p.height.to_bits()]).collect(),
+        first: first_page(note),
+    })
+}
+
+/// Where [needle] is in the flow, as the search finds it (case and runs of white space ignored):
+/// per line it covers, the page and the box `[x0, y0, x1, y1]` in the page's content px.
+pub fn find_in_flow(flow: &TextFlow, frame: &FlowFrame, needle: &str) -> Vec<(usize, [f64; 4])> {
+    let mut out = vec![];
+    for (pi, para) in flow.paragraphs.iter().enumerate() {
+        let hits = crate::search::find_all(&para.plain_text(), needle);
+        if hits.is_empty() {
+            continue;
+        }
+        for (page, line) in frame.lines().filter(|(_, l)| l.para_index == pi) {
+            for &(from, len) in &hits {
+                let (a, b) = (from.max(line.start_char), (from + len).min(line.end_char));
+                if a < b {
+                    out.push((page, [line.caret_x(a), line.top, line.caret_x(b), line.bottom]));
+                }
+            }
+        }
+    }
+    out
 }

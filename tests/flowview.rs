@@ -135,3 +135,27 @@ fn a_page_paints_its_words_in_their_fonts() {
     assert!(runs.iter().any(|g| g.font.bold) && runs.iter().any(|g| g.font.italic));
     assert!(runs.iter().all(|g| fonts.data(&fonts.resolve(&g.font)).is_some()), "each from a shipped file");
 }
+
+#[test]
+fn text_without_a_colour_is_dark_on_light_paper_and_light_on_dark_paper() {
+    let white = note(pages(1, false), Some(&rich()));
+    assert_eq!(flowview::layout_note(&flowview::note_flow(&white).unwrap(), &white, &Fonts::new(FONTS)).default_color, [28, 28, 28, 255]);
+    let dark = note(json!([{"width": A4.0, "height": A4.1, "style": {"page_color": [32, 33, 36, 255]}}]), Some(&rich()));
+    assert_eq!(flowview::auto_color(&dark), onecoat_viewer::flowlayout::DEFAULT_TEXT_COLOR);
+}
+
+#[test]
+fn search_finds_words_of_the_flow_where_they_are_drawn() {
+    let n = note(pages(2, false), Some(&rich()));
+    let f = flowview::note_flow(&n).unwrap();
+    let frame = flowview::layout_note(&f, &n, &Fonts::new(FONTS));
+    let hits = flowview::find_in_flow(&f, &frame, "ITALIC");
+    assert_eq!(hits.len(), 1, "case is ignored");
+    let (page, [x0, y0, x1, y1]) = hits[0];
+    assert_eq!(page, 0);
+    let line = frame.pages[0].lines.iter().find(|l| l.para_index == 2).unwrap();
+    assert_eq!((y0, y1), (line.top, line.bottom));
+    assert_eq!(x0, line.caret_x(4), "\"and italic ones\": it starts at the 5th char");
+    assert_eq!(x1, line.caret_x(10));
+    assert!(flowview::find_in_flow(&f, &frame, "nowhere").is_empty());
+}

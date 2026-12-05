@@ -119,6 +119,13 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
 * **PDFs:** notes made on a PDF show its pages under the ink. The pages are rendered by
   [hayro](https://github.com/LaurenzV/hayro), in pure Rust. The viewer follows the page's turn,
   the space inserted into it and its margins, and re-renders sharply when you zoom.
+* **Rich text (the flow):** the text typed on the phone (`flow.xml` in the note), laid out
+  over the pages as the phone lays it out (`src/flowlayout.rs`, measured with the phone's own
+  font files from `fonts/`): headings, bold, italic, underline, strikethrough, colours,
+  highlight, sizes, the phone's 19 fonts, inline code and code lines, bullet, numbered and
+  checkbox lists with indents, quotes and callouts, rules, page breaks and tables. A cover page
+  takes none of it. Text with no colour is near-black on light paper. Search (Ctrl+F) finds
+  its words. Typing into it comes next (0.22); until then edit it on the phone.
 * **Shapes, text boxes, images, tape** and the page ruling (lines, grid, dots).
 * **Canvases** (`.xcanvas`): shown as one sheet reaching past everything drawn on it, with room
   around it, on the canvas's grid, dots or lines. It grows as things are put past its edges, and

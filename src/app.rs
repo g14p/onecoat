@@ -100,6 +100,10 @@ struct Shown {
     /// The text of the PDF's pages, for searching: read on a thread the first time it is needed.
     pdf_text: Option<Arc<Vec<crate::search::PageText>>>,
     pdf_text_rx: Option<Receiver<Vec<crate::search::PageText>>>,
+    /// The note's flow (its rich text) laid out on its pages, and what it was laid out from.
+    flow: Option<Arc<crate::flowlayout::FlowFrame>>,
+    flow_text: Option<Arc<crate::flow::TextFlow>>,
+    flow_key: Option<crate::flowview::FlowKey>,
 }
 
 /// Overlapping pencil strokes drawn as one image (layering.rs).
@@ -155,6 +159,9 @@ impl Shown {
             layers_dirty: HashMap::new(),
             pdf_text: None,
             pdf_text_rx: None,
+            flow: None,
+            flow_text: None,
+            flow_key: None,
         };
         s.reshape(None, gen);
         s
@@ -214,6 +221,20 @@ impl Shown {
         }
         self.note = note;
         self.ink_px = 0.0; // ask the worker again
+        self.relayout_flow();
+    }
+
+    /// Lay the flow out again when its text or the pages changed.
+    fn relayout_flow(&mut self) {
+        let key = crate::flowview::flow_key(&self.note);
+        if key == self.flow_key {
+            return;
+        }
+        self.flow_key = key;
+        let fonts = crate::flowview::shared_fonts();
+        let text = crate::flowview::note_flow(&self.note);
+        self.flow = text.as_ref().map(|f| Arc::new(crate::flowview::layout_note(f, &self.note, fonts)));
+        self.flow_text = text.map(Arc::new);
     }
 }
 
@@ -279,6 +300,8 @@ pub struct App {
     ink_pending: std::collections::VecDeque<crate::inkwork::Done>,
     /// Strokes drawn on the graphics card ("Use GPU for strokes").
     gpu: crate::gpupencil::GpuStrokes,
+    /// The phone's font files registered with egui for the flow text.
+    flow_faces: crate::flowdraw::FlowFaces,
 
     /// Touchpad pinches, where the window system reports them (see pinch.rs).
     pinch: Option<(std::sync::mpsc::Receiver<crate::pinch::PinchEvent>, crate::pinch::Pinch)>,
@@ -540,6 +563,7 @@ impl App {
             ink_gen: 0,
             ink_pending: Default::default(),
             gpu: Default::default(),
+            flow_faces: Default::default(),
             pinch: {
                 let c = cc.egui_ctx.clone();
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
@@ -1085,6 +1109,7 @@ impl eframe::App for App {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
         self.gpu.set_gl(frame.gl());
+        self.flow_faces.register(ui.ctx(), crate::flowview::shared_fonts());
         if self.changed.swap(false, Ordering::SeqCst) {
             self.refresh(ctx);
         }
@@ -2460,6 +2485,10 @@ impl App {
                     }
                     let page_painter = painter.with_clip_rect(paper.intersect(clip));
                     let page_rect = rect;
+                    // The flow (the note's rich text), over the paper and under the page's items.
+                    if let Some(frame) = &shown.flow {
+                        crate::flowdraw::draw_page(&page_painter, frame, pi, rect.min, s, paper.intersect(clip), zooming, crate::flowview::shared_fonts(), &mut self.flow_faces);
+                    }
                     // Overlapping pencil strokes, composited (layering.rs): each cluster is drawn
                     // once, where its first stroke is, while all its strokes' images are current
                     // and none of them is being moved, erased or resized.
@@ -3935,8 +3964,8 @@ impl App {
     }
 }
 
-/// The search's matches in [shown] for [needle]: text boxes and the PDF's text, page by page, top
-/// to bottom.
+/// The search's matches in [shown] for [needle]: the flow, text boxes and the PDF's text, page by
+/// page, top to bottom.
 fn find_hits(shown: &Shown, needle: &str) -> Vec<Hit> {
     let mut out = vec![];
     if needle.trim().is_empty() {
@@ -3950,6 +3979,9 @@ fn find_hits(shown: &Shown, needle: &str) -> Vec<Hit> {
                     here.push(Hit { page: pi, rect: crate::search::pdf_box_on_page(b, page.pdf_turn, page.source_size(), &page.rooms) });
                 }
             }
+        }
+        if let (Some(f), Some(frame)) = (&shown.flow_text, &shown.flow) {
+            here.extend(crate::flowview::find_in_flow(f, frame, needle).into_iter().filter(|h| h.0 == pi).map(|(page, rect)| Hit { page, rect }));
         }
         for i in crate::search::find_in_items(shown.session.doc().items(pi), needle) {
             if let Some(rect) = item_box(shown, pi, i) {

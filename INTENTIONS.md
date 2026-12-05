@@ -642,6 +642,12 @@ the direction, not current work.
   Roboto file the phone bundles), every font the phone ships offered too. Line height comes from
   the font (ascent + descent), as on the phone. The Text tool types into the flow; a click on an
   existing text box edits that box. Formatting: select text, right-click.
+- **Shown since 0.21.0 (awaiting the owner's test)**: the flow is read from the note, laid out
+  on its pages past a cover (`flowview.rs`) and drawn under the page's items (`flowdraw.rs`), in
+  the phone's font files registered with egui one file at a time (variable families draw bold
+  from the same file at weight 700; a family without italic is slanted). Text without a colour
+  is (28, 28, 28) on light paper, as the phone draws it in its light theme, and light on dark
+  paper. Search finds the flow's words. Typing, selection and formatting follow in 0.22.
 - **Question answered** (Dec 5): the note format has no line-spacing setting for the flow; line
   distance follows the font (table of the phone's fonts: Ubuntu 1.12 em … Source Sans 3 1.42 em
   per font size; Roboto 1.17 em).
@@ -970,4 +976,5 @@ the direction, not current work.
   on the 0.20.0 zip).
 - **Change (awaiting the owner's test)**, 0.20.1: the fonts ship in `onecoat-viewer/fonts/`
   (see 28), the tests read them there, and the Nix package and Docker image install them.
-- **Also asked**: rich text (the flow, see 21) soon, at the latest in the release after this.
+- **Also asked**: rich text (the flow, see 21) soon, "at least v0.20 comes with flow and rich
+  text". 0.20.0 had already shipped without it, so 0.21.0 shows it; typing follows in 0.22.
