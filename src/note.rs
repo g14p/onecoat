@@ -149,6 +149,8 @@ pub struct Page {
     pub origin: [f64; 2],
     /// On a canvas, the box `[x0, y0, x1, y1]` around what is on it (None when empty or paged).
     pub content: Option<[f64; 4]>,
+    /// The note's cover (`cover: true`): the flow starts on the page after it.
+    pub cover: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -232,12 +234,12 @@ impl Note {
             let pdf_page = p.get("pdf_page").and_then(Value::as_f64).filter(|v| *v >= 0.0 && v.fract() == 0.0).map(|v| v as usize);
             let pdf_turn = if pdf_page.is_some() { (f(p.get("pdf_turn")).unwrap_or(0.0) as i64).rem_euclid(4) as u8 } else { 0 };
             let rooms = rooms(p.get("rooms"), w, h);
-            let mut page = Page { width: w, height: h, pdf_page, pdf_turn, rooms, insets: [0.0; 4], style: style(p.get("style"), doc_style, legacy), items, origin: [0.0; 2], content: None };
+            let mut page = Page { width: w, height: h, pdf_page, pdf_turn, rooms, insets: [0.0; 4], style: style(p.get("style"), doc_style, legacy), items, origin: [0.0; 2], content: None, cover: p.get("cover").and_then(Value::as_bool).unwrap_or(false) };
             page.insets = insets(p.get("margins"), m.get("margins"), page.source_size());
             pages.push(page);
         }
         if pages.is_empty() {
-            pages.push(Page { width: A4.0, height: A4.1, pdf_page: None, pdf_turn: 0, rooms: vec![], insets: [0.0; 4], style: style(None, doc_style, legacy), items: vec![], origin: [0.0; 2], content: None });
+            pages.push(Page { width: A4.0, height: A4.1, pdf_page: None, pdf_turn: 0, rooms: vec![], insets: [0.0; 4], style: style(None, doc_style, legacy), items: vec![], origin: [0.0; 2], content: None, cover: false });
         }
         // The PDF only counts when the manifest says the note has one (a stray file is ignored).
         let pdf = if m.get("has_pdf").and_then(Value::as_bool) == Some(true) { assets.remove("assets/source.pdf") } else { None };
@@ -577,6 +579,7 @@ fn canvas_note(m: &Value, assets: HashMap<String, std::sync::Arc<Vec<u8>>>) -> N
         items: raw.iter().map(item).collect(),
         origin: [x0, y0],
         content: bounds,
+        cover: false,
     };
     let dpi = f(m.get("dpi")).filter(|d| *d > 0.0).unwrap_or(150.0);
     Note { created: m.get("created").and_then(Value::as_str).map(String::from), canvas: true, pages: vec![page], assets, pdf: None, dpi, templates: HashMap::new() }

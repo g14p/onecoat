@@ -328,6 +328,15 @@ is only half-downloaded keeps the old picture on screen until it is complete.
   * the speed pen's width rule and the calligraphy nib's head rules (both draw, slightly simplified)
   * anti-aliased ink edges, so very thin ink such as a taper's last stretch can look dotted
 
+## Fonts
+
+`fonts/` holds the phone's 19 font families (Roboto, Inter, Lato, Lora, Fira Code, …), one
+folder each with its licence. The flow text (a note's rich text) is measured and drawn with
+them, so lines break where they break on the phone. OneCoat looks for them in
+`$ONECOAT_FONTS`, then `fonts/` next to the program, `../share/onecoat-viewer/fonts/` from it
+(the Nix package), `~/.local/share/onecoat-viewer/fonts/`, and this folder's `fonts/`. The tests
+measure with them too, so a build from the zip (`nix run .`) has everything it needs.
+
 ## Tests
 
 `cargo test` runs 96 tests:

@@ -64,3 +64,5 @@ is updated.
 | **compositing** | Laying the images of several strokes over each other into one picture. For overlapping pencil strokes OneCoat does it on the processor, whoever drew the strokes, so overlaps darken 30 % less and the page looks the same with "Use GPU for strokes" on or off. | |
 | **cluster** | Pencil strokes of one run whose images overlap, directly or through others: drawn as one composited image. | |
 | **run** (of pencil strokes) | Pencil strokes of a page drawn directly one after another, with nothing else between them: they are composited together. | |
+| **fonts folder** | `fonts/`: the phone's 19 font families as files, one folder each with its licence. The flow text is measured and drawn with them. Shipped in the zip, installed by Nix and Docker. | egui's built-in font, used for the menus and text boxes. |
+| **flow** | A note's rich text (`flow.xml` in the note): paragraphs with bold, italic, colours, sizes, fonts, headings, lists, tables and more, running across the pages past a cover as on the phone. | **text box**: a separate box of plain text placed on a page. |

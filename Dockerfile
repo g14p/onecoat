@@ -6,6 +6,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY tests ./tests
 COPY assets ./assets
+COPY fonts ./fonts
 RUN cargo build --release --locked && cargo test --release --locked
 
 FROM ubuntu:24.04
@@ -16,6 +17,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/onecoat-viewer /usr/local/bin/onecoat-viewer
 COPY LICENSE THIRD-PARTY-NOTICES.txt /usr/share/doc/onecoat-viewer/
+COPY fonts /usr/local/share/onecoat-viewer/fonts
 ENV ONECOAT_DIR=/notes
 LABEL org.opencontainers.image.title="OneCoat Viewer" org.opencontainers.image.licenses="GPL-3.0-or-later"
 ENTRYPOINT ["onecoat-viewer"]

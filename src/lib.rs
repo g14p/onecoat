@@ -54,3 +54,4 @@ pub mod flow;
 pub mod flowfonts;
 pub mod flowlayout;
 pub mod flowpaint;
+pub mod flowview;

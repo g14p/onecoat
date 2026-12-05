@@ -4,7 +4,7 @@ is made from that is not its own (GPL-3.0-or-later). Run from onecoat-viewer/ af
 dependencies:  python3 tools/third_party_notices.py
 
 Covers: the xnotes app (code ported from it), the icon outlines (Lucide, Feather), the fonts egui
-puts in the binary, and every Rust crate linked into a Linux build, each with the license files
+puts in the binary, the phone's fonts shipped in fonts/, and every Rust crate linked into a Linux build, each with the license files
 it ships (texts that are the same word for word are printed once, with every crate using them).
 """
 import json
@@ -93,6 +93,19 @@ for name, about in [("UFL.txt", "Ubuntu-Light.ttf — Ubuntu Font Licence 1.0"),
                     ("emoji-icon-font-mit-license.txt", "emoji-icon-font.ttf — MIT"), ("egui-icons.txt", "egui-icons.ttf")]:
     font_body += f"--- {about} ---\n\n{open(os.path.join(fonts, name), errors='replace').read().strip()}\n\n"
 out.append(section("Fonts built into the program (egui's epaint_default_fonts)", font_body))
+
+# The phone's fonts, shipped as files in fonts/ (one folder per family, each with its licence).
+shipped = "fonts"
+families = sorted(d for d in os.listdir(shipped) if os.path.isdir(os.path.join(shipped, d)))
+shipped_body = (
+    "The phone's font families, unmodified copies of the xnotes app's assets/fonts, shipped as\n"
+    "files beside the program for the flow text. Each folder keeps its licence as LICENSE.txt;\n"
+    "here they are in full.\n"
+)
+for d in families:
+    t = open(os.path.join(shipped, d, "LICENSE.txt"), errors="replace").read().strip()
+    shipped_body += f"\n--- fonts/{d}/ ---\n\n{t}\n"
+out.append(section(f"Fonts shipped beside the program (fonts/, {len(families)} families)", shipped_body))
 
 listing = "".join(f"{p['name']} {p['version']}  —  {p['license'] or 'see its license file'}  {p.get('repository') or ''}\n" for p in crates)
 out.append(section(f"Rust crates linked into OneCoat ({len(crates)}, Linux build)", listing))

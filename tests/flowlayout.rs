@@ -9,7 +9,7 @@ use onecoat_viewer::flowlayout::*;
 
 /// The phone's bundled fonts, straight from the Android app's assets.
 fn fonts() -> Fonts {
-    Fonts::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/main/assets/fonts"))
+    Fonts::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts"))
 }
 
 /// A4 at the document dpi of 150.

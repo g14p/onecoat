@@ -792,22 +792,24 @@ the direction, not current work.
 - **Request** (Dec 5): the flow text uses the phone's fonts (19 families, 18 MB). After weighing
   files next to the program against fonts built into it, the owner chose files next to the
   program.
-- **Planned change (not built yet)**: one folder per family, each with its `LICENSE.txt`:
+- **Change (built in 0.20.1)**: one folder per family, each with its `LICENSE.txt`:
   `<family>/regular.ttf`, `bold.ttf`, `italic.ttf`, `bolditalic.ttf`, as in the phone's
   `assets/fonts`. Where it goes:
-  - Nix package: `$out/share/onecoat-viewer/fonts/`, its path given to the program at build time.
-  - Docker image: `/usr/share/onecoat-viewer/fonts/`.
-  - Source zip: `onecoat-viewer/fonts/` (the zip grows from 2.4 MB to about 11 MB).
-  - Repository: read from `../app/src/main/assets/fonts/`, so the fonts aren't stored twice.
-  - The program looks, in order:
+  - Source zip and repository: `onecoat-viewer/fonts/`, an unchanged copy of the app's
+    `assets/fonts` (the zip grows by about 18 MB). The plan was to read them from
+    `../app/src/main/assets/fonts/` instead, so they aren't stored twice, but the zip and the
+    Nix build have nothing outside `onecoat-viewer/`, which broke `nix run .` (see 37).
+  - Nix package: `$out/share/onecoat-viewer/fonts/`.
+  - Docker image: `/usr/local/share/onecoat-viewer/fonts/`.
+  - The program looks, in order (`flowview::fonts_dir`):
     1. `$ONECOAT_FONTS`;
-    2. the path set at build time;
-    3. `fonts/` next to the program, then `../share/onecoat-viewer/fonts/`;
-    4. `~/.local/share/onecoat-viewer/fonts/`;
-    5. the source tree's `fonts/` or the app's `assets/fonts/`.
+    2. `fonts/` next to the program, then `../share/onecoat-viewer/fonts/` from it;
+    3. `~/.local/share/onecoat-viewer/fonts/`;
+    4. the source tree's `fonts/`.
 
-    Without fonts, flow text falls back to egui's built-in font and the status bar says so.
-  - The font licenses (OFL, Apache-2.0, Ubuntu Font Licence) go into `THIRD-PARTY-NOTICES.txt`.
+    Without fonts, flow text is measured on estimates and drawn in egui's built-in font.
+  - The font licences (all SIL OFL 1.1, Ubuntu and Ubuntu Mono the Ubuntu Font Licence) are in
+    `THIRD-PARTY-NOTICES.txt`; the full texts stay beside each family.
 
 ## 29. Pencil strokes look like graphite while they are drawn (Dec 5)
 
@@ -955,3 +957,17 @@ the direction, not current work.
     then, and while a stroke of it is moved, erased or resized, its strokes are drawn plainly.
   - Checked: the same note shown with the setting on and off is pixel-identical (only the clock
     in the status line differs).
+
+## 37. `nix run .` failed in the flow font tests (Dec 5)
+
+- **Report** (Dec 5): `nix run .` on the 0.18.0 zip stopped in the build's tests:
+  `bold_measures_wider_than_regular` and `faces_map_to_the_phone_font_files` failed. The owner
+  asked why, whether later versions are affected, and to fix it so the tests pass.
+- **Why**: the flow tests measured with the phone's fonts from `../app/src/main/assets/fonts`,
+  a folder of the xnotes repository. The zip (and so the Nix build) holds only
+  `onecoat-viewer/`, so the fonts weren't there; without them every face measures on the same
+  estimates, and bold came out as wide as regular. 0.19.0 and 0.20.0 fail the same way (checked
+  on the 0.20.0 zip).
+- **Change (awaiting the owner's test)**, 0.20.1: the fonts ship in `onecoat-viewer/fonts/`
+  (see 28), the tests read them there, and the Nix package and Docker image install them.
+- **Also asked**: rich text (the flow, see 21) soon, at the latest in the release after this.
