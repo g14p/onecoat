@@ -426,3 +426,32 @@ fn pictures_from_both_sides_are_all_kept() {
     assert_ne!(mine, theirs);
     assert_ne!(d.asset(&mine), d.asset(&theirs), "each picture keeps its own pixels");
 }
+
+#[test]
+fn flow_typing_joins_into_one_undo_step_and_is_saved_with_the_note() {
+    use std::sync::Arc;
+    let (mut s, store) = session();
+    let flow = |t: &str| Some(Arc::new(t.as_bytes().to_vec()));
+    let entry = |d: &Doc| d.asset("flow.xml").map(|b| String::from_utf8_lossy(b).to_string());
+    s.edit_flow(flow("a"), false).unwrap();
+    s.edit_flow(flow("ab"), true).unwrap();
+    s.edit_flow(flow("abc"), true).unwrap();
+    assert_eq!(entry(s.doc()).as_deref(), Some("abc"));
+    // A stroke between them starts a new step for what is typed after it.
+    s.edit(vec![Op::Add { page: 1, at: 1, item: stroke(5.0, 5.0, RED) }]).unwrap();
+    s.edit_flow(flow("abcd"), true).unwrap();
+    assert!(s.undo());
+    assert_eq!(entry(s.doc()).as_deref(), Some("abc"));
+    assert!(s.undo(), "the stroke");
+    assert!(s.undo(), "all three keystrokes at once");
+    assert_eq!(entry(s.doc()), None);
+    assert!(s.redo());
+    assert_eq!(entry(s.doc()).as_deref(), Some("abc"));
+    // Saved into the file with the rest of the note.
+    s.save();
+    assert_eq!(entry(&on_disk(&store)).as_deref(), Some("abc"));
+    // The same text again is no step at all.
+    let steps = s.can_undo();
+    s.edit_flow(flow("abc"), true).unwrap();
+    assert_eq!(s.can_undo(), steps);
+}

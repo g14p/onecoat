@@ -169,6 +169,18 @@ impl Doc {
     }
 
     /// Put an asset in under its own name (when replaying another session's image).
+    /// Put entry [name] in as [data], replacing it, or take it out with None.
+    pub fn set_entry(&mut self, name: &str, data: Option<Arc<Vec<u8>>>) {
+        match (self.entries.iter().position(|e| e.name == name), data) {
+            (Some(i), Some(d)) => self.entries[i].data = d,
+            (Some(i), None) => {
+                self.entries.remove(i);
+            }
+            (None, Some(d)) => self.entries.push(Entry { name: name.to_string(), data: d, stored: false }),
+            (None, None) => {}
+        }
+    }
+
     pub fn put_asset(&mut self, name: &str, data: Arc<Vec<u8>>) {
         if self.asset(name).is_none() {
             self.entries.push(Entry { name: name.to_string(), data, stored: true });

@@ -125,7 +125,7 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
   highlight, sizes, the phone's 19 fonts, inline code and code lines, bullet, numbered and
   checkbox lists with indents, quotes and callouts, rules, page breaks and tables. A cover page
   takes none of it. Text with no colour is near-black on light paper. Search (Ctrl+F) finds
-  its words. Typing into it comes next (0.22); until then edit it on the phone.
+  its words. Type into it with the Text tool (see Editing).
 * **Shapes, text boxes, images, tape** and the page ruling (lines, grid, dots).
 * **Canvases** (`.xcanvas`): shown as one sheet reaching past everything drawn on it, with room
   around it, on the canvas's grid, dots or lines. It grows as things are put past its edges, and
@@ -185,7 +185,7 @@ Pen, Pencil, Highlighter (each with its colour under the icon) and the colour an
 in use; Delete when something is selected. **Insert**: Picture, New page, Delete page. **View**:
 zoom out, the zoom (click: 100 %), zoom in, full screen, show or hide the lists. **File**: open a
 vault or a note, recent vaults, Settings, Quit. Hovering a button names it and its shortcut. Only
-what works is in the bar: no Home tab until text can be formatted.
+what works is in the bar; text is formatted with a right-click while typing (see Text).
 
 | | |
 |---|---|
@@ -195,7 +195,7 @@ what works is in the bar: no Home tab until text can be formatted.
 | **Highlighter** (Shift+H) | Yellow, lime, turquoise, pink, orange or blue at 35 % strength; widths 8, 16, 24, 36 px |
 | **Eraser** (E) | The stroke eraser, as on the phone: wipe over ink and every stroke, shape or tape the circle touches goes whole. Pictures, text boxes and locked items stay. One wipe is one Undo step |
 | **Lasso** (S) | Draw a loop: everything it touches or goes round is selected, like in xnotes (locked items stay out, grouped items come along) |
-| **Text** (T) | Click to start a text box, or into one to change it. Escape or a click outside ends it |
+| **Text** (T) | Click into the page to type into the note's **flow** (its rich text, as on the phone): the caret goes where you click, below the end empty lines are added down to it. Arrows, Ctrl+arrows, Home/End, Shift to select (or drag, double-click), Tab / Shift+Tab indent, Enter, Backspace, Ctrl+B/I/U, Ctrl+C/X/V, Ctrl+A; Escape ends. **Right-click** for bold, italic, underline, strikethrough, code, colour, highlight, size, font, headings, lists, checkboxes, alignment and quotes. Undo takes back a word at a time. A click into an existing text box changes that box. On a canvas (no flow) there is nothing to type into |
 | **Picture…** (I) | Inserts PNG, JPEG or WebP; so does dropping a picture file. Pictures are stored as PNG, as xnotes does |
 | **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
 | **Delete page** (Shift+D) | Deletes the page in view; Undo brings it back. A note keeps at least one page |

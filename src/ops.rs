@@ -22,6 +22,8 @@ pub enum Op {
     AddPage { at: usize, page: Value },
     /// Take [page] out; [at] is where it was.
     RemovePage { at: usize, page: Value },
+    /// The flow (the note's rich text, `flow.xml`) changed from [old] to [new]; None is none.
+    Flow { old: Option<Arc<Vec<u8>>>, new: Option<Arc<Vec<u8>>> },
 }
 
 /// Why an operation could not be applied.
@@ -53,7 +55,7 @@ impl Op {
     pub fn page(&self) -> Option<usize> {
         match self {
             Op::Add { page, .. } | Op::Remove { page, .. } | Op::Replace { page, .. } => Some(*page),
-            Op::Asset { .. } | Op::AddPage { .. } | Op::RemovePage { .. } => None,
+            Op::Asset { .. } | Op::AddPage { .. } | Op::RemovePage { .. } | Op::Flow { .. } => None,
         }
     }
 
@@ -66,6 +68,11 @@ impl Op {
         match self {
             Op::Asset { name, data } => {
                 doc.put_asset(name, data.clone());
+                return Ok(());
+            }
+            Op::Flow { new, .. } => {
+                // The flow as it is now, whatever another device made of it meanwhile.
+                doc.set_entry(crate::flowview::ENTRY, new.clone());
                 return Ok(());
             }
             Op::AddPage { at, .. } | Op::RemovePage { at, .. } if doc.is_canvas() => return Err(Miss::NoPage(*at)),
@@ -96,7 +103,7 @@ impl Op {
                 let i = locate(items, *at, old).ok_or(Miss::NoItem)?;
                 items[i] = new.clone();
             }
-            Op::Asset { .. } | Op::AddPage { .. } | Op::RemovePage { .. } => unreachable!(),
+            Op::Asset { .. } | Op::AddPage { .. } | Op::RemovePage { .. } | Op::Flow { .. } => unreachable!(),
         }
         Ok(())
     }
@@ -108,6 +115,7 @@ impl Op {
             Op::Remove { page, at, item } => Op::Add { page: *page, at: *at, item: item.clone() },
             Op::Replace { page, at, old, new } => Op::Replace { page: *page, at: *at, old: new.clone(), new: old.clone() },
             Op::Asset { .. } => self.clone(),
+            Op::Flow { old, new } => Op::Flow { old: new.clone(), new: old.clone() },
             Op::AddPage { at, page } => Op::RemovePage { at: *at, page: page.clone() },
             Op::RemovePage { at, page } => Op::AddPage { at: *at, page: page.clone() },
         }

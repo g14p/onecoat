@@ -123,3 +123,37 @@ pub fn draw_page(painter: &egui::Painter, frame: &FlowFrame, page: usize, origin
         }
     }
 }
+
+/// The selection (a band over each line it covers) or, with none, the caret, on page [page].
+#[allow(clippy::too_many_arguments)]
+pub fn draw_caret(painter: &egui::Painter, frame: &FlowFrame, page: usize, origin: Pos2, s: f32, selection: Option<(crate::flowedit::FlowPos, crate::flowedit::FlowPos)>, caret: crate::flowedit::FlowPos, caret_color: Color32, band: Color32) {
+    let to = |x: f64, y: f64| Pos2::new(origin.x + x as f32 * s, origin.y + y as f32 * s);
+    match selection {
+        Some((a, b)) => {
+            for line in frame.pages.get(page).map_or(&[][..], |p| &p.lines[..]) {
+                let p = line.para_index;
+                if p < a.para || p > b.para {
+                    continue;
+                }
+                let from = if p == a.para { a.offset.max(line.start_char) } else { line.start_char };
+                let to_c = if p == b.para { b.offset.min(line.end_char) } else { line.end_char };
+                if from > to_c || (from == to_c && (p == b.para || to_c < line.end_char)) {
+                    continue;
+                }
+                let x0 = line.caret_x(from);
+                // A selected line break shows as a sliver past the line's end.
+                let x1 = if p < b.para && to_c == line.end_char { line.caret_x(to_c) + 6.0 } else { line.caret_x(to_c) };
+                painter.rect_filled(Rect::from_min_max(to(x0, line.top), to(x1, line.bottom)), 0.0, band);
+            }
+        }
+        None => {
+            if let Some((pg, r)) = frame.caret_rect(caret.para, caret.offset) {
+                if pg == page {
+                    let top = to(r.x, r.y);
+                    let w = (r.w as f32 * s).max(1.5);
+                    painter.rect_filled(Rect::from_min_size(top, Vec2::new(w, r.h as f32 * s)), 0.0, caret_color);
+                }
+            }
+        }
+    }
+}

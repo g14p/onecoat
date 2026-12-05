@@ -66,3 +66,4 @@ is updated.
 | **run** (of pencil strokes) | Pencil strokes of a page drawn directly one after another, with nothing else between them: they are composited together. | |
 | **fonts folder** | `fonts/`: the phone's 19 font families as files, one folder each with its licence. The flow text is measured and drawn with them. Shipped in the zip, installed by Nix and Docker. | egui's built-in font, used for the menus and text boxes. |
 | **flow** | A note's rich text (`flow.xml` in the note): paragraphs with bold, italic, colours, sizes, fonts, headings, lists, tables and more, running across the pages past a cover as on the phone. | **text box**: a separate box of plain text placed on a page. |
+| **caret** | The blinking mark in the flow where typed text goes; a **selection** is the text between the caret and where Shift-click or a drag began (shaded). | the mouse pointer. |

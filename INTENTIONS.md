@@ -625,7 +625,7 @@ the direction, not current work.
   Note: xnotes itself has "Paste as Markdown" (CommonMark + GitHub tables, strikethrough, task
   lists, `==highlight==`, `$maths$`), so a later Markdown mode can follow its rules.
 
-## 21. Typing into the flow, as the phone does (Dec 5, in progress)
+## 21. Typing into the flow, as the phone does (Dec 5)
 
 - **Request** (Dec 5): xnotes types rich text (the owner checked: "in xnote android I can type
   text in all kinds of rich text formatting"). That is the **flow** (`flow.xml`), not the text
@@ -647,7 +647,24 @@ the direction, not current work.
   the phone's font files registered with egui one file at a time (variable families draw bold
   from the same file at weight 700; a family without italic is slanted). Text without a colour
   is (28, 28, 28) on light paper, as the phone draws it in its light theme, and light on dark
-  paper. Search finds the flow's words. Typing, selection and formatting follow in 0.22.
+  paper. Search finds the flow's words.
+- **Typing since 0.22.0 (awaiting the owner's test)**: with the **Text** tool on a note with
+  pages, a click puts the caret into the flow (`flowtype.rs`, `flowedit.rs`); a click below the
+  end adds empty lines down to it, so typing starts where clicked; a click on a checkbox ticks
+  it; a click into an existing text box still edits that box (double-click with other tools). A
+  canvas has no flow, so there the Text tool says so. Keys as in a text editor: arrows,
+  Ctrl+arrows by word, Home/End, Ctrl+Home/End, Shift extends the selection, drag or
+  double-click selects, Backspace/Delete (Ctrl: a word), Enter (on an empty list item or quote
+  line it ends the list or quote), Tab / Shift+Tab indent, Ctrl+A, Ctrl+B/I/U, Ctrl+C/X/V (plain
+  text), Escape leaves. Typing goes on in the style before the caret; Ctrl+B with nothing
+  selected makes what is typed next bold. **Right-click** a selection (or at the caret): Bold,
+  Italic, Underline, Strikethrough, Code; Text colour, Highlight, Size, Font (Sans first, the
+  phone's 19 families); Paragraph (Body, Heading 1–3); List (none, bullets, numbers,
+  checkboxes); Align; Quote; Cut, Copy, Select all. Every change is written to `flow.xml` in the
+  note and saved like other edits; **Undo** takes back a word at a time (a word, an Enter or a
+  pause of 2 s ends a step), a format change is one step. When the phone and OneCoat change the
+  flow at the same time, the later save wins for the flow (the rest of the note merges as before).
+  New text boxes are not made on pages any more: the Text tool types into the flow.
 - **Question answered** (Dec 5): the note format has no line-spacing setting for the flow; line
   distance follows the font (table of the phone's fonts: Ubuntu 1.12 em … Source Sans 3 1.42 em
   per font size; Roboto 1.17 em).
@@ -977,4 +994,6 @@ the direction, not current work.
 - **Change (awaiting the owner's test)**, 0.20.1: the fonts ship in `onecoat-viewer/fonts/`
   (see 28), the tests read them there, and the Nix package and Docker image install them.
 - **Also asked**: rich text (the flow, see 21) soon, "at least v0.20 comes with flow and rich
-  text". 0.20.0 had already shipped without it, so 0.21.0 shows it; typing follows in 0.22.
+  text". 0.20.0 had already shipped without it, so 0.21.0 shows it and 0.22.0 types into it.
+- **Checked** (Dec 5): `nix build` of 0.20.1 with the owner's pinned nixpkgs and crane builds
+  and passes all its tests (333, in release mode).

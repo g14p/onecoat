@@ -224,6 +224,14 @@ impl Shown {
         self.relayout_flow();
     }
 
+    /// The flow as typed: laid out again and shown, without reading the note again.
+    fn set_flow(&mut self, flow: &crate::flow::TextFlow) {
+        let fonts = crate::flowview::shared_fonts();
+        self.flow = Some(Arc::new(crate::flowview::layout_note(flow, &self.note, fonts)));
+        self.flow_text = Some(Arc::new(flow.clone()));
+        self.flow_key = crate::flowview::flow_key(&self.note);
+    }
+
     /// Lay the flow out again when its text or the pages changed.
     fn relayout_flow(&mut self) {
         let key = crate::flowview::flow_key(&self.note);
@@ -300,6 +308,14 @@ pub struct App {
     ink_pending: std::collections::VecDeque<crate::inkwork::Done>,
     /// Strokes drawn on the graphics card ("Use GPU for strokes").
     gpu: crate::gpupencil::GpuStrokes,
+    /// The flow being typed into with the Text tool, the note it belongs to, the session's
+    /// version after its last change (typing on joins that undo step), and a drag selecting.
+    flow_typing: Option<crate::flowtype::FlowTyping>,
+    flow_note: PathBuf,
+    flow_version: Option<u64>,
+    flow_drag: bool,
+    /// Shift was held for the click being handled (it extends the flow's selection).
+    click_shift: bool,
     /// The phone's font files registered with egui for the flow text.
     flow_faces: crate::flowdraw::FlowFaces,
 
@@ -564,6 +580,11 @@ impl App {
             ink_pending: Default::default(),
             gpu: Default::default(),
             flow_faces: Default::default(),
+            flow_typing: None,
+            flow_note: PathBuf::new(),
+            flow_version: None,
+            flow_drag: false,
+            click_shift: false,
             pinch: {
                 let c = cc.egui_ctx.clone();
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
@@ -985,6 +1006,14 @@ impl App {
                 shown.reshape(None, self.ink_gen);
                 self.sel = None;
                 self.gesture = None;
+                self.flow_version = None;
+                if let Some(t) = self.flow_typing.as_mut() {
+                    // Type on in the flow as the other device left it.
+                    t.flow = shown.flow_text.as_deref().cloned().unwrap_or_default();
+                    t.caret = crate::flowedit::clamp(&t.flow, t.caret);
+                    t.anchor = crate::flowedit::clamp(&t.flow, t.anchor);
+                    t.take_changed();
+                }
                 // A box being typed into follows its item, wherever the change put it.
                 if let Some(t) = &mut self.typing {
                     let found = t.original.as_ref().and_then(|o| crate::ops::locate(shown.session.doc().items(t.page), t.index.unwrap_or(0), o));
@@ -1066,6 +1095,7 @@ impl App {
             shown.reshape(Some(&touched), self.ink_gen);
             self.sel = None;
             self.save_at = Some(Instant::now() + SAVE_DELAY);
+            self.flow_reload();
         }
     }
 }
@@ -1204,6 +1234,8 @@ impl eframe::App for App {
             }
         }
         self.list_keys(ctx);
+        self.flow_check();
+        self.flow_keys(ctx);
         self.shortcuts(ctx);
         if let Some(p) = self.pending_select.take() {
             self.select(ctx, p);
@@ -2076,6 +2108,7 @@ impl App {
             // Editing: selecting, moving, resizing, typing. Decides whether a drag scrolls.
             let pan = self.edit_input(&resp, ui);
             self.selection_menu(&resp);
+            self.flow_menu(&resp);
             // Over a selected picture's corner or while resizing it: the resize arrows; over the
             // selection or moving it: the move cross.
             let edit_cursor = match &self.gesture {
@@ -2488,6 +2521,10 @@ impl App {
                     // The flow (the note's rich text), over the paper and under the page's items.
                     if let Some(frame) = &shown.flow {
                         crate::flowdraw::draw_page(&page_painter, frame, pi, rect.min, s, paper.intersect(clip), zooming, crate::flowview::shared_fonts(), &mut self.flow_faces);
+                        if let Some(t) = self.flow_typing.as_ref().filter(|_| self.flow_note == shown.path) {
+                            let ink = color(frame.default_color);
+                            crate::flowdraw::draw_caret(&page_painter, frame, pi, rect.min, s, t.selection(), t.caret, ink, ACCENT.gamma_multiply(0.25));
+                        }
                     }
                     // Overlapping pencil strokes, composited (layering.rs): each cluster is drawn
                     // once, where its first stroke is, while all its strokes' images are current
@@ -3644,6 +3681,15 @@ impl App {
         if self.in_selection(at) {
             return;
         }
+        // Typing into the flow: the menu formats the selection, or where the caret is put.
+        if self.tool == Tool::Text && self.open.as_ref().is_some_and(|s| !s.note.canvas) {
+            if self.flow_typing.as_ref().is_none_or(|t| t.selection().is_none()) {
+                if let Some((page, c)) = self.page_at(at) {
+                    self.flow_click(page, c, false, false);
+                }
+            }
+            return;
+        }
         self.commit_typing();
         let Some((page, c)) = self.page_at(at) else { return };
         let Some(shown) = self.open.as_ref() else { return };
@@ -3714,7 +3760,8 @@ impl App {
             return true;
         }
         let pos = resp.interact_pointer_pos().or(resp.hover_pos());
-        if resp.drag_started_by(egui::PointerButton::Primary) {
+        let flow_dragging = self.flow_pointer(resp, ui);
+        if resp.drag_started_by(egui::PointerButton::Primary) && !flow_dragging {
             let origin = ui.input(|i| i.pointer.press_origin()).or(pos);
             self.gesture = origin.and_then(|o| self.begin_gesture(o));
         }
@@ -3727,6 +3774,7 @@ impl App {
         if let (Some(p), true) = (pos, resp.secondary_clicked()) {
             self.right_click(p);
         }
+        self.click_shift = ui.input(|i| i.modifiers.shift);
         if let Some(p) = pos {
             if resp.double_clicked() {
                 self.click(p, true);
@@ -3734,7 +3782,7 @@ impl App {
                 self.click(p, false);
             }
         }
-        self.gesture.is_none() && matches!(self.tool, Tool::Hand | Tool::Text)
+        self.gesture.is_none() && !flow_dragging && matches!(self.tool, Tool::Hand | Tool::Text)
     }
 
     fn begin_gesture(&mut self, at: Pos2) -> Option<Gesture> {
@@ -3948,9 +3996,10 @@ impl App {
                 self.status = "A canvas holds no text boxes (the xnotes app would drop them): write by hand, or use a note with pages".into();
             }
             (Tool::Text, _) => {
-                // A click that only ends typing does not open another box.
+                // A click that only ends typing into a box does not start typing elsewhere.
                 if !typing_before {
-                    self.start_typing(page, None, c);
+                    let shift = self.click_shift;
+                    self.flow_click(page, c, shift, double);
                 }
             }
             (_, Some(i)) if double && is_text(i) => self.start_typing(page, Some(i), c),
@@ -4707,3 +4756,387 @@ impl App {
         }
     }
 }
+
+/// Typing into the flow (the note's rich text) with the Text tool. Every change goes into the
+/// note at once; typing on joins the last undo step up to the end of a word or line, so Ctrl+Z
+/// takes back a word at a time.
+impl App {
+    /// Start typing into the open note's flow (or keep on). False on a canvas, which has none.
+    fn flow_start(&mut self) -> bool {
+        let Some(shown) = self.open.as_ref() else { return false };
+        if shown.note.canvas {
+            self.status = self.tr("A canvas has no flowing text: write by hand, or use a note with pages", "Eine Leinwand hat keinen Fließtext: schreib von Hand oder nimm eine Notiz mit Seiten").into();
+            return false;
+        }
+        if self.flow_typing.is_some() && self.flow_note == shown.path {
+            return true;
+        }
+        self.commit_typing();
+        let Some(shown) = self.open.as_ref() else { return false };
+        let flow = shown.flow_text.as_deref().cloned().unwrap_or_default();
+        self.flow_typing = Some(crate::flowtype::FlowTyping::new(flow));
+        self.flow_note = shown.path.clone();
+        self.flow_version = None;
+        self.sel = None;
+        true
+    }
+
+    /// The flow as laid out now (an empty one laid out on the spot).
+    fn flow_frame(&self) -> Option<Arc<crate::flowlayout::FlowFrame>> {
+        let shown = self.open.as_ref()?;
+        let t = self.flow_typing.as_ref()?;
+        Some(match &shown.flow {
+            Some(f) => f.clone(),
+            None => Arc::new(crate::flowview::layout_note(&t.flow, &shown.note, crate::flowview::shared_fonts())),
+        })
+    }
+
+    /// A click with the Text tool at content px [c] of [page]: the caret goes there (Shift: the
+    /// selection reaches there), a checkbox is ticked, or lines are added down to it.
+    fn flow_click(&mut self, page: usize, c: [f64; 2], extend: bool, double: bool) {
+        if !self.flow_start() {
+            return;
+        }
+        let Some(frame) = self.flow_frame() else { return };
+        let Some(t) = self.flow_typing.as_mut() else { return };
+        let slot = crate::flowlayout::default_slot_height(&t.flow, crate::flowview::shared_fonts());
+        t.click(&frame, page, c[0], c[1], slot, extend);
+        if double {
+            let at = t.caret;
+            t.select_word(at);
+        }
+        self.flow_changed();
+    }
+
+    /// Put the flow as typed into the note, when it changed.
+    fn flow_changed(&mut self) {
+        let Some(t) = self.flow_typing.as_mut() else { return };
+        if !t.take_changed() {
+            return;
+        }
+        let Some(shown) = self.open.as_mut() else { return };
+        if shown.path != self.flow_note {
+            return;
+        }
+        let bytes = if t.flow.is_empty() { None } else { Some(Arc::new(crate::flow::write(&t.flow))) };
+        let join = self.flow_version == Some(shown.session.version()) && self.last_edit.is_some_and(|e| e.elapsed() < FLOW_JOIN);
+        match shown.session.edit_flow(bytes.clone(), join) {
+            Ok(()) => {
+                // Only the flow changed: the rest of the note is not read again.
+                match bytes {
+                    Some(b) => shown.note.assets.insert(crate::flowview::ENTRY.into(), b),
+                    None => shown.note.assets.remove(crate::flowview::ENTRY),
+                };
+                shown.set_flow(&t.flow);
+                self.flow_version = Some(shown.session.version());
+                self.save_at = Some(Instant::now() + SAVE_DELAY);
+                self.last_edit = Some(Instant::now());
+            }
+            Err(e) => self.status = e,
+        }
+    }
+
+    /// After an undo, a redo or a change from another device: type on in the flow as it is now.
+    fn flow_reload(&mut self) {
+        let (Some(t), Some(shown)) = (self.flow_typing.as_mut(), self.open.as_ref()) else { return };
+        t.flow = shown.flow_text.as_deref().cloned().unwrap_or_default();
+        t.caret = crate::flowedit::clamp(&t.flow, t.caret);
+        t.anchor = crate::flowedit::clamp(&t.flow, t.anchor);
+        t.take_changed();
+        self.flow_version = None;
+    }
+
+    /// Stop typing into the flow when its note or the tool is left.
+    fn flow_check(&mut self) {
+        if self.flow_typing.is_some() && (self.tool != Tool::Text || self.open.as_ref().is_none_or(|s| s.path != self.flow_note) || self.typing.is_some()) {
+            self.flow_typing = None;
+            self.flow_drag = false;
+        }
+    }
+
+    /// The keyboard while typing into the flow: text, Enter, Backspace and Delete, the arrows
+    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I/U, copy, cut and
+    /// paste. Keys it uses are taken, so single-letter tool shortcuts type instead; Ctrl+Z, Ctrl+F
+    /// and the like still reach the rest of the window.
+    fn flow_keys(&mut self, ctx: &egui::Context) {
+        if self.flow_typing.is_none() || ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+        let Some(frame) = self.flow_frame() else { return };
+        let events = ctx.input(|i| i.events.clone());
+        let mut used = vec![false; events.len()];
+        let mut leave = false;
+        // A word typed (a space after it) or a line ended closes the undo step.
+        let mut boundary = false;
+        let Some(t) = self.flow_typing.as_mut() else { return };
+        use crate::flowtype::Key as K;
+        use egui::Key;
+        for (n, e) in events.iter().enumerate() {
+            match e {
+                egui::Event::Text(s) => {
+                    t.type_text(s);
+                    boundary |= s.contains(char::is_whitespace);
+                    used[n] = true;
+                }
+                egui::Event::Paste(s) => {
+                    t.type_text(&s.replace("\r\n", "\n").replace('\r', "\n"));
+                    used[n] = true;
+                }
+                egui::Event::Copy => {
+                    if t.selection().is_some() {
+                        ctx.copy_text(t.selected_text());
+                    }
+                    used[n] = true;
+                }
+                egui::Event::Cut => {
+                    if t.selection().is_some() {
+                        ctx.copy_text(t.cut());
+                    }
+                    used[n] = true;
+                }
+                egui::Event::Key { key, pressed, modifiers, .. } => {
+                    let cmd = modifiers.command;
+                    let k = match key {
+                        Key::ArrowLeft => Some(if cmd { K::WordLeft } else { K::Left }),
+                        Key::ArrowRight => Some(if cmd { K::WordRight } else { K::Right }),
+                        Key::ArrowUp => Some(K::Up),
+                        Key::ArrowDown => Some(K::Down),
+                        Key::Home => Some(if cmd { K::Top } else { K::Home }),
+                        Key::End => Some(if cmd { K::Bottom } else { K::End }),
+                        Key::Backspace => Some(if cmd { K::WordBackspace } else { K::Backspace }),
+                        Key::Delete => Some(if cmd { K::WordDelete } else { K::Delete }),
+                        Key::Enter => Some(K::Enter),
+                        Key::Tab => Some(if modifiers.shift { K::Outdent } else { K::Indent }),
+                        _ => None,
+                    };
+                    if !*pressed {
+                        used[n] = !cmd;
+                        continue;
+                    }
+                    if let Some(k) = k {
+                        t.key(&frame, k, modifiers.shift);
+                        boundary |= k == K::Enter;
+                        used[n] = true;
+                    } else if *key == Key::Escape {
+                        leave = true;
+                        used[n] = true;
+                    } else if cmd {
+                        let on = t.style_here();
+                        used[n] = true;
+                        match key {
+                            Key::A => t.select_all(),
+                            Key::B => t.format(|s| crate::flow::CharStyle { bold: !on.bold, ..s.clone() }),
+                            Key::I => t.format(|s| crate::flow::CharStyle { italic: !on.italic, ..s.clone() }),
+                            Key::U => t.format(|s| crate::flow::CharStyle { underline: !on.underline, ..s.clone() }),
+                            Key::C | Key::X | Key::V => {} // as Copy, Cut and Paste
+                            _ => used[n] = false,
+                        }
+                    } else {
+                        used[n] = true; // a letter types, it doesn't pick a tool
+                    }
+                }
+                _ => {}
+            }
+        }
+        if used.iter().any(|u| *u) {
+            ctx.input_mut(|i| {
+                let mut k = 0;
+                i.events.retain(|_| {
+                    let keep = !used.get(k).copied().unwrap_or(false);
+                    k += 1;
+                    keep
+                });
+            });
+        }
+        self.flow_changed();
+        if boundary {
+            self.flow_version = None;
+        }
+        if leave {
+            self.flow_typing = None;
+        }
+    }
+
+    /// The pointer with the Text tool: a press and drag selects text in the flow. Returns
+    /// whether it took the pointer (so the drag doesn't scroll).
+    fn flow_pointer(&mut self, resp: &egui::Response, ui: &egui::Ui) -> bool {
+        if self.tool != Tool::Text || self.open.as_ref().is_none_or(|s| s.note.canvas) {
+            self.flow_drag = false;
+            return false;
+        }
+        if resp.drag_started_by(egui::PointerButton::Primary) {
+            let origin = ui.input(|i| i.pointer.press_origin());
+            if let Some((page, c)) = origin.and_then(|o| self.page_at(o)) {
+                let on_box = self.open.as_ref().is_some_and(|s| {
+                    let p = &s.note.pages[page];
+                    crate::select::hit(&p.items, s.session.doc().items(page), c, 6.0 / self.scale as f64).is_some_and(|i| matches!(p.items.get(i), Some(Item::Text(_))))
+                });
+                if !on_box {
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    self.flow_click(page, c, shift, false);
+                    self.flow_drag = self.flow_typing.is_some();
+                }
+            }
+        }
+        if !self.flow_drag {
+            return false;
+        }
+        if let (Some(p), true) = (resp.interact_pointer_pos(), resp.dragged_by(egui::PointerButton::Primary)) {
+            if let (Some((page, c)), Some(frame)) = (self.page_at(p), self.flow_frame()) {
+                if let Some(t) = self.flow_typing.as_mut() {
+                    t.drag_to(&frame, page, c[0], c[1]);
+                }
+            }
+        }
+        if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
+            self.flow_drag = false;
+        }
+        true
+    }
+
+    /// The right-click menu while typing into the flow: character and line formatting.
+    fn flow_menu(&mut self, resp: &egui::Response) {
+        if self.flow_typing.is_none() || self.tool != Tool::Text {
+            return;
+        }
+        let ctx = resp.ctx.clone();
+        resp.context_menu(|ui| {
+            ui.set_min_width(200.0);
+            let Some(t) = self.flow_typing.as_mut() else { return };
+            let on = t.style_here();
+            let line = t.line_here().cloned().unwrap_or_default();
+            use crate::flow::{Align, CharStyle, ListKind};
+            let mut toggle = |ui: &mut egui::Ui, label: &str, key: &str, is: bool, f: &dyn Fn(&CharStyle) -> CharStyle| {
+                let text = if key.is_empty() { label.to_string() } else { format!("{label}    {key}") };
+                if ui.add(egui::Button::selectable(is, text)).clicked() {
+                    t.format(f);
+                    ui.close();
+                }
+            };
+            toggle(ui, "Bold", "Ctrl+B", on.bold, &|s| CharStyle { bold: !on.bold, ..s.clone() });
+            toggle(ui, "Italic", "Ctrl+I", on.italic, &|s| CharStyle { italic: !on.italic, ..s.clone() });
+            toggle(ui, "Underline", "Ctrl+U", on.underline, &|s| CharStyle { underline: !on.underline, ..s.clone() });
+            toggle(ui, "Strikethrough", "", on.strike, &|s| CharStyle { strike: !on.strike, ..s.clone() });
+            toggle(ui, "Code", "", on.code, &|s| CharStyle { code: !on.code, ..s.clone() });
+            let colors: [(&str, Option<[u8; 3]>); 8] = [
+                ("Automatic", None),
+                ("Black", Some([0x21, 0x21, 0x21])),
+                ("Grey", Some([0x75, 0x75, 0x75])),
+                ("Red", Some([0xd3, 0x2f, 0x2f])),
+                ("Orange", Some([0xef, 0x6c, 0x00])),
+                ("Green", Some([0x2e, 0x7d, 0x32])),
+                ("Blue", Some([0x15, 0x65, 0xc0])),
+                ("Purple", Some([0x6a, 0x1b, 0x9a])),
+            ];
+            ui.menu_button("Text colour", |ui| {
+                for (name, c) in colors {
+                    if ui.add(egui::Button::selectable(on.color == c, name)).clicked() {
+                        t.format(|s| CharStyle { color: c, ..s.clone() });
+                        ui.close();
+                    }
+                }
+            });
+            let marks: [(&str, Option<[u8; 3]>); 5] = [("None", None), ("Yellow", Some([0xff, 0xeb, 0x3b])), ("Green", Some([0xb9, 0xf6, 0xca])), ("Blue", Some([0xb3, 0xe5, 0xfc])), ("Pink", Some([0xf8, 0xbb, 0xd0]))];
+            ui.menu_button("Highlight", |ui| {
+                for (name, c) in marks {
+                    if ui.add(egui::Button::selectable(on.highlight == c, name)).clicked() {
+                        t.format(|s| CharStyle { highlight: c, ..s.clone() });
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button("Size", |ui| {
+                for pt in [None, Some(9.0), Some(10.0), Some(12.0), Some(14.0), Some(16.0), Some(18.0), Some(24.0), Some(32.0)] {
+                    let name = pt.map_or("Automatic".to_string(), |p| format!("{p} pt"));
+                    if ui.add(egui::Button::selectable(on.size_pt == pt, name)).clicked() {
+                        t.format(|s| CharStyle { size_pt: pt, ..s.clone() });
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button("Font", |ui| {
+                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    if ui.add(egui::Button::selectable(on.face.is_none(), "Default (Sans)")).clicked() {
+                        t.format(|s| CharStyle { face: None, ..s.clone() });
+                        ui.close();
+                    }
+                    for (face, _) in crate::flowfonts::bundled_families() {
+                        if ui.add(egui::Button::selectable(on.face.as_deref() == Some(face), face)).clicked() {
+                            t.format(|s| CharStyle { face: Some(face.to_string()), ..s.clone() });
+                            ui.close();
+                        }
+                    }
+                });
+            });
+            ui.separator();
+            ui.menu_button("Paragraph", |ui| {
+                let mut set = |ui: &mut egui::Ui, label: &str, is: bool, f: &dyn Fn(&mut crate::flow::Paragraph)| {
+                    if ui.add(egui::Button::selectable(is, label)).clicked() {
+                        t.format_lines(f);
+                        ui.close();
+                    }
+                };
+                let heading = |n: i32| {
+                    move |p: &mut crate::flow::Paragraph| {
+                        let was = p.heading_level;
+                        p.heading_level = n;
+                        for r in &mut p.runs {
+                            if n > 0 && was == 0 && r.style == CharStyle::default() {
+                                r.style = crate::flow::heading_style();
+                            } else if n == 0 && r.style == crate::flow::heading_style() {
+                                r.style = CharStyle::default();
+                            }
+                        }
+                    }
+                };
+                set(ui, "Body text", line.heading_level == 0, &heading(0));
+                for n in 1..=3 {
+                    set(ui, &format!("Heading {n}"), line.heading_level == n, &heading(n));
+                }
+            });
+            ui.menu_button("List", |ui| {
+                for (name, kind) in [("None", ListKind::None), ("Bullets", ListKind::Bullet), ("Numbers", ListKind::Ordered), ("Checkboxes", ListKind::Check)] {
+                    if ui.add(egui::Button::selectable(line.list == kind, name)).clicked() {
+                        t.format_lines(|p| {
+                            p.list = kind;
+                            p.checked &= kind == ListKind::Check;
+                        });
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button("Align", |ui| {
+                for (name, a) in [("Left", Align::Left), ("Centre", Align::Center), ("Right", Align::Right), ("Justify", Align::Justify)] {
+                    if ui.add(egui::Button::selectable(line.align == a, name)).clicked() {
+                        t.format_lines(|p| p.align = a);
+                        ui.close();
+                    }
+                }
+            });
+            let quoted = line.quote.is_some();
+            if ui.add(egui::Button::selectable(quoted, "Quote")).clicked() {
+                let id = t.flow.paragraphs.iter().filter_map(|p| p.quote.map(|q| q.id)).max().map_or(1, |m| m + 1);
+                t.format_lines(|p| p.quote = if quoted { None } else { Some(crate::flow::Quote { id, kind: None }) });
+                ui.close();
+            }
+            ui.separator();
+            let has_sel = t.selection().is_some();
+            if ui.add_enabled(has_sel, egui::Button::new("Cut    Ctrl+X")).clicked() {
+                ctx.copy_text(t.cut());
+                ui.close();
+            }
+            if ui.add_enabled(has_sel, egui::Button::new("Copy    Ctrl+C")).clicked() {
+                ctx.copy_text(t.selected_text());
+                ui.close();
+            }
+            if ui.button("Select all    Ctrl+A").clicked() {
+                t.select_all();
+                ui.close();
+            }
+        });
+        self.flow_changed();
+    }
+}
+
+/// Typing within this long of the last change joins its undo step.
+const FLOW_JOIN: Duration = Duration::from_secs(2);

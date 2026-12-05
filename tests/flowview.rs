@@ -159,3 +159,38 @@ fn search_finds_words_of_the_flow_where_they_are_drawn() {
     assert_eq!(x1, line.caret_x(10));
     assert!(flowview::find_in_flow(&f, &frame, "nowhere").is_empty());
 }
+
+#[test]
+fn a_flow_edit_is_saved_into_the_note_and_undone_by_its_inverse() {
+    use onecoat_viewer::doc::Doc;
+    use onecoat_viewer::ops::Op;
+    use std::sync::Arc;
+    let bytes = {
+        let m = json!({"format": "xnote", "dpi": 150, "pages": pages(1, false)});
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut z = zip::ZipWriter::new(&mut out);
+        z.start_file("manifest.json", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(m.to_string().as_bytes()).unwrap();
+        z.finish().unwrap();
+        out.into_inner()
+    };
+    let mut doc = Doc::from_bytes(&bytes).unwrap();
+    let new = Arc::new(flow::write(&rich()));
+    let op = Op::Flow { old: None, new: Some(new.clone()) };
+    op.apply(&mut doc).unwrap();
+    assert_eq!(flowview::note_flow(&doc.note()).unwrap().paragraphs.len(), 3);
+    // Written into the file and read back.
+    let again = Note::from_bytes(&doc.to_bytes().unwrap()).unwrap();
+    assert_eq!(flowview::note_flow(&again).unwrap().paragraphs[1].plain_text(), "Bold words");
+    // A second edit replaces it; undoing both leaves no flow.
+    let mut edited = rich();
+    edited.paragraphs[1].runs[0].text = "Changed".into();
+    let op2 = Op::Flow { old: Some(new), new: Some(Arc::new(flow::write(&edited))) };
+    op2.apply(&mut doc).unwrap();
+    assert_eq!(flowview::note_flow(&doc.note()).unwrap().paragraphs[1].plain_text(), "Changed");
+    op2.inverse().apply(&mut doc).unwrap();
+    assert_eq!(flowview::note_flow(&doc.note()).unwrap().paragraphs[1].plain_text(), "Bold words");
+    op.inverse().apply(&mut doc).unwrap();
+    assert!(flowview::note_flow(&doc.note()).is_none());
+    assert!(!doc.note().assets.contains_key(flowview::ENTRY));
+}

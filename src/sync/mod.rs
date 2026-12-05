@@ -225,6 +225,25 @@ impl Session {
         Ok(())
     }
 
+    /// Change the flow (the note's rich text) to [new]. With [join], and when the last undo step
+    /// is a flow change too, it becomes part of that step: typing on undoes as one.
+    pub fn edit_flow(&mut self, new: Option<std::sync::Arc<Vec<u8>>>, join: bool) -> Result<(), String> {
+        let old = self.doc.asset(crate::flowview::ENTRY).cloned();
+        if old == new {
+            return Ok(());
+        }
+        let op = Op::Flow { old, new: new.clone() };
+        apply_all(&mut self.doc, std::slice::from_ref(&op)).map_err(|m| m.to_string())?;
+        self.touch(std::slice::from_ref(&op));
+        match self.undo.last_mut().map(|s| s.as_mut_slice()) {
+            Some([Op::Flow { new: last, .. }]) if join => *last = new,
+            _ => self.undo.push(vec![op]),
+        }
+        self.redo.clear();
+        self.changed();
+        Ok(())
+    }
+
     fn changed(&mut self) {
         self.dirty = true;
         self.version += 1;
@@ -272,7 +291,7 @@ impl Session {
                         }
                         None => matches!(op, Op::AddPage { .. }),
                     },
-                    Op::Asset { .. } => true,
+                    Op::Asset { .. } | Op::Flow { .. } => true,
                 })
             })
         };
