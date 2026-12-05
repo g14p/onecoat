@@ -550,6 +550,14 @@ the direction, not current work.
 
 ---
 
+### 15.2 A text box being typed covers the toolbar
+- **Request** (Dec 5, screenshot from 0.11): while typing in a text box scrolled up past the top
+  of the note, its text and dashed frame were drawn over the toolbar.
+- **Change (awaiting the owner's test)** (0.14.1): the text field being typed (a floating layer
+  over the note) is clipped to the note area, like everything else on the page.
+
+---
+
 ## 16. Undo deleting notes and subfolders; no question before deleting (Dec 4)
 
 - **Request** (Dec 4): Ctrl+Z should be able to undo the deletion of a note or folder; then the

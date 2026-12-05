@@ -2843,7 +2843,10 @@ impl App {
         let mut lost = false;
         let focus = std::mem::take(&mut self.typing_focus);
         let w = t.width as f32 * s;
+        let clip = self.canvas_rect;
         egui::Area::new(egui::Id::unique("onecoat-typing")).fixed_pos(at).order(egui::Order::Foreground).default_width(w).constrain(false).show(ctx, |ui| {
+            // Only over the note: a box scrolled up past the top does not cover the toolbar.
+            ui.set_clip_rect(clip);
             // Exactly the box's width, so the text wraps where it will be drawn.
             ui.set_min_width(w);
             ui.set_max_width(w);
