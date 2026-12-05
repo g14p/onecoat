@@ -28,6 +28,7 @@ pub mod sync;
 pub mod pdfwork;
 pub mod pagepool;
 pub mod pencil;
+pub mod tooth;
 pub mod draw;
 pub mod notepick;
 pub mod pinch;

@@ -21,6 +21,18 @@ is updated.
 | **pen** | Draw tool: an opaque xnotes `pen` stroke. | |
 | **pencil** | Draw tool: a grey, 70 % opaque `pen` stroke 1–8 px wide (xnotes has no pencil tool). Every pen stroke that is greyish (saturation < 30 %, channels close), 50–90 % opaque and 1–8 px wide is **drawn as pencil**: graphite, its grain copied from the owner's own photo of pencil on paper, darker the harder it is pressed. | |
 | **wet stroke** | The stroke still being drawn: the pen or pencil is down and the stroke is not yet put into the note. A wet pencil stroke is built as graphite on its own thread while you draw; if a stroke is very long it is built a bit coarser (at most 3 million pixels) until it is put down. ("Wet" as in wet ink.) | A **put-down** stroke: finished, saved in the note, built at full detail. |
+| **tooth** | The paper's surface roughness: tiny hills and valleys (on ordinary paper about 0.1–0.3 mm apart, a few thousandths of a mm high). A pencil's lead scrapes off on the hilltops, so graphite lands on them first. "Toothy" paper is rough; smooth paper takes little graphite. In OneCoat: the paper's **height field**. | |
+| **fibres** | Paper is a felt of plant (cellulose) fibres, each about 0.02–0.04 mm wide and 1–3 mm long, pressed flat. Some stick up a little as ridges. They catch graphite even just beyond a line's edge, which makes a pencil edge look hairy. | |
+| **height field** | A map that gives, for every point of the paper, how high its surface is there (a landscape in miniature). OneCoat's is in `src/tooth.rs`: the tooth plus the fibres. | |
+| **self-affine (fractal) roughness** | A surface that looks alike at every magnification: zoom in and you find smaller hills on the hills, each size a fixed share lower (here 2^−0.7 ≈ 0.62 per halving). Measured paper surfaces are like this. | |
+| **load** | How hard the lead presses on the paper (the pen's pressure, as a share of full). | |
+| **reach** | How deep into the paper's landscape the lead touches at a given load. Light: only hilltops. Hard: valleys too. | |
+| **face (of a bump)** | One side of a hill in the tooth. The side facing the lead's motion is struck first and takes most graphite, so a pass in a new direction finds bare faces. | |
+| **deposit** | Graphite that has worn off the lead and stays on the paper, counted as a thickness. Seen through, its darkness is 1 − e^(−thickness): layers add up, but each adds less. | |
+| **Archard's law** | The basic law of wear: material worn off grows in proportion to the load and the distance rubbed. A 2026 study found pencil graphite follows it. | |
+| **smear (third body)** | Crumbs of graphite dragged between lead and paper that get pushed into the valleys, more the harder you press. Part of why a hard-pressed line is even. | |
+| **sheen** | The silvery shine of graphite that was pressed flat (burnished); it looks a little lighter. | **glints**: the look model's bright flecks. |
+| **look model / deposit model** | Two ways OneCoat draws pencil. Look model: tuned layers of noise and photo grain that look right. Deposit model: the physics, with paper as a height field, a lead that wears onto it by load and direction, and passes that add up (see PENCIL_MODEL.md). | |
 | **highlighter** | Draw tool: an xnotes `highlighter` stroke, 35 % strong. | |
 | **stroke eraser** | Tool (E): removes whole every stroke, shape or tape its circle touches (the phone's "stroke" erase mode); pictures and text boxes stay. | eraser |
 | **top bar** | The two rows above everything: the **tab row** (File, Draw, Insert, View, sync status) and the **ribbon** under it. | toolbar |

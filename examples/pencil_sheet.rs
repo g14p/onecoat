@@ -45,6 +45,18 @@ fn main() {
             "overlap" => look.overlap = f,
             "dent" => look.dent = f,
             "dent_spread" => look.dent_spread = f,
+            "fuzz" => look.fuzz = f,
+            "knee" => look.knee = f,
+            "physical" => look.physical = f > 0.5,
+            "load_from" => look.load_from = f,
+            "load_to" => look.load_to = f,
+            "reach_top" => look.reach_top = f,
+            "reach_bottom" => look.reach_bottom = f,
+            "reach_soft" => look.reach_soft = f,
+            "face" => look.face = f,
+            "deposit" => look.deposit = f,
+            "smear" => look.smear = f,
+            "sheen" => look.sheen = f,
             _ => panic!("unknown {k}"),
         }
     }

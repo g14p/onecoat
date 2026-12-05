@@ -213,6 +213,32 @@ pub struct Look {
     /// the dent spreads beyond the line (in half widths).
     pub dent: f32,
     pub dent_spread: f32,
+    /// Fibres at the edge: how far (in half widths) the paper's fine fibres pull the edge in or
+    /// out, so it is hairy rather than smooth.
+    pub fuzz: f32,
+    /// From which coverage on graphite saturates softly instead of being cut off at full, so the
+    /// grain still shows where the lead presses hard.
+    pub knee: f32,
+    /// The deposit model (tooth.rs) instead of the look model: graphite worn off the lead onto
+    /// the paper's height field, from the load, the lead's direction and the passes laid.
+    pub physical: bool,
+    /// Deposit model: the load at no pressure and at full pressure (a share of the full load).
+    pub load_from: f32,
+    pub load_to: f32,
+    /// How high (in the paper's height spread) the lead touches at no load, and at full load:
+    /// above the first only the tallest peaks take graphite, at the second most valleys do too.
+    pub reach_top: f32,
+    pub reach_bottom: f32,
+    /// How soft the lead's contact level is (height spread), from the tip's own roughness.
+    pub reach_soft: f32,
+    /// How much more the faces of the bumps that face the lead's motion take (0: as much as any).
+    pub face: f32,
+    /// Graphite laid per unit of load on a face the lead touches (thickness, in optical depths).
+    pub deposit: f32,
+    /// Graphite crumbs smeared into the valleys, growing with the square of the load (third body).
+    pub smear: f32,
+    /// Burnished graphite on the peaks under a heavy load reflects light: how much lighter.
+    pub sheen: f32,
 }
 
 impl Default for Look {
@@ -232,22 +258,34 @@ impl Default for Look {
             ragged: 0.1,
             set: 2.0,
             lift: 3.0,
-            photo: 0.7,
+            photo: 0.65,
             paper: 0.12,
             paper_texel: 0.8,
-            uneven: 0.06,
+            uneven: 0.03,
             uneven_size: 30.0,
             taper: 0.4,
             dark_from: 0.45,
-            dark_to: 1.55,
+            dark_to: 1.6,
             fleck: 0.6,
             fleck_size: 0.4,
-            glint: 1.2,
-            glint_from: 0.9,
+            glint: 0.7,
+            glint_from: 1.0,
             photo_texel: 0.5,
-            overlap: 0.5,
+            overlap: 0.7,
             dent: 0.6,
             dent_spread: 0.7,
+            fuzz: 0.15,
+            knee: 0.75,
+            physical: false,
+            load_from: 0.2,
+            load_to: 1.0,
+            reach_top: 1.8,
+            reach_bottom: -1.8,
+            reach_soft: 0.5,
+            face: 1.0,
+            deposit: 1.4,
+            smear: 0.7,
+            sheen: 0.15,
         }
     }
 }
@@ -707,6 +745,7 @@ impl Frame<'_> {
                 let x = self.x0 + (i as f32 + 0.5) * px;
                 // Graphite laid twice where the stroke crosses itself: one layer over the other.
                 let (mut clear, mut both) = (1.0f32, 0.0f32);
+                let (mut laid, mut sheen) = (0.0f32, 0.0f32);
                 for pass in &buf.pass {
                     let k = pass.seg[at];
                     if k == NONE {
@@ -719,11 +758,23 @@ impl Frame<'_> {
                     let off = if sg.len > 1e-6 { (sg.d[0] * (y - sg.a[1]) - sg.d[1] * (x - sg.a[0])) / sg.len } else { d };
                     let half = sg.half[0] + (sg.half[1] - sg.half[0]) * t;
                     let p = sg.pressure[0] + (sg.pressure[1] - sg.pressure[0]) * t;
-                    let a = shade.pixel(Spot { x, y, s: pass.s[at], off, d, half, p });
+                    let spot = Spot { x, y, s: pass.s[at], off, d, half, p };
+                    if shade.look.physical {
+                        // Each pass lays its graphite; layers add up, and seen through, graphite
+                        // darkens as 1 - e^-thickness. A pass in a new direction meets faces the
+                        // first left bare, so it darkens more than a second pass the same way.
+                        let dir = if sg.len > 1e-6 { [sg.d[0] / sg.len, sg.d[1] / sg.len] } else { [1.0, 0.0] };
+                        let (t, sh) = shade.deposit(spot, dir);
+                        laid += t;
+                        sheen = sheen.max(sh);
+                        continue;
+                    }
+                    let a = shade.pixel(spot);
                     both = if clear < 1.0 { (1.0 - clear) * a } else { 0.0 };
                     clear *= 1.0 - a;
                 }
-                rows[at] = ((1.0 - clear + shade.look.overlap * both).clamp(0.0, 1.0) * 255.0).round() as u8;
+                let a = if shade.look.physical { (1.0 - (-laid).exp()) * (1.0 - sheen) } else { 1.0 - clear + shade.look.overlap * both };
+                rows[at] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
     }
@@ -751,6 +802,8 @@ struct Shade {
     photo: (&'static PhotoGrain, Lod),
     paper: (&'static PhotoGrain, Lod),
     grain: (&'static Grain, Lod),
+    /// The paper's height field, for the deposit model.
+    height: (&'static crate::tooth::Tooth, crate::tooth::ToothLod),
     /// Where along the photo's strips this stroke starts: a different place for every stroke.
     seed: f32,
     /// Along the stroke, every [step] content px: how wide it is drawn (taper and ragged edge,
@@ -793,10 +846,64 @@ impl Shade {
             photo: (photo, photo.lod(px / l.photo_texel)),
             paper: (paper, paper.lod(px / l.paper_texel)),
             grain: (grain, grain.lod(px / fz)),
+            height: {
+                let t = crate::tooth::Tooth::shared();
+                (t, t.lod(px))
+            },
             seed,
             step,
             along,
         }
+    }
+
+    /// The deposit model: graphite laid at one pixel by one pass of the lead moving along [dir]
+    /// (a unit vector), as (thickness in optical depths, sheen 0..1).
+    ///
+    /// The paper is a height field (tooth.rs), the lead a soft plane pressed into it. Its load
+    /// sets how deep it reaches: lightly only the tallest peaks and fibres touch it, hard it
+    /// reaches into the valleys too. Where it touches, it wears graphite off in proportion to the
+    /// load (Archard's law of wear), more on the faces of the bumps that face its motion. Crumbs
+    /// it drags along smear into the valleys, more the harder it presses.
+    #[inline]
+    fn deposit(&self, at: Spot, dir: [f32; 2]) -> (f32, f32) {
+        let Spot { x, y, s, off, d, half, p } = at;
+        let l = &self.look;
+        let u = s / self.step;
+        let k = (u as usize).min(self.along.len() - 2);
+        let f = u - k as f32;
+        let (a0, a1) = (self.along[k], self.along[k + 1]);
+        let (wide, ends) = (a0[0] + (a1[0] - a0[0]) * f, a0[1] + (a1[1] - a0[1]) * f);
+        let p = p.clamp(0.0, 1.0);
+        let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
+        let r = d / h;
+        if r >= 1.4 {
+            return (0.0, 0.0);
+        }
+        // The load across the lead's face: full in its flat middle, falling off at its rounded
+        // edge (and a little beyond, where it only brushes the tallest fibres).
+        let face_load = 1.0 - smoothstep(l.core_from, 1.4, r);
+        // The tip's own ridges drag streaks along the stroke.
+        let ridges = 1.0 + 0.35 * self.streak.at(self.g, s / l.streak_along, off / l.streak_across);
+        let load = face_load * ends * l.press * (l.load_from + (l.load_to - l.load_from) * p) * ridges;
+        if load <= 0.0 {
+            return (0.0, 0.0);
+        }
+        // The paper under the pixel: its height and the slope against the lead's motion.
+        let [hgt, gx, gy] = self.height.0.at(&self.height.1, x, y);
+        let spread = self.height.1.spread;
+        let facing = -(gx * dir[0] + gy * dir[1]);
+        // How deep the lead reaches at this load. Zoomed out a pixel sees many bumps averaged: the
+        // height spread lost to averaging softens the contact, so the share touched stays right.
+        let level = l.reach_top + (l.reach_bottom - l.reach_top) * load.min(1.2);
+        let soft = (l.reach_soft * l.reach_soft + (1.0 - spread * spread).max(0.0)).sqrt();
+        let touched = smoothstep(level - soft, level + soft, hgt + l.face * 0.5 * facing * spread);
+        // The graphite's own flakes (from the photo of the owner's strokes).
+        let flakes = 1.0 - self.photo.0.sample_at(&self.photo.1, (s + self.seed) / l.photo_texel, off / l.photo_texel) / 186.0 * l.photo * 2.0;
+        let broad = 1.0 + l.uneven * perlin_with(self.g, x / l.uneven_size, y / l.uneven_size, 23);
+        let laid = (l.deposit * load * touched * (1.0 + l.face * 0.5 * facing.clamp(-1.0, 1.0)).max(0.0) + l.smear * load * load) * flakes.max(0.0) * broad;
+        // Peaks pressed hard are burnished flat: they shine.
+        let sheen = l.sheen * smoothstep(0.5, 1.0, load) * smoothstep(level + 0.5, level + 2.0, hgt);
+        (laid.max(0.0), sheen)
     }
 
     /// One pixel's coverage, 0..1.
@@ -812,7 +919,13 @@ impl Shade {
         // Pressing harder lays the lead flatter: a little wider and much darker.
         let p = p.clamp(0.0, 1.0);
         let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
-        let r = d / h;
+        let mut r = d / h;
+        let fz = l.fleck_size / TEXEL;
+        if l.fuzz > 0.0 && r > 0.5 && r < 1.35 + l.fuzz {
+            // Fibres: the edge pulled in and out by the paper's finest grain, fixed on the page.
+            let fibre = self.grain.0.sample_at(&self.grain.1, x / fz + 13.0, y / fz + 29.0);
+            r -= l.fuzz * ((fibre - 0.65) / 0.09).clamp(-2.0, 2.0) * 0.5 * smoothstep(0.5, 1.0, r);
+        }
         if r >= 1.35 {
             return 0.0;
         }
@@ -842,13 +955,15 @@ impl Shade {
         // The finest artefacts: a single fibre's peak left clean, a crumb of graphite caught in a
         // pit. Half round and fixed on the page (where the paper's fibres are), half drawn out
         // along the stroke (crumbs dragged by the lead). Mip-mapped, so far out they average away.
-        let fz = l.fleck_size / TEXEL;
         let round = self.grain.0.sample_at(&self.grain.1, x / fz, y / fz);
         let dragged = self.grain.0.sample_at(&self.grain.1, s / (fz * 2.5) + 51.0, off / fz + 77.0);
         let fine = (0.5 * round + 0.5 * dragged - 0.65) / 0.09;
         let glints = l.glint * smoothstep(l.glint_from, l.glint_from + 0.9, fine);
         let flecks = l.fleck * (0.25 * fine - glints + 0.5 * smoothstep(0.9, 1.8, -fine)) * light;
         let a = (l.max * press + grain * noise + photo + paper + flecks) * broad;
+        // Graphite saturates softly: past the knee it nears full coverage without reaching it.
+        let k = l.knee;
+        let a = if a > k && k < 1.0 { k + (1.0 - k) * (1.0 - (-(a - k) / (1.0 - k)).exp()) } else { a };
         a.clamp(0.0, 1.0)
     }
 }
