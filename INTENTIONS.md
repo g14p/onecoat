@@ -617,5 +617,32 @@ the direction, not current work.
   another, the two bullets together in one). Colours in the Markdown with HTML tags, so colours
   survive switching between Markdown and formatted typing. The owner asked whether this is
   feasible and what questions there are.
-- **Status**: questions put to the owner (xnote text boxes hold one font, size and colour each;
-  bold, italic, underline, strikethrough and highlight cannot be shown by the phone in a text box).
+- **Status: parked** (Dec 5, the owner: "for now drop the markdown idea but note it
+  somewhere"). Kept here for later: a settings switch "Type text as markdown"; Markdown typed
+  is written as the equivalent formatted text, colours via HTML tags
+  (`<span style="color:#rrggbb">`). The splitting of formatted text into many xnote text boxes
+  is not needed: formatted text goes into the flow (see 21), which the phone shows as it is.
+  Note: xnotes itself has "Paste as Markdown" (CommonMark + GitHub tables, strikethrough, task
+  lists, `==highlight==`, `$maths$`), so a later Markdown mode can follow its rules.
+
+## 21. Typing into the flow, as the phone does (Dec 5, in progress)
+
+- **Request** (Dec 5): xnotes types rich text (the owner checked: "in xnote android I can type
+  text in all kinds of rich text formatting"). That is the **flow** (`flow.xml`), not the text
+  boxes. "Let's keep text boxes but also add the flow. When there are already text boxes in a
+  note, OneCoat needs to be able to edit them, if there is flow as well. OneCoat should by
+  default use the flow. Also OneCoat should by default use Sans but allow others as well."
+- **Change (in progress)**: OneCoat reads, shows, edits and writes the flow exactly as xnotes
+  does (`format/FlowXml.kt`, `core/text/TextFlow.kt`, `core/text/FlowLayout.kt`): paragraphs
+  with runs (bold, italic, underline, strikethrough, code, colour, highlight, size, font, links,
+  maths kept as LaTeX), headings 1–6 (2.0, 1.75, 1.55, 1.4, 1.25, 1.1 × base size), bullet /
+  numbered / checkbox lists, indent levels (48 px each), alignment, code lines, quotes and
+  callouts, rules, page breaks, tables; margins 20 mm by default; base size 12 pt; default font
+  **Sans** (on the phone Android's system sans, Roboto on most phones; OneCoat uses the same
+  Roboto file the phone bundles), every font the phone ships offered too. Line height comes from
+  the font (ascent + descent), as on the phone. The Text tool types into the flow; a click on an
+  existing text box edits that box. Formatting: select text, right-click.
+- **Question answered** (Dec 5): the note format has no line-spacing setting for the flow; line
+  distance follows the font (table of the phone's fonts: Ubuntu 1.12 em … Source Sans 3 1.42 em
+  per font size; Roboto 1.17 em).
+
