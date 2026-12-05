@@ -19,7 +19,12 @@ pub enum Tool {
     Text,
     /// Draw with the pen, the pencil or the highlighter (draw.rs).
     Draw(crate::draw::Kind),
+    /// The stroke eraser: takes whole the strokes, shapes and tape it touches (as the phone's).
+    Erase,
 }
+
+/// The stroke eraser's radius in screen px: the same size on screen at any zoom, as on the phone.
+pub const ERASER_RADIUS: f64 = 10.0;
 
 /// Selected items, all on one page (indices ascending).
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +41,9 @@ pub enum Gesture {
     Resize { page: usize, item: usize, corner: usize, rect: [f64; 4] },
     /// A stroke being drawn: its samples `[x, y, pressure]` in content px.
     Draw { page: usize, points: Vec<[f64; 3]> },
+    /// The stroke eraser sweeping: where it was last, and the items it has taken (hidden until
+    /// it lifts, then deleted in one undo step).
+    Erase { page: usize, last: [f64; 2], taken: Vec<usize> },
 }
 
 /// A text box being typed into.

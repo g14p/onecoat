@@ -209,3 +209,34 @@ pub fn place_image(w: u32, h: u32, at: P, page_width: f64) -> [f64; 4] {
     let (w, h) = (w * scale, h * scale);
     [at[0] - w / 2.0, at[1] - h / 2.0, w, h]
 }
+
+/// The items (indices, ascending) the stroke eraser takes as its circle of [radius] sweeps from
+/// [from] to [to], following the phone's EraseRule: whole strokes, shape outlines and tape it
+/// touches, a dropped colour touched anywhere; never pictures, text boxes or locked items.
+pub fn erased(items: &[Item], values: &[Value], from: P, to: P, radius: f64) -> Vec<usize> {
+    let (x0, y0) = (from[0].min(to[0]) - radius, from[1].min(to[1]) - radius);
+    let (x1, y1) = (from[0].max(to[0]) + radius, from[1].max(to[1]) + radius);
+    items
+        .iter()
+        .zip(values)
+        .enumerate()
+        .filter(|(_, (it, v))| !locked(v) && matches!(it, Item::Stroke(_) | Item::Shape(_) | Item::Tape(_)))
+        .filter(|(_, (it, v))| {
+            let (lines, reach) = drawn(it, v);
+            let dropped = crate::doc::kind(v) == "fill";
+            if dropped && lines.iter().any(|l| l.pts.len() >= 3 && (inside(&l.pts, from) || inside(&l.pts, to))) {
+                return true;
+            }
+            let near = lines.iter().flat_map(|l| &l.pts).any(|p| p[0] >= x0 - reach && p[0] <= x1 + reach && p[1] >= y0 - reach && p[1] <= y1 + reach)
+                || lines.iter().any(|l| segments(l).any(|(a, b)| a[0].min(b[0]) <= x1 + reach && a[0].max(b[0]) >= x0 - reach && a[1].min(b[1]) <= y1 + reach && a[1].max(b[1]) >= y0 - reach));
+            near && lines.iter().any(|l| {
+                if l.pts.len() == 1 {
+                    dist_pt_seg(l.pts[0], from, to) <= radius + reach
+                } else {
+                    segments(l).any(|(a, b)| dist_seg_seg(a, b, from, to) <= radius + reach)
+                }
+            })
+        })
+        .map(|(i, _)| i)
+        .collect()
+}

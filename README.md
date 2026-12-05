@@ -163,6 +163,7 @@ Moving around works like in the xnotes app:
 | **Pen** (P) | Draws in a OneNote pen colour (16, Windows' named colours) or one already used in the note ("In this note"); widths 1, 2, 3, 5, 8, 12 px. The arrow beside the tool opens colours and widths |
 | **Pencil** (Shift+P) | A grey, 70 % opaque pen stroke 1–8 px wide (soft 6B, HB or hard 2H lead), drawn with a paper grain. xnotes has no pencil: on the phone it is a translucent grey pen line. Every such pen stroke from the phone is drawn as pencil too (see below) |
 | **Highlighter** (Shift+H) | Yellow, lime, turquoise, pink, orange or blue at 35 % strength; widths 8, 16, 24, 36 px |
+| **Eraser** (E) | The stroke eraser, as on the phone: wipe over ink and every stroke, shape or tape the circle touches goes whole. Pictures, text boxes and locked items stay. One wipe is one Undo step |
 | **Lasso** (S) | Draw a loop: everything it touches or goes round is selected, like in xnotes (locked items stay out, grouped items come along) |
 | **Text** (T) | Click to start a text box, or into one to change it. Escape or a click outside ends it |
 | **Picture…** (I) | Inserts PNG, JPEG or WebP; so does dropping a picture file. Pictures are stored as PNG, as xnotes does |

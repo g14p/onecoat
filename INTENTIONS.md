@@ -646,3 +646,15 @@ the direction, not current work.
   distance follows the font (table of the phone's fonts: Ubuntu 1.12 em … Source Sans 3 1.42 em
   per font size; Roboto 1.17 em).
 
+
+## 22. Stroke eraser (Dec 5)
+
+- **Request** (Dec 5): "also add a stroke eraser tool to onecoat".
+- **Change (awaiting the owner's test)**: toolbar button **Eraser**, key **E** (changeable in
+  Settings). It works like the phone's eraser in stroke mode (`EraseRule`): every stroke, shape
+  outline or tape its circle touches is removed whole; a dropped colour fill is taken when wiped
+  inside; pictures, text boxes and locked items are never erased. The circle has a 10 px radius
+  on screen at any zoom and is drawn in place of the pointer. OneCoat sweeps the circle along
+  the pointer's path, so a fast wipe can't jump over a thin line. Wiped items vanish at once;
+  the deletion is written when the eraser lifts, as one Undo step (Ctrl+Z brings back the whole
+  wipe). A single click erases under the circle too.

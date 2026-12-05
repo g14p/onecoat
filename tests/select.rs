@@ -4,7 +4,7 @@
 //! the box out. Locked items are never selected; grouped items select together.
 
 use onecoat_viewer::doc::Doc;
-use onecoat_viewer::select::{hit, lasso};
+use onecoat_viewer::select::{erased, hit, lasso};
 use serde_json::{json, Value};
 
 fn page(items: Vec<Value>) -> Doc {
@@ -104,4 +104,38 @@ fn a_pasted_image_gets_a_sensible_size_on_the_page() {
     let r = place_image(3840, 2160, [620.0, 800.0], 1240.0);
     assert!((r[2] - 1240.0 * 0.8).abs() < 1e-9 && (r[2] / r[3] - 3840.0 / 2160.0).abs() < 1e-9, "{r:?}");
     assert!((r[0] + r[2] / 2.0 - 620.0).abs() < 1e-9);
+}
+
+/// The stroke eraser, as on the phone (EraseRule): it takes whole any stroke, shape outline or
+/// tape its circle touches, and never pictures, text boxes or locked items. OneCoat sweeps the
+/// circle along the pointer's path, so a fast swipe cannot jump over a line.
+#[test]
+fn the_stroke_eraser_takes_whole_lines_its_circle_touches() {
+    let d = page(vec![
+        stroke(&[[100.0, 100.0], [300.0, 100.0]], 3.0),                                       // 0: touched mid-line
+        stroke(&[[100.0, 200.0], [300.0, 200.0]], 3.0),                                       // 1: out of reach
+        json!({"kind": "image", "asset": "a.png", "rect": [150, 50, 100, 100]}),              // 2: pictures stay
+        json!({"kind": "text", "pos": [150, 90], "width": 100, "text": "hi", "point_size": 13}), // 3: text stays
+        json!({"kind": "shape", "shape": "rectangle", "start": [180, 90], "end": [220, 400], "stroke_width": 3}), // 4: outline touched
+        json!({"kind": "stroke", "tool": "pen", "locked": true, "config": {"base_width": 3}, "samples": [[190, 105, 0.5], [210, 105, 0.5]]}), // 5: locked
+    ]);
+    let items = &d.note().pages[0].items;
+    assert_eq!(erased(items, d.items(0), [200.0, 100.0], [200.0, 100.0], 12.0), vec![0, 4]);
+    assert!(erased(items, d.items(0), [500.0, 500.0], [500.0, 500.0], 12.0).is_empty());
+}
+
+#[test]
+fn a_fast_eraser_swipe_takes_what_it_passes_over() {
+    let d = page(vec![stroke(&[[200.0, 0.0], [200.0, 400.0]], 3.0)]);
+    let items = &d.note().pages[0].items;
+    assert_eq!(erased(items, d.items(0), [100.0, 200.0], [300.0, 200.0], 5.0), vec![0], "the swipe crosses the line between two samples of the pointer");
+    assert!(erased(items, d.items(0), [100.0, 200.0], [180.0, 200.0], 5.0).is_empty());
+}
+
+#[test]
+fn the_eraser_does_not_empty_a_filled_shape_it_touches_inside() {
+    let d = page(vec![json!({"kind": "shape", "shape": "rectangle", "start": [100, 100], "end": [500, 500], "stroke_width": 3, "fill_rgba": [255, 0, 0, 255]})]);
+    let items = &d.note().pages[0].items;
+    assert!(erased(items, d.items(0), [300.0, 300.0], [300.0, 300.0], 12.0).is_empty(), "inside, away from the outline");
+    assert_eq!(erased(items, d.items(0), [100.0, 300.0], [100.0, 300.0], 12.0), vec![0], "on the outline");
 }

@@ -1221,6 +1221,7 @@ impl App {
                         (Tool::Draw(Kind::Pen), "Pen", "Draw with the pen", Action::Pen),
                         (Tool::Draw(Kind::Pencil), "Pencil", "Draw with the pencil: grey graphite on the paper's grain", Action::Pencil),
                         (Tool::Draw(Kind::Highlighter), "Highlighter", "Mark with the highlighter", Action::Highlighter),
+                        (Tool::Erase, "Eraser", "Stroke eraser: wipe over strokes to remove them whole (pictures and text stay)", Action::Eraser),
                     ] {
                         let tip = format!("{tip} ({})", self.settings.binding(key).label());
                         if ui.selectable_label(self.tool == t, label).on_hover_text(tip).clicked() {
@@ -1901,7 +1902,7 @@ impl App {
                 Some(Gesture::Resize { corner, .. }) => Some(Self::resize_cursor(*corner)),
                 Some(Gesture::Move { .. }) => Some(egui::CursorIcon::Move),
                 Some(_) => None,
-                None if matches!(self.tool, Tool::Draw(_)) => None,
+                None if matches!(self.tool, Tool::Draw(_) | Tool::Erase) => None,
                 None => resp.hover_pos().and_then(|p| match self.handle_under(p) {
                     Some((_, corner, _)) => Some(Self::resize_cursor(corner)),
                     None => self.in_selection(p).then_some(egui::CursorIcon::Move),
@@ -2003,7 +2004,16 @@ impl App {
                         Tool::Lasso => egui::CursorIcon::Crosshair,
                         Tool::Text => egui::CursorIcon::Text,
                         Tool::Draw(_) => egui::CursorIcon::Crosshair,
+                        Tool::Erase => egui::CursorIcon::None,
                     });
+                }
+                // The stroke eraser's circle in place of the pointer.
+                if self.tool == Tool::Erase && (resp.hovered() || matches!(self.gesture, Some(Gesture::Erase { .. }))) {
+                    if let Some(p) = ui.ctx().pointer_latest_pos().filter(|p| area.contains(*p)) {
+                        let r = crate::editor::ERASER_RADIUS as f32;
+                        let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("eraser"))).with_clip_rect(area);
+                        fg.circle(p, r, Color32::from_white_alpha(60), Stroke::new(1.0, Color32::from_gray(90)));
+                    }
                 }
                 if resp.drag_stopped() {
                     view.release(now);
@@ -2122,6 +2132,10 @@ impl App {
                     }
                 }
                 let typing_item = self.typing.as_ref().and_then(|t| t.index.map(|i| (t.page, i)));
+                let erasing = match &self.gesture {
+                    Some(Gesture::Erase { page, taken, .. }) => Some((*page, taken.as_slice())),
+                    _ => None,
+                };
                 let (mv_page, mv_shift) = match &self.gesture {
                     Some(Gesture::Move { page, delta, .. }) => (Some(*page), Vec2::new(delta[0] as f32 * s, delta[1] as f32 * s)),
                     _ => (None, Vec2::ZERO),
@@ -2207,6 +2221,9 @@ impl App {
                     for (ii, item) in page.items.iter().enumerate() {
                         if typing_item == Some((pi, ii)) {
                             continue; // drawn by the text field over it
+                        }
+                        if erasing.is_some_and(|(p, t)| p == pi && t.contains(&ii)) {
+                            continue; // wiped away; deleted when the eraser lifts
                         }
                         // Items being dragged are drawn where they are going.
                         let rect = if mv_page == Some(pi) && sel_page == Some(pi) && sel_items.contains(&ii) { page_rect.translate(mv_shift) } else { page_rect };
@@ -3283,6 +3300,11 @@ impl App {
             self.sel = None;
             return Some(Gesture::Draw { page, points: vec![[c[0], c[1], 0.5]] });
         }
+        if self.tool == Tool::Erase {
+            self.sel = None;
+            let taken = self.erased_at(page, c, c, &[]);
+            return Some(Gesture::Erase { page, last: c, taken });
+        }
         // A picture's corner handle: resize it.
         if let Some((item, corner, rect)) = self.handle_under(at) {
             return Some(Gesture::Resize { page, item, corner, rect });
@@ -3297,13 +3319,13 @@ impl App {
                 Some(Gesture::Lasso { page, points: vec![c] })
             }
             // The hand scrolls; the text tool too, when dragged.
-            Tool::Hand | Tool::Text | Tool::Draw(_) => None,
+            Tool::Hand | Tool::Text | Tool::Draw(_) | Tool::Erase => None,
         }
     }
 
     fn follow_gesture(&mut self, p: Pos2, free: bool) {
         let page = match &self.gesture {
-            Some(Gesture::Lasso { page, .. } | Gesture::Move { page, .. } | Gesture::Resize { page, .. } | Gesture::Draw { page, .. }) => *page,
+            Some(Gesture::Lasso { page, .. } | Gesture::Move { page, .. } | Gesture::Resize { page, .. } | Gesture::Draw { page, .. } | Gesture::Erase { page, .. }) => *page,
             None => return,
         };
         let c = self.to_page(page, p);
@@ -3315,6 +3337,14 @@ impl App {
             }),
             _ => None,
         };
+        if let Some(Gesture::Erase { last, taken, .. }) = &self.gesture {
+            let more = self.erased_at(page, *last, c, taken);
+            if let Some(Gesture::Erase { last, taken, .. }) = &mut self.gesture {
+                *last = c;
+                taken.extend(more);
+            }
+            return;
+        }
         match &mut self.gesture {
             Some(Gesture::Lasso { points, .. }) => {
                 if points.last().is_none_or(|l| (l[0] - c[0]).hypot(l[1] - c[1]) >= min_step) {
@@ -3329,6 +3359,7 @@ impl App {
                 }
             }
             Some(Gesture::Move { from, delta, .. }) => *delta = [c[0] - from[0], c[1] - from[1]],
+            Some(Gesture::Erase { .. }) => {}
             Some(Gesture::Resize { corner, rect, .. }) => {
                 if let Some(o) = original {
                     *rect = crate::select::resize(o, *corner, c, !free);
@@ -3352,6 +3383,12 @@ impl App {
                     self.add_stroke(page, kind, &points);
                 }
             }
+            Gesture::Erase { page, taken, .. } => {
+                if !taken.is_empty() {
+                    let ops = crate::editor::delete_ops(doc, page, &taken);
+                    self.edit(ops);
+                }
+            }
             Gesture::Move { page, delta, .. } => {
                 if delta[0].abs() + delta[1].abs() > 1e-3 {
                     if let Some(sel) = self.sel.clone() {
@@ -3369,6 +3406,15 @@ impl App {
                 }
             }
         }
+    }
+
+    /// What the stroke eraser takes on [page] sweeping from [from] to [to] (content px), leaving
+    /// out what it has [already] taken.
+    fn erased_at(&self, page: usize, from: [f64; 2], to: [f64; 2], already: &[usize]) -> Vec<usize> {
+        let Some(shown) = self.open.as_ref() else { return vec![] };
+        let Some(p) = shown.note.pages.get(page) else { return vec![] };
+        let r = crate::editor::ERASER_RADIUS / self.scale as f64;
+        crate::select::erased(&p.items, shown.session.doc().items(page), from, to, r).into_iter().filter(|i| !already.contains(i)).collect()
     }
 
     /// Put down a stroke drawn with [kind] through [points] on [page], over everything on it.
@@ -3438,6 +3484,13 @@ impl App {
         let is_text = |i: usize| matches!(p.items.get(i), Some(Item::Text(_)));
         let p_canvas = shown.note.canvas;
         match (self.tool, hit) {
+            (Tool::Erase, _) => {
+                let taken = self.erased_at(page, c, c, &[]);
+                if !taken.is_empty() {
+                    let ops = crate::editor::delete_ops(shown.session.doc(), page, &taken);
+                    self.edit(ops);
+                }
+            }
             (Tool::Draw(kind), _) => {
                 if !double {
                     self.add_stroke(page, kind, &[[c[0], c[1], 0.5]]); // a dot
@@ -3541,7 +3594,7 @@ impl App {
     fn run(&mut self, a: Action, ctx: &egui::Context) {
         let has_note = self.open.is_some();
         match a {
-            Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter => {
+            Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser => {
                 self.commit_typing();
                 self.tool = match a {
                     Action::Hand => Tool::Hand,
@@ -3549,6 +3602,7 @@ impl App {
                     Action::Pen => Tool::Draw(Kind::Pen),
                     Action::Pencil => Tool::Draw(Kind::Pencil),
                     Action::Highlighter => Tool::Draw(Kind::Highlighter),
+                    Action::Eraser => Tool::Erase,
                     _ => Tool::Text,
                 };
             }

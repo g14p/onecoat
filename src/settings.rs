@@ -35,10 +35,11 @@ pub enum Action {
     Pen,
     Pencil,
     Highlighter,
+    Eraser,
 }
 
 impl Action {
-    pub const ALL: [Action; 24] = [
+    pub const ALL: [Action; 25] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -63,6 +64,7 @@ impl Action {
         Action::Pen,
         Action::Pencil,
         Action::Highlighter,
+        Action::Eraser,
     ];
 
     /// Its name in settings.json.
@@ -92,6 +94,7 @@ impl Action {
             Action::Pen => "pen",
             Action::Pencil => "pencil",
             Action::Highlighter => "highlighter",
+            Action::Eraser => "eraser",
         }
     }
 
@@ -122,6 +125,7 @@ impl Action {
             Action::Pen => "Pen",
             Action::Pencil => "Pencil",
             Action::Highlighter => "Highlighter",
+            Action::Eraser => "Stroke eraser",
         }
     }
 
@@ -153,6 +157,7 @@ impl Action {
             Action::Pen => k(Key::P),
             Action::Pencil => Binding { key: Key::P, ctrl: false, shift: true, alt: false },
             Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false },
+            Action::Eraser => k(Key::E),
         }
     }
 
