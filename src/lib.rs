@@ -48,3 +48,6 @@ pub mod templatework;
 pub mod create;
 pub mod finder;
 pub mod flow;
+pub mod flowfonts;
+pub mod flowlayout;
+pub mod flowpaint;
