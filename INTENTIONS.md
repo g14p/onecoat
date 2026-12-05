@@ -927,7 +927,8 @@ the direction, not current work.
     alone is kept: `cross` = 0.48 (1 was 0.18.0). Measured against a single line, a crossing now
     darkens 70 % as much as before (66 % in the deposit model), and stays clearly visible.
   - Card and processor draw it the same (within 2/255).
-- **Two different strokes** (the owner: "yep thats okay for now build it", only with the card):
+- **Two different strokes** (the owner: "yep thats okay for now build it"; first only with the
+  card in 0.19.0, on the processor too since 0.20.0, see 36):
   - With "Use GPU for strokes" on, pencil strokes drawn one after another on a page are
     composited together on the card. It draws them laid over each other as usual and the
     darkest per pixel, and keeps `BETWEEN` = 0.3 of what layering adds over the darkest.
@@ -942,5 +943,15 @@ the direction, not current work.
 
 - **Request** (Dec 5): "but in the release after that gpu has to render the same appearance as
   cpu."
-- **Planned** for 0.20.0: the processor composites overlapping pencil strokes the same way, so
-  with the setting on or off a page looks the same.
+- **Change (awaiting the owner's test)**, 0.20.0:
+  - Overlapping pencil strokes are composited on the processor (`src/layering.rs`), whoever
+    drew the strokes. 0.19's compositing on the card is gone. So the overlap of two strokes
+    darkens 30 % less with the setting on *and* off.
+  - Every pencil image now lies on whole pixels, so the strokes of a cluster share one grid.
+  - Pencil strokes drawn one after another form a run; within it, strokes whose images overlap
+    (directly or through others) form a cluster, drawn as one image. Anything else drawn
+    between them ends the run.
+  - A cluster is made about 0.1 s after its strokes' images arrive, one page a frame. Until
+    then, and while a stroke of it is moved, erased or resized, its strokes are drawn plainly.
+  - Checked: the same note shown with the setting on and off is pixel-identical (only the clock
+    in the status line differs).

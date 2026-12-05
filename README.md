@@ -111,6 +111,9 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
   cores in about 50 ms at 100 % and half a second at 400 %; past 400 % the strokes are
   magnified rather than rebuilt, since their finest grain is half a content px. After an edit,
   only the strokes it changed are built again, so a stroke just put down has its grain at once.
+  Where pencil crosses itself or two pencil strokes overlap, it darkens 30 % less than plain
+  layering would (the owner found it too dark); overlapping strokes are composited into one image
+  (`src/layering.rs`).
   With Settings → **Use GPU for strokes** on, the graphics card draws the pencil's pixels
   (`src/gpupencil.rs`, the same image within 2/255; `examples/gpucheck.rs` compares them).
 * **PDFs:** notes made on a PDF show its pages under the ink. The pages are rendered by

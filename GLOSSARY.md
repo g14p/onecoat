@@ -61,5 +61,6 @@ is updated.
 | **plan** (of a pencil stroke) | What is worked out once per stroke before its pixels are drawn: its centre line's segments, its image's size and place, the look's numbers. The processor or the card then draws the pixels from it. | |
 | **fallback** | When the card cannot draw a stroke, OneCoat draws it on the processor instead, for the rest of the session, without crashing. | |
 | **crossing darkening** | How much darker a pencil line gets where it crosses itself (two passes of the lead). Since Dec 5: 30 % less than in 0.18.0 (`cross` in pencil.rs). | Two different strokes overlapping (their images laid over each other). |
-| **compositing** | Laying the images of several strokes over each other into one picture. For overlapping pencil strokes OneCoat does it on the card (with "Use GPU for strokes") so overlaps darken 30 % less. | |
+| **compositing** | Laying the images of several strokes over each other into one picture. For overlapping pencil strokes OneCoat does it on the processor, whoever drew the strokes, so overlaps darken 30 % less and the page looks the same with "Use GPU for strokes" on or off. | |
+| **cluster** | Pencil strokes of one run whose images overlap, directly or through others: drawn as one composited image. | |
 | **run** (of pencil strokes) | Pencil strokes of a page drawn directly one after another, with nothing else between them: they are composited together. | |

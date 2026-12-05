@@ -677,6 +677,8 @@ fn plan(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels: 
         let area = (x1 - x0) * (y1 - y0);
         px = px.max((area / max_pixels as f32).sqrt() * 1.01);
     }
+    // On whole pixels of px, so the images of overlapping strokes share one grid (layering.rs).
+    let (x0, y0) = ((x0 / px).floor() * px, (y0 / px).floor() * px);
     let width = (((x1 - x0) / px).ceil() as usize).max(1);
     let height = (((y1 - y0) / px).ceil() as usize).max(1);
     let pr = |k: usize| r.pressure.get(k).copied().unwrap_or(0.5);
