@@ -876,3 +876,15 @@ the direction, not current work.
   - Defaults: `hand` 225° (up-left, the owner's left-handed hold), `lean` 0.8. It works in both
     models.
 - **Open**: a Settings choice (left- or right-handed, or the angle) if the owner wants one.
+
+## 33. Little pressure, a thinner line (Dec 5)
+
+- **Request** (Dec 5): "a pencil that has not a lot of pressure is likely giving a thinner line
+  then in your example. Build this into the aspects and make it so".
+- **Change (awaiting the owner's test)**:
+  - Aspect 5 in PENCIL_MODEL.md.
+  - The line's half width is × (0.45 + 0.75 × pressure^0.7) in both models. That is 0.45 at no
+    pressure, 0.91 at a mouse's 0.5, 1.2 at full; before it was 0.8 → 1.2.
+  - A mouse's lines are a little thinner than before (0.91 instead of 1.0).
+  - The image round a stroke now reaches 2.15 half widths, so the frayed edge of the tilted lead
+    is never cut off.

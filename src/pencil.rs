@@ -253,6 +253,12 @@ pub struct Look {
     pub hand: f32,
     /// How much the tilt shows (0: both edges alike).
     pub lean: f32,
+    /// How wide the line is (times its half width) at no pressure and at full pressure, and how
+    /// it grows between: lightly only the tip of the lead touches; pressing sinks it into the
+    /// soft paper so more of its cone touches (width ~ pressure^[width_power]).
+    pub thin: f32,
+    pub thick: f32,
+    pub width_power: f32,
 }
 
 impl Default for Look {
@@ -304,6 +310,9 @@ impl Default for Look {
             shadow: 1.2,
             hand: 225.0,
             lean: 0.8,
+            thin: 0.45,
+            thick: 1.2,
+            width_power: 0.7,
         }
     }
 }
@@ -583,7 +592,9 @@ fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels:
         return None;
     }
     let px = if px.is_finite() && px > 0.0 { px } else { 1.0 };
-    let reach = |h: f32| h * 1.3 + px;
+    // As far as graphite can reach from the centre line: the frayed edge of a tilted lead, at
+    // full pressure (1.75 × 1.2 half widths, see [Look::thick] and [tilted]).
+    let reach = |h: f32| h * 2.15 + px;
     let hmax = r.half.iter().cloned().fold(0.0f32, f32::max).max(0.3);
     // Room round the line for the dent's soft spread (two blurs of its radius).
     let pad = if look.dent > 0.0 { 2.0 * hmax * look.dent_spread + px } else { 0.0 };
@@ -633,7 +644,7 @@ fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels:
     }
     let shade = Shade::new(r, px, look, arc, lifted);
     let mut alpha = vec![0u8; width * height];
-    let frame = Frame { segs: &segs, x0, y0, px, width, gap: 3.0 * reach(hmax) };
+    let frame = Frame { segs: &segs, x0, y0, px, width, gap: 3.0 * (hmax * 1.3 + px) };
     let work = |b: usize, rows: &mut [u8], buf: &mut Buf| frame.band(b, &in_band[b], rows, buf, &shade);
     let threads = if width * height < ALONE { 1 } else { std::thread::available_parallelism().map_or(1, |t| t.get()).min(bands) };
     if threads <= 1 {
@@ -923,7 +934,7 @@ impl Shade {
         let (a0, a1) = (self.along[k], self.along[k + 1]);
         let (wide, ends) = (a0[0] + (a1[0] - a0[0]) * f, a0[1] + (a1[1] - a0[1]) * f);
         let p = p.clamp(0.0, 1.0);
-        let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
+        let h = half.max(0.3) * (l.thin + (l.thick - l.thin) * p.powf(l.width_power)) * wide;
         let r = d / h;
         // The load across the lead's face: full in its flat middle, falling off at its edge (and a
         // little beyond, where it only brushes the tallest fibres): sharply on the crisp side,
@@ -975,9 +986,9 @@ impl Shade {
         let f = u - k as f32;
         let (a0, a1) = (self.along[k], self.along[k + 1]);
         let (wide, ends) = (a0[0] + (a1[0] - a0[0]) * f, a0[1] + (a1[1] - a0[1]) * f);
-        // Pressing harder lays the lead flatter: a little wider and much darker.
+        // Pressing harder sinks the lead into the paper: wider, and much darker.
         let p = p.clamp(0.0, 1.0);
-        let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
+        let h = half.max(0.3) * (l.thin + (l.thick - l.thin) * p.powf(l.width_power)) * wide;
         let mut r = d / h;
         let fz = l.fleck_size / TEXEL;
         if l.fuzz > 0.0 && r > 0.5 && r < 1.6 + l.fuzz {

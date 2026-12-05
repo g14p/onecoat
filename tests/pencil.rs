@@ -267,12 +267,12 @@ fn a_tilted_lead_frays_the_edge_towards_the_hand_only() {
         let look = Look { physical, ..Look::default() };
         let c = looked([0.0, 100.0], [400.0, 100.0], 8.0, 0.5, 0.25, &look);
         let row = |dy: f32| mean(&(600..1000).map(|i| at(&c, i as f32 * 0.25, 100.0 + dy)).collect::<Vec<_>>());
-        let (north, south) = (row(-4.4), row(4.4));
+        let (north, south) = (row(-3.9), row(3.9));
         assert!(north > south + 0.08, "frayed above, crisp below ({physical}): {north} against {south}");
         // A line drawn the other way has the same sides: the hand doesn't move.
         let c = looked([400.0, 100.0], [0.0, 100.0], 8.0, 0.5, 0.25, &look);
         let row = |dy: f32| mean(&(600..1000).map(|i| at(&c, i as f32 * 0.25, 100.0 + dy)).collect::<Vec<_>>());
-        assert!(row(-4.4) > row(4.4) + 0.08, "the same sides drawn leftwards ({physical})");
+        assert!(row(-3.9) > row(3.9) + 0.08, "the same sides drawn leftwards ({physical})");
     }
 }
 

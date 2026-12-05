@@ -61,6 +61,9 @@ fn main() {
             "shadow" => look.shadow = f,
             "hand" => look.hand = f,
             "lean" => look.lean = f,
+            "thin" => look.thin = f,
+            "thick" => look.thick = f,
+            "width_power" => look.width_power = f,
             _ => panic!("unknown {k}"),
         }
     }

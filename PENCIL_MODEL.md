@@ -11,6 +11,7 @@ here, then compared with what research says, then how OneCoat's **deposit model*
 | 1 | The shape and bump map of the paper | Paper is a landscape of tiny mountains (the **tooth**) with **fibres** lying on it. It decides *where* graphite can land. |
 | 2 | The colour of the pencil | The graphite's own grey, and how much light it lets through. Graphite also shines a little (**sheen**). |
 | 3 | The pressure: only mountain tops, or the valleys too | The **load** sets how deep the lead reaches into the landscape. Light: only the peaks take graphite, so the line is grainy. Hard: the lead reaches the valleys too, so the line is darker *and* more even. |
+| 5 | Little pressure gives a thinner line (the owner, Dec 5) | Lightly, only the tip of the lead touches. Pressing sinks it into the soft paper, so more of its cone touches and the line widens. |
 | 4 | A stroke crossing itself, especially in a new direction, puts a lot of new graphite on the mountains | A lead wears graphite mostly onto the **faces** of the bumps that face its motion. A pass the same way meets faces already covered; a pass in a new direction meets bare faces, so it darkens more. |
 
 ## What research says
@@ -86,6 +87,12 @@ Not modelled yet:
     up-left, for a left-hander; `lean` 0.8). On the side away from the hand the lead's worn flat
     gives a crisp edge; on the hand's side its rounded flank brushes further out with less load,
     touching only the peaks, so the edge frays.
+
+12. **Width with pressure** (aspect 5): half width × (0.45 + 0.75 × pressure^0.7). That is
+    0.45 at no pressure, 0.73 at a quarter, 0.91 at a mouse's half, 1.2 at full. A cone sunk
+    into a soft layer touches a circle growing about as the square root of the load, and the
+    lead's worn flat adds a little. 0.7 lies between the two. It applies in both models. (Before:
+    0.8 → 1.2, linear.)
 
 ## Trade-off seen in the comparison
 
