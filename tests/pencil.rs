@@ -4,7 +4,7 @@
 //! (mip-mapped) when zoomed out.
 
 use onecoat_viewer::note::Stroke;
-use onecoat_viewer::pencil::{is_pencil, pencil_coverage, Grain, PERIOD};
+use onecoat_viewer::pencil::{is_pencil, pencil_coverage, pencil_coverage_with, Grain, Look, PERIOD};
 
 fn pen(rgba: [u8; 4], width: f64) -> Stroke {
     Stroke { rgba, base_width: width, samples: vec![[0.0, 0.0, 1.0], [50.0, 0.0, 1.0]], ..Default::default() }
@@ -80,13 +80,18 @@ fn line(from: [f64; 2], to: [f64; 2], width: f64) -> onecoat_viewer::ink::Covera
 
 /// A straight pencil line pressed [p] hard, built at [px] content px a pixel.
 fn pressed(from: [f64; 2], to: [f64; 2], width: f64, p: f64, px: f32) -> onecoat_viewer::ink::Coverage {
+    looked(from, to, width, p, px, &Look::default())
+}
+
+/// A straight pencil line, as [pressed], drawn with [look].
+fn looked(from: [f64; 2], to: [f64; 2], width: f64, p: f64, px: f32, look: &Look) -> onecoat_viewer::ink::Coverage {
     let n = 200;
     let samples = (0..=n).map(|i| {
         let t = i as f64 / n as f64;
         [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, p]
     });
     let s = Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: width, pressure_enabled: false, samples: samples.collect(), ..Default::default() };
-    pencil_coverage(&onecoat_viewer::ink::ribbon(&s), px).unwrap()
+    pencil_coverage_with(&onecoat_viewer::ink::ribbon(&s), px, look).unwrap()
 }
 
 fn at(c: &onecoat_viewer::ink::Coverage, x: f32, y: f32) -> f32 {
@@ -112,7 +117,8 @@ fn likeness(c: &onecoat_viewer::ink::Coverage, pts: &[[f32; 2]], step: [f32; 2])
 
 #[test]
 fn graphite_is_dense_in_the_middle_and_thin_at_the_edges() {
-    let c = line([0.0, 100.0], [400.0, 100.0], 8.0);
+    // Upright (no tilt), both edges alike.
+    let c = looked([0.0, 100.0], [400.0, 100.0], 8.0, 0.5, 0.25, &Look { lean: 0.0, ..Look::default() });
     let row = |dy: f32| mean(&(600..1000).map(|i| at(&c, i as f32 * 0.25, 100.0 + dy)).collect::<Vec<_>>());
     let (mid, edge) = (row(0.0), (row(3.4) + row(-3.4)) / 2.0);
     assert!(mid > 0.5, "a dense core (at a mouse's pressure, the look the owner approved): {mid}");
@@ -252,4 +258,20 @@ fn a_huge_stroke_still_being_drawn_is_built_coarser_to_stay_quick() {
     let c = onecoat_viewer::pencil::pencil_coverage_wet(&r, 0.25, 4_000_000).unwrap();
     assert!(c.width * c.height <= 4_100_000, "{} pixels", c.width * c.height);
     assert!(c.px > 0.25);
+}
+
+#[test]
+fn a_tilted_lead_frays_the_edge_towards_the_hand_only() {
+    // The hand up-left (a left-hander's hold): a line to the right frays above, is crisp below.
+    for physical in [false, true] {
+        let look = Look { physical, ..Look::default() };
+        let c = looked([0.0, 100.0], [400.0, 100.0], 8.0, 0.5, 0.25, &look);
+        let row = |dy: f32| mean(&(600..1000).map(|i| at(&c, i as f32 * 0.25, 100.0 + dy)).collect::<Vec<_>>());
+        let (north, south) = (row(-4.4), row(4.4));
+        assert!(north > south + 0.08, "frayed above, crisp below ({physical}): {north} against {south}");
+        // A line drawn the other way has the same sides: the hand doesn't move.
+        let c = looked([400.0, 100.0], [0.0, 100.0], 8.0, 0.5, 0.25, &look);
+        let row = |dy: f32| mean(&(600..1000).map(|i| at(&c, i as f32 * 0.25, 100.0 + dy)).collect::<Vec<_>>());
+        assert!(row(-4.4) > row(4.4) + 0.08, "the same sides drawn leftwards ({physical})");
+    }
 }
