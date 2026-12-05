@@ -27,7 +27,7 @@ pub const TEXEL: f32 = 0.15;
 
 pub struct Tooth {
     /// Per level: (side, texels of [height, slope x, slope y]).
-    levels: Vec<(usize, Vec<[f32; 3]>)>,
+    pub(crate) levels: Vec<(usize, Vec<[f32; 3]>)>,
     /// Per level: the spread (standard deviation) of the height left there, 1 at level 0.
     spreads: Vec<f32>,
 }
@@ -35,9 +35,9 @@ pub struct Tooth {
 /// Which levels a pixel reads, and how it blends them.
 #[derive(Clone, Copy)]
 pub struct ToothLod {
-    l0: usize,
-    l1: usize,
-    t: f32,
+    pub(crate) l0: usize,
+    pub(crate) l1: usize,
+    pub(crate) t: f32,
     /// The spread of the height left at this footprint (1 at full detail, less zoomed out).
     pub spread: f32,
 }

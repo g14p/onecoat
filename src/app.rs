@@ -250,6 +250,11 @@ pub struct App {
     wet_worker: crate::inkwork::WetWorker,
     wet: Wet,
     ink_gen: u64,
+    /// Shapes the ink worker finished, not yet turned into textures (pencil for the graphics card
+    /// is drawn a few at a time, so a frame never waits long).
+    ink_pending: std::collections::VecDeque<crate::inkwork::Done>,
+    /// Strokes drawn on the graphics card ("Use GPU for strokes").
+    gpu: crate::gpupencil::GpuStrokes,
     /// Touchpad pinches, where the window system reports them (see pinch.rs).
     pinch: Option<(std::sync::mpsc::Receiver<crate::pinch::PinchEvent>, crate::pinch::Pinch)>,
     // --- editing ---
@@ -508,6 +513,8 @@ impl App {
                 crate::inkwork::InkWorker::start(move || c.request_repaint())
             },
             ink_gen: 0,
+            ink_pending: Default::default(),
+            gpu: Default::default(),
             pinch: {
                 let c = cc.egui_ctx.clone();
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
@@ -1052,6 +1059,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
+        self.gpu.set_gl(frame.gl());
         if self.changed.swap(false, Ordering::SeqCst) {
             self.refresh(ctx);
         }
@@ -1188,6 +1196,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.commit_typing();
         self.save_now();
+        self.gpu.destroy();
     }
 }
 
@@ -2216,7 +2225,8 @@ impl App {
                 // Stroke shapes: ask for them when the note or the zoom step changes, nearest pages
                 // first; collect what the worker has finished.
                 let px = quarter_octave(1.0 / (s * ppp));
-                wet_step(&mut self.wet, &self.wet_worker, &self.gesture, self.tool, &self.brushes, px, ui.ctx());
+                let gpu_on = self.gpu.usable(self.settings.gpu_strokes);
+                wet_step(&mut self.wet, &self.wet_worker, &self.gesture, self.tool, &self.brushes, px, ui.ctx(), &mut self.gpu, gpu_on);
                 // While zooming the shapes made for the zoom before are scaled; new ones once it rests.
                 if shown.ink_px != px && (!zooming || shown.ink_px == 0.0) {
                     shown.ink_px = px;
@@ -2236,14 +2246,44 @@ impl App {
                         shown.aa[p].get(i).is_some_and(|a| a.as_ref().is_some_and(|(bp, _)| *bp == px)) || matches!(shown.cov.get(&(p, i)), Some(Some((bp, _, _))) if *bp == px)
                     };
                     let order = pages.into_iter().flat_map(|p| (0..shown.ink[p].len()).map(move |i| (p, i))).filter(|(p, i)| shown.ink[*p][*i].is_some() && !built(*p, *i)).collect();
-                    self.ink_worker.submit(crate::inkwork::Job { gen: self.ink_gen, px, ribbons: shown.ink.clone(), translucent: shown.translucent.clone(), pencil: shown.pencil.clone(), order });
+                    self.ink_worker.submit(crate::inkwork::Job { gen: self.ink_gen, px, ribbons: shown.ink.clone(), translucent: shown.translucent.clone(), pencil: shown.pencil.clone(), order, gpu: gpu_on });
                 }
-                for d in self.ink_worker.finished() {
+                self.ink_pending.extend(self.ink_worker.finished());
+                // The card draws pencil a few strokes a frame (each is read back at once).
+                let budget = Instant::now() + Duration::from_millis(8);
+                let mut gpu_failed = false;
+                while let Some(d) = self.ink_pending.pop_front() {
+                    if matches!(d.built, crate::inkwork::Built::Plan(_)) && Instant::now() > budget {
+                        self.ink_pending.push_front(d);
+                        ui.ctx().request_repaint();
+                        break;
+                    }
                     if d.gen < shown.first_gen || d.page >= shown.aa.len() || d.item >= shown.aa[d.page].len() || d.gen < shown.page_gen[d.page] {
                         continue; // made for a note shown before, or for the page before an edit
                     }
                     match d.built {
                         crate::inkwork::Built::Mesh(m) => shown.aa[d.page][d.item] = Some((d.px, m)),
+                        crate::inkwork::Built::Plan(plan) => {
+                            let rgba = match shown.note.pages.get(d.page).and_then(|p| p.items.get(d.item)) {
+                                Some(Item::Stroke(st)) => st.rgba,
+                                _ => [0x45, 0x45, 0x45, 179],
+                            };
+                            let (rgb, opacity) = ([rgba[0], rgba[1], rgba[2]], crate::pencil::shown_opacity(rgba[3]));
+                            let image = match self.gpu.draw(&plan, rgb, opacity) {
+                                Some(image) => image,
+                                None => {
+                                    // The card failed: this one on the processor, the rest rebuilt.
+                                    gpu_failed = true;
+                                    crate::pencil::pencil_rgba(&plan.raster(), rgb, opacity)
+                                }
+                            };
+                            let [w, h] = plan.size();
+                            let (x0, y0, ppx) = plan.place();
+                            let pixels: Vec<Color32> = image.into_iter().map(|[r, g, b, a]| Color32::from_rgba_premultiplied(r, g, b, a)).collect();
+                            let tex = ui.ctx().load_texture(format!("ink-{}-{}", d.page, d.item), egui::ColorImage::new([w, h], pixels), egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR });
+                            let area = Rect::from_min_size(Pos2::new(x0, y0), Vec2::new(w as f32 * ppx, h as f32 * ppx));
+                            shown.cov.insert((d.page, d.item), Some((d.px, tex, area)));
+                        }
                         crate::inkwork::Built::Coverage(c) => {
                             // Pencil carries its own colour and the pressed paper's light and
                             // shadow; other translucent ink is a white mask tinted when drawn.
@@ -2260,6 +2300,12 @@ impl App {
                             shown.cov.insert((d.page, d.item), Some((d.px, tex, area)));
                         }
                     }
+                }
+                if gpu_failed {
+                    // Plans waiting for the card are built again as images, by the worker.
+                    self.ink_pending.retain(|d| !matches!(d.built, crate::inkwork::Built::Plan(_)));
+                    shown.ink_px = 0.0;
+                    ui.ctx().request_repaint();
                 }
                 for done in self.templates.finished() {
                     if shown.tpl_asked.get(&done.page) == Some(&done.key) {
@@ -3275,7 +3321,7 @@ impl Wet {
 /// Each frame: send the pencil stroke being drawn to be built when it has new points, and take
 /// the newest build.
 #[allow(clippy::too_many_arguments)]
-fn wet_step(wet: &mut Wet, worker: &crate::inkwork::WetWorker, gesture: &Option<Gesture>, tool: Tool, brushes: &[Brush], px: f32, ctx: &egui::Context) {
+fn wet_step(wet: &mut Wet, worker: &crate::inkwork::WetWorker, gesture: &Option<Gesture>, tool: Tool, brushes: &[Brush], px: f32, ctx: &egui::Context, gpu: &mut crate::gpupencil::GpuStrokes, gpu_on: bool) {
     match gesture {
         Some(Gesture::Draw { page, points }) if tool == Tool::Draw(Kind::Pencil) => {
             if !wet.drawing || points.len() < wet.sent || *page != wet.page {
@@ -3290,7 +3336,7 @@ fn wet_step(wet: &mut Wet, worker: &crate::inkwork::WetWorker, gesture: &Option<
                 if let Some(st) = wet_item(&brushes[Kind::Pencil as usize], points) {
                     wet.rgb = [st.rgba[0], st.rgba[1], st.rgba[2]];
                     wet.opacity = crate::pencil::shown_opacity(st.rgba[3]);
-                    worker.submit(crate::inkwork::WetJob { id: wet.stroke, points: points.len(), ribbon: ink::ribbon(&st), px });
+                    worker.submit(crate::inkwork::WetJob { id: wet.stroke, points: points.len(), ribbon: ink::ribbon(&st), px, gpu: gpu_on });
                 }
                 wet.sent = points.len();
             }
@@ -3299,11 +3345,18 @@ fn wet_step(wet: &mut Wet, worker: &crate::inkwork::WetWorker, gesture: &Option<
     }
     if let Some(d) = worker.finished() {
         if d.id == wet.stroke && wet.shown.as_ref().is_none_or(|s| s.0 <= d.points) {
-            let c = d.coverage;
-            let pixels: Vec<Color32> = crate::pencil::pencil_rgba(&c, wet.rgb, wet.opacity).into_iter().map(|[r, g, b, a]| Color32::from_rgba_premultiplied(r, g, b, a)).collect();
-            let image = egui::ColorImage::new([c.width, c.height], pixels);
+            let (rgba, [w, h], (x0, y0, cpx)) = match d.built {
+                crate::inkwork::Built::Plan(plan) => {
+                    let rgba = gpu.draw(&plan, wet.rgb, wet.opacity).unwrap_or_else(|| crate::pencil::pencil_rgba(&plan.raster(), wet.rgb, wet.opacity));
+                    (rgba, plan.size(), plan.place())
+                }
+                crate::inkwork::Built::Coverage(c) => (crate::pencil::pencil_rgba(&c, wet.rgb, wet.opacity), [c.width, c.height], (c.x0, c.y0, c.px)),
+                crate::inkwork::Built::Mesh(_) => return,
+            };
+            let pixels: Vec<Color32> = rgba.into_iter().map(|[r, g, b, a]| Color32::from_rgba_premultiplied(r, g, b, a)).collect();
+            let image = egui::ColorImage::new([w, h], pixels);
             let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
-            let area = Rect::from_min_size(Pos2::new(c.x0, c.y0), Vec2::new(c.width as f32 * c.px, c.height as f32 * c.px));
+            let area = Rect::from_min_size(Pos2::new(x0, y0), Vec2::new(w as f32 * cpx, h as f32 * cpx));
             let tex = match wet.shown.take() {
                 Some((_, mut tex, _)) => {
                     tex.set(image, options);
@@ -4390,6 +4443,15 @@ impl App {
                 ui.add_space(8.0);
                 ui.heading("Scrolling");
                 changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text("scroll speed").suffix("×").fixed_decimals(2)).changed();
+                ui.add_space(8.0);
+                ui.heading("Drawing");
+                changed |= ui
+                    .checkbox(&mut self.settings.gpu_strokes, "Use GPU for strokes")
+                    .on_hover_text("Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.")
+                    .changed();
+                if let Some(why) = self.gpu.failed() {
+                    ui.label(egui::RichText::new(format!("The graphics card could not draw strokes, so they are drawn on the processor until OneCoat restarts ({why}).")).color(Color32::from_gray(90)));
+                }
                 ui.add_space(8.0);
                 ui.heading("Debug");
                 changed |= ui.checkbox(&mut self.settings.debug, "Debug mode").on_hover_text("Log input and frame times on the terminal, and tune the smoothing below").changed();

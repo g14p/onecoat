@@ -135,7 +135,7 @@ fn main() {
     let yes = Arc::new(vec![Arc::new(vec![true; n])]);
     for (gen, &zoom) in zooms.iter().enumerate() {
         let t = Instant::now();
-        worker.submit(Job { gen: gen as u64 + 1, px: 1.0 / zoom, ribbons: pages.clone(), translucent: yes.clone(), pencil: yes.clone(), order: (0..n).map(|i| (0, i)).collect() });
+        worker.submit(Job { gen: gen as u64 + 1, px: 1.0 / zoom, ribbons: pages.clone(), translucent: yes.clone(), pencil: yes.clone(), order: (0..n).map(|i| (0, i)).collect(), gpu: false });
         let mut got = 0;
         while got < n {
             got += worker.finished().into_iter().filter(|d| d.gen == gen as u64 + 1).count();

@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 pub enum Built {
     Mesh(AaMesh),
     Coverage(Coverage),
+    /// A pencil stroke for the graphics card to draw (see gpupencil.rs).
+    Plan(Box<crate::pencil::Plan>),
 }
 
 /// Per page, per item; each page shared on its own, so an edit replaces only the pages it touched.
@@ -27,6 +29,8 @@ pub struct Job {
     /// Drawn as pencil: graphite (pencil.rs), never finer than [crate::pencil::FINEST].
     pub pencil: Pages<bool>,
     pub order: Vec<(usize, usize)>,
+    /// Pencil is drawn on the graphics card: only its [crate::pencil::Plan] is made here.
+    pub gpu: bool,
 }
 
 pub struct Done {
@@ -112,7 +116,8 @@ fn build(job: &Job, page: usize, item: usize) -> Option<Built> {
     let r = job.ribbons.get(page)?.get(item)?.as_ref()?;
     let flag = |of: &Pages<bool>| of.get(page).and_then(|p| p.get(item)).copied().unwrap_or(false);
     if flag(&job.pencil) {
-        crate::pencil::pencil_coverage(r, job.px.max(crate::pencil::FINEST)).map(Built::Coverage)
+        let plan = crate::pencil::pencil_plan(r, job.px.max(crate::pencil::FINEST))?;
+        Some(if job.gpu { Built::Plan(Box::new(plan)) } else { Built::Coverage(plan.raster()) })
     } else if flag(&job.translucent) {
         coverage(r, job.px).map(Built::Coverage)
     } else {
@@ -127,12 +132,15 @@ pub struct WetJob {
     pub points: usize,
     pub ribbon: Ribbon,
     pub px: f32,
+    /// Drawn on the graphics card: only its plan is made here.
+    pub gpu: bool,
 }
 
 pub struct WetDone {
     pub id: u64,
     pub points: usize,
-    pub coverage: Coverage,
+    /// A coverage image, or a plan for the graphics card.
+    pub built: Built,
 }
 
 /// Builds the pencil stroke being drawn, as graphite, on its own thread, so the window shows it
@@ -158,8 +166,9 @@ impl WetWorker {
                     while let Ok(newer) = rx.try_recv() {
                         job = newer;
                     }
-                    let Some(coverage) = crate::pencil::pencil_coverage_wet(&job.ribbon, job.px.max(crate::pencil::FINEST), WET_PIXELS) else { continue };
-                    if tx.send(WetDone { id: job.id, points: job.points, coverage }).is_err() {
+                    let Some(plan) = crate::pencil::pencil_plan_wet(&job.ribbon, job.px.max(crate::pencil::FINEST), WET_PIXELS) else { continue };
+                    let built = if job.gpu { Built::Plan(Box::new(plan)) } else { Built::Coverage(plan.raster()) };
+                    if tx.send(WetDone { id: job.id, points: job.points, built }).is_err() {
                         return;
                     }
                     progress();

@@ -888,3 +888,39 @@ the direction, not current work.
   - A mouse's lines are a little thinner than before (0.91 instead of 1.0).
   - The image round a stroke now reaches 2.15 half widths, so the frayed edge of the tilted lead
     is never cut off.
+
+## 34. Pencil on the graphics card, behind a setting (Dec 5)
+
+- **Request** (Dec 5): pencil may be at most 3× as slow as pen. Then: "yes you can build the
+  pencil on the graphics card but it has to be able to be toggled off in settings and per
+  default it should be off for i am not sure if my graphics card is correctly supported and it
+  should not crash. if "use GPU for strokes" is on all kinds of strokes are allowed to be
+  rendered on GPU".
+- **Change (awaiting the owner's test)**:
+  - Settings → Drawing → **Use GPU for strokes**, off by default (`gpu_strokes` in
+    settings.json).
+  - When on, the ink workers only make each pencil stroke's **plan** (its segments and look
+    numbers, quick); the window has the card draw it with a shader (`src/gpupencil.rs`) that
+    runs the same steps as the processor, then reads the image back. Same for the stroke being
+    drawn (wet).
+  - At most 8 ms of card drawing a frame; the rest waits for the next frames.
+  - Never a crash on a card that cannot: no OpenGL 3 / ES 3, a shader that fails, a framebuffer
+    it cannot draw to, any GL error or a panic make OneCoat draw on the processor for the rest
+    of the session. Settings then says why. Large images are drawn in 512 px blocks so no draw
+    runs long enough for a driver to give up. `ONECOAT_GPU_BREAK=1` simulates a failing card.
+  - Same image: against the processor, every pixel within 2 of 255 levels (look model, deposit
+    model and the 50/50 blend, at 100, 200 and 400 %; `examples/gpucheck.rs`).
+  - Pen strokes were already drawn by the card (meshes); translucent ink is not moved yet.
+- **CPU speed-up before it** (same image, 0.07/255 mean difference): one page of 240 strokes on
+  one thread 310 → 255 ms at 100 %, 1040 → 861 ms at 200 %, 1590 → 1527 ms at 400 %.
+- **Not measured yet**: speed on a real graphics card. Here only Mesa's software renderer
+  exists, which is no faster than the processor.
+
+## 35. Crossings darken less (Dec 5, after 0.18.0)
+
+- **Request** (Dec 5): "right now it looks too overkill dark when the same strokes overlaps or
+  two different ones … the darkening due to overlap should reduced for 30% compared to
+  currently. (it has to be noticable but not in an unrealistic way) do this only after the next
+  release".
+- **Planned**: after 0.18.0, the extra darkening where a stroke crosses itself, and where two
+  strokes overlap, drops by 30 %.

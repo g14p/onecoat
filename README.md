@@ -111,6 +111,8 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
   cores in about 50 ms at 100 % and half a second at 400 %; past 400 % the strokes are
   magnified rather than rebuilt, since their finest grain is half a content px. After an edit,
   only the strokes it changed are built again, so a stroke just put down has its grain at once.
+  With Settings → **Use GPU for strokes** on, the graphics card draws the pencil's pixels
+  (`src/gpupencil.rs`, the same image within 2/255; `examples/gpucheck.rs` compares them).
 * **PDFs:** notes made on a PDF show its pages under the ink. The pages are rendered by
   [hayro](https://github.com/LaurenzV/hayro), in pure Rust. The viewer follows the page's turn,
   the space inserted into it and its margins, and re-renders sharply when you zoom.
@@ -220,7 +222,9 @@ The buttons and the search speak German when Settings → Language is Deutsch.
 
 ## Settings
 
-Ctrl+, opens the settings: smart sync on or off, scroll speed, debug mode, and every keyboard
+Ctrl+, opens the settings: smart sync on or off, scroll speed, **Use GPU for strokes** (off by
+default: draws pencil on the graphics card; if the card or its driver cannot, OneCoat says so there
+and draws on the processor as before), debug mode, and every keyboard
 shortcut (click one, press the new keys; a key another action had moves over to it). They are
 kept in `~/.config/onecoat/settings.json`. Right-clicking **Live · updated …** at the top right
 turns smart sync on or off too.

@@ -104,3 +104,14 @@ fn the_language_is_kept_and_a_broken_one_falls_back() {
     let t = Settings::from_json(&json!({"language": "klingon"}));
     assert_eq!(t.language, Settings::default().language, "unknown: the system's");
 }
+
+#[test]
+fn gpu_strokes_are_off_until_switched_on_and_kept() {
+    // The owner's card may not support it: off by default, and a settings file without it stays off.
+    assert!(!Settings::default().gpu_strokes);
+    assert!(!Settings::from_json(&json!({"version": 1})).gpu_strokes);
+    let mut s = Settings::default();
+    s.gpu_strokes = true;
+    assert!(Settings::from_json(&s.to_json()).gpu_strokes);
+    assert!(!Settings::from_json(&json!({"gpu_strokes": "yes"})).gpu_strokes);
+}

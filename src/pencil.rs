@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 /// Texels on a side of the finest grain level (a power of two).
 const SIZE: usize = 256;
 /// Content px per texel of the finest level (150 dpi: about 0.1 mm, a paper's tooth).
-const TEXEL: f32 = 0.6;
+pub(crate) const TEXEL: f32 = 0.6;
 /// Content px after which the grain repeats.
 pub const PERIOD: f32 = SIZE as f32 * TEXEL;
 
@@ -48,7 +48,7 @@ pub fn is_pencil(s: &Stroke) -> bool {
 /// The paper grain, as a mip-map of a tileable noise; values 0..1, how much graphite stays.
 pub struct Grain {
     /// Level 0 is SIZE × SIZE; each next level halves the side, down to 1 × 1.
-    levels: Vec<Vec<f32>>,
+    pub(crate) levels: Vec<Vec<f32>>,
 }
 
 impl Default for Grain {
@@ -323,9 +323,9 @@ impl Default for Look {
 /// strips' ends, and mip-mapped so zoomed out it averages to nothing.
 pub struct PhotoGrain {
     /// Level 0 at 1 content px a texel; each next level halves both sides.
-    levels: Vec<(usize, usize, Vec<f32>)>,
+    pub(crate) levels: Vec<(usize, usize, Vec<f32>)>,
     /// Rows repeat (a stack of strips) instead of mirroring (a patch).
-    wrap_rows: bool,
+    pub(crate) wrap_rows: bool,
 }
 
 impl PhotoGrain {
@@ -419,12 +419,12 @@ impl PhotoGrain {
 }
 
 /// The mip levels a sampling reads and how it blends them: level [l0] and [l1], [t] of the way.
-struct Lod {
-    l0: usize,
-    l1: usize,
-    t: f32,
+pub(crate) struct Lod {
+    pub(crate) l0: usize,
+    pub(crate) l1: usize,
+    pub(crate) t: f32,
     /// How much of the grain is left (none once the pixel is wider than the coarsest level).
-    keep: f32,
+    pub(crate) keep: f32,
 }
 
 impl Grain {
@@ -444,7 +444,7 @@ impl Grain {
 }
 
 /// Perlin's gradients: 256 directions round the circle.
-fn gradients() -> &'static [[f32; 2]; 256] {
+pub(crate) fn gradients() -> &'static [[f32; 2]; 256] {
     static G: OnceLock<[[f32; 2]; 256]> = OnceLock::new();
     G.get_or_init(|| {
         let mut g = [[0.0; 2]; 256];
@@ -497,9 +497,9 @@ pub fn fbm(x: f32, y: f32, octaves: u32, gain: f32, footprint: f32, seed: u32) -
 }
 
 /// The octaves of an [fbm] that a pixel can show, and how much each weighs, worked out once.
-struct Octaves {
+pub(crate) struct Octaves {
     /// (frequency, weight, seed) of each octave kept.
-    kept: Vec<(f32, f32, u32)>,
+    pub(crate) kept: Vec<(f32, f32, u32)>,
 }
 
 impl Octaves {
@@ -577,20 +577,20 @@ const ALONE: usize = 48_000;
 const NONE: u32 = u32::MAX;
 
 /// A centre-line segment, with what its pixels need.
-struct Seg {
-    a: [f32; 2],
-    d: [f32; 2],
-    len: f32,
-    inv_len2: f32,
+pub(crate) struct Seg {
+    pub(crate) a: [f32; 2],
+    pub(crate) d: [f32; 2],
+    pub(crate) len: f32,
+    pub(crate) inv_len2: f32,
     /// Arc length at its start.
-    arc: f32,
-    half: [f32; 2],
-    pressure: [f32; 2],
+    pub(crate) arc: f32,
+    pub(crate) half: [f32; 2],
+    pub(crate) pressure: [f32; 2],
     /// Its pixel rectangle (end exclusive).
-    i: [usize; 2],
-    j: [usize; 2],
+    pub(crate) i: [usize; 2],
+    pub(crate) j: [usize; 2],
     /// How far from it graphite can reach (content px).
-    reach: f32,
+    pub(crate) reach: f32,
 }
 
 /// [pencil_coverage] with the numbers of [look].
@@ -612,6 +612,42 @@ pub fn pencil_coverage_wet_with(r: &crate::ink::Ribbon, px: f32, look: &Look, ma
 }
 
 fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels: usize) -> Option<Coverage> {
+    plan(r, px, look, lifted, max_pixels).map(|p| p.raster())
+}
+
+/// A pencil stroke ready to be drawn: its image's place and size, its centre line's segments and
+/// everything about its look that is the same for all its pixels, worked out once (quick). Its
+/// pixels are drawn on the processor by [Plan::raster], or on the graphics card (gpupencil.rs).
+pub struct Plan {
+    pub(crate) segs: Vec<Seg>,
+    pub(crate) x0: f32,
+    pub(crate) y0: f32,
+    pub(crate) px: f32,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) gap: f32,
+    pub(crate) hmax: f32,
+    /// Which segments reach into each band of [BAND] rows.
+    in_band: Vec<Vec<u32>>,
+    pub(crate) shade: Shade,
+}
+
+/// The [Plan] of [pencil_coverage].
+pub fn pencil_plan(r: &crate::ink::Ribbon, px: f32) -> Option<Plan> {
+    plan(r, px, &Look::default(), true, 0)
+}
+
+/// The [Plan] of [pencil_coverage_with].
+pub fn pencil_plan_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Option<Plan> {
+    plan(r, px, look, true, 0)
+}
+
+/// The [Plan] of [pencil_coverage_wet].
+pub fn pencil_plan_wet(r: &crate::ink::Ribbon, px: f32, max_pixels: usize) -> Option<Plan> {
+    plan(r, px, &Look::default(), false, max_pixels)
+}
+
+fn plan(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels: usize) -> Option<Plan> {
     let n = r.centre.len();
     if n == 0 {
         return None;
@@ -672,32 +708,51 @@ fn build(r: &crate::ink::Ribbon, px: f32, look: &Look, lifted: bool, max_pixels:
         }
     }
     let shade = Shade::new(r, px, look, arc, lifted);
-    let mut alpha = vec![0u8; width * height];
-    let frame = Frame { segs: &segs, x0, y0, px, width, gap: 3.0 * (hmax * 1.3 + px) };
-    let work = |b: usize, rows: &mut [u8], buf: &mut Buf| frame.band(b, &in_band[b], rows, buf, &shade);
-    let threads = if width * height < ALONE { 1 } else { std::thread::available_parallelism().map_or(1, |t| t.get()).min(bands) };
-    if threads <= 1 {
-        let mut buf = Buf::default();
-        for (b, rows) in alpha.chunks_mut(width * BAND).enumerate() {
-            work(b, rows, &mut buf);
-        }
-    } else {
-        let queue = std::sync::Mutex::new(alpha.chunks_mut(width * BAND).enumerate());
-        std::thread::scope(|sc| {
-            for _ in 0..threads {
-                sc.spawn(|| {
-                    let mut buf = Buf::default();
-                    loop {
-                        let next = queue.lock().map(|mut q| q.next());
-                        let Ok(Some((b, rows))) = next else { break };
-                        work(b, rows, &mut buf);
-                    }
-                });
-            }
-        });
+    Some(Plan { segs, x0, y0, px, width, height, gap: 3.0 * (hmax * 1.3 + px), hmax, in_band, shade })
+}
+
+impl Plan {
+    /// The image's size in pixels.
+    pub fn size(&self) -> [usize; 2] {
+        [self.width, self.height]
     }
-    let relief = relief(&alpha, width, height, px, hmax, look);
-    Some(Coverage { x0, y0, px, width, height, alpha, relief })
+
+    /// Where the image lies: its top left corner in content px, and content px a pixel.
+    pub fn place(&self) -> (f32, f32, f32) {
+        (self.x0, self.y0, self.px)
+    }
+
+    /// The stroke's coverage image, drawn on the processor.
+    pub fn raster(&self) -> Coverage {
+        let Plan { segs, x0, y0, px, width, height, gap, hmax, in_band, shade } = self;
+        let (x0, y0, px, width, height, hmax) = (*x0, *y0, *px, *width, *height, *hmax);
+        let mut alpha = vec![0u8; width * height];
+        let frame = Frame { segs, x0, y0, px, width, gap: *gap };
+        let work = |b: usize, rows: &mut [u8], buf: &mut Buf| frame.band(b, &in_band[b], rows, buf, shade);
+        let threads = if width * height < ALONE { 1 } else { std::thread::available_parallelism().map_or(1, |t| t.get()).min(in_band.len()) };
+        if threads <= 1 {
+            let mut buf = Buf::default();
+            for (b, rows) in alpha.chunks_mut(width * BAND).enumerate() {
+                work(b, rows, &mut buf);
+            }
+        } else {
+            let queue = std::sync::Mutex::new(alpha.chunks_mut(width * BAND).enumerate());
+            std::thread::scope(|sc| {
+                for _ in 0..threads {
+                    sc.spawn(|| {
+                        let mut buf = Buf::default();
+                        loop {
+                            let next = queue.lock().map(|mut q| q.next());
+                            let Ok(Some((b, rows))) = next else { break };
+                            work(b, rows, &mut buf);
+                        }
+                    });
+                }
+            });
+        }
+        let relief = relief(&alpha, width, height, px, hmax, &shade.look);
+        Coverage { x0, y0, px, width, height, alpha, relief }
+    }
 }
 
 /// The points of [r] to keep as segment ends: from each kept point, the furthest next point
@@ -933,26 +988,26 @@ struct Spot {
 }
 
 /// Everything about a stroke's look that is the same for all its pixels, worked out once.
-struct Shade {
-    look: Look,
+pub(crate) struct Shade {
+    pub(crate) look: Look,
     /// Unit vector from the tip towards the hand.
-    hand: [f32; 2],
-    g: &'static [[f32; 2]; 256],
-    streak: Octaves,
-    tooth: Octaves,
-    photo: (&'static PhotoGrain, Lod),
-    paper: (&'static PhotoGrain, Lod),
-    grain: (&'static Grain, Lod),
+    pub(crate) hand: [f32; 2],
+    pub(crate) g: &'static [[f32; 2]; 256],
+    pub(crate) streak: Octaves,
+    pub(crate) tooth: Octaves,
+    pub(crate) photo: (&'static PhotoGrain, Lod),
+    pub(crate) paper: (&'static PhotoGrain, Lod),
+    pub(crate) grain: (&'static Grain, Lod),
     /// The paper's height field, for the deposit model (only built for it).
-    height: Option<(&'static crate::tooth::Tooth, crate::tooth::ToothLod)>,
+    pub(crate) height: Option<(&'static crate::tooth::Tooth, crate::tooth::ToothLod)>,
     /// The line's width factor at pressures 0, 1/32, … 1 ([Look::thin] to [Look::thick]).
-    widths: [f32; 33],
+    pub(crate) widths: [f32; 33],
     /// Where along the photo's strips this stroke starts: a different place for every stroke.
-    seed: f32,
+    pub(crate) seed: f32,
     /// Along the stroke, every [step] content px: how wide it is drawn (taper and ragged edge,
     /// times the half width) and how dark its ends are.
-    step: f32,
-    along: Vec<[f32; 2]>,
+    pub(crate) step: f32,
+    pub(crate) along: Vec<[f32; 2]>,
 }
 
 impl Shade {
@@ -1142,7 +1197,7 @@ pub const RELIEF: f32 = 0.25;
 /// The paper under a pencil line, pressed down: a soft dent following the graphite (its coverage
 /// blurred over [Look::dent_spread] half widths, [Look::dent] content px deep), lit from the top
 /// left, so the dent's upper-left wall is in shadow and its lower-right wall catches the light.
-fn relief(alpha: &[u8], w: usize, h: usize, px: f32, hmax: f32, look: &Look) -> Vec<i8> {
+pub(crate) fn relief(alpha: &[u8], w: usize, h: usize, px: f32, hmax: f32, look: &Look) -> Vec<i8> {
     if look.dent <= 0.0 || w < 3 || h < 3 {
         return Vec::new();
     }

@@ -250,6 +250,9 @@ pub struct Settings {
     /// Touchpad scrolling that arrives while a pinch is in progress (and just after) is dropped:
     /// fingers spreading are never meant to scroll.
     pub ignore_scroll_while_pinching: bool,
+    /// Draw strokes on the graphics card where it can (pencil first). Off by default: the card's
+    /// driver may not support it. Anything that fails on the card falls back to the processor.
+    pub gpu_strokes: bool,
     /// The language dates are written in; the system's until chosen.
     pub language: crate::when::Language,
     keys: BTreeMap<Action, Binding>,
@@ -265,6 +268,7 @@ impl Default for Settings {
             zoom_smoothing_ms: (crate::view::ZOOM_TAU * 1000.0) as f32,
             smoothing_stages: crate::view::STAGES,
             ignore_scroll_while_pinching: true,
+            gpu_strokes: false,
             language: crate::when::Language::system(),
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
@@ -319,6 +323,7 @@ impl Settings {
             "smoothing_stages": self.smoothing_stages,
             "language": self.language.id(),
             "ignore_scroll_while_pinching": self.ignore_scroll_while_pinching,
+            "gpu_strokes": self.gpu_strokes,
             "shortcuts": keys,
         })
     }
@@ -335,6 +340,9 @@ impl Settings {
         }
         if let Some(b) = v.get("ignore_scroll_while_pinching").and_then(Value::as_bool) {
             s.ignore_scroll_while_pinching = b;
+        }
+        if let Some(b) = v.get("gpu_strokes").and_then(Value::as_bool) {
+            s.gpu_strokes = b;
         }
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());
