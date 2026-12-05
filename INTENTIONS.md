@@ -825,3 +825,19 @@ the direction, not current work.
     when zoomed in far); when it is put down it is built at full detail.
   - Once put down, the live image stays on screen (up to 3 s) until the finished stroke is ready,
     so the stroke never flashes back to a plain line.
+
+## 30. Pencil tuned to the owner's photos; a deposit model from the physics (Dec 5)
+
+- **Request** (Dec 5): "Use these as reference and try to optimize the pencil appearance a bit
+  more" (three of the owner's own photos of pencil swirls).
+- **Change (awaiting the owner's test)**: the look model is darker and more even in the core,
+  with fewer and smaller white flecks, a hairy edge, and grain that still shows where pressed hard.
+  The values: glint 0.7 from 1.0, fleck 0.6, photo 0.65, dark_to 1.6, uneven 0.03, overlap 0.7;
+  new: fuzz 0.15 (the edge pulled in and out by fine grain), knee 0.75 (graphite saturates softly
+  past 75 %).
+- **Request** (Dec 5): hard pressure is darker and more even, light pressure grainier. Model the
+  pencil as a weighted sum of the paper's shape and bumps, the pencil's colour, the pressure
+  (mountain tops only, or valleys too), and a stroke crossing itself in a new direction laying
+  new graphite. Compare with recent research, model it, and show the result.
+- **Change (awaiting the owner's decision)**: a deposit model (PENCIL_MODEL.md, `src/tooth.rs`),
+  built beside the look model and switched off (`physical: false`) until the owner chooses.
