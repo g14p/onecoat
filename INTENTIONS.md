@@ -786,3 +786,25 @@ the direction, not current work.
     - the photo grain drawn finer (0.5 content px a texel) and weaker (×0.7);
     - finer flecks (0.4 content px, ×0.6) and tooth (1.0 content px).
   - **Glints:** bright flecks of clean paper, ×1.2.
+
+## 28. The phone's fonts ship as files next to the program (Dec 5)
+
+- **Request** (Dec 5): the flow text uses the phone's fonts (19 families, 18 MB). After weighing
+  files next to the program against fonts built into it, the owner chose files next to the
+  program.
+- **Planned change (not built yet)**: one folder per family, each with its `LICENSE.txt`:
+  `<family>/regular.ttf`, `bold.ttf`, `italic.ttf`, `bolditalic.ttf`, as in the phone's
+  `assets/fonts`. Where it goes:
+  - Nix package: `$out/share/onecoat-viewer/fonts/`, its path given to the program at build time.
+  - Docker image: `/usr/share/onecoat-viewer/fonts/`.
+  - Source zip: `onecoat-viewer/fonts/` (the zip grows from 2.4 MB to about 11 MB).
+  - Repository: read from `../app/src/main/assets/fonts/`, so the fonts aren't stored twice.
+  - The program looks, in order:
+    1. `$ONECOAT_FONTS`;
+    2. the path set at build time;
+    3. `fonts/` next to the program, then `../share/onecoat-viewer/fonts/`;
+    4. `~/.local/share/onecoat-viewer/fonts/`;
+    5. the source tree's `fonts/` or the app's `assets/fonts/`.
+
+    Without fonts, flow text falls back to egui's built-in font and the status bar says so.
+  - The font licenses (OFL, Apache-2.0, Ubuntu Font Licence) go into `THIRD-PARTY-NOTICES.txt`.
