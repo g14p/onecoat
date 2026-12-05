@@ -762,3 +762,27 @@ the direction, not current work.
     four traced strokes in the owner's photo, at 1 photo pixel a texel, smoothed 3.5 texels along
     the stroke into drag streaks, at the strength the look was tuned with (18.8 grey levels).
     The paper bumps were already from that photo.
+
+## 27. Pencil: crossings, a pressed-in groove, crisper grain, glints (Dec 5)
+
+- **Request** (Dec 5):
+  - A pencil stroke that crosses itself should get darker at the crossing, as two strokes do;
+    show one crossing itself heavily many times.
+  - A really soft effect of the paper pressed down in 3-D where pencil lines are drawn.
+  - The lines still look a bit too blurry.
+  - A pencil line should have a few more white, reflecting pixels.
+  - The overlapping effect should be a bit stronger.
+- **Change (awaiting the owner's test)**:
+  - **Crossings:** every pixel keeps the nearest point of up to two passes of the lead. Points
+    more than 3 × (1.3 half widths + 1 pixel) apart along the stroke count as different passes,
+    so a turn is one pass and a crossing is two. The two layers combine like separate strokes,
+    1 − (1 − a)(1 − b), plus 0.5 · a · b, so graphite on graphite darkens a little more.
+  - **Groove:** the line's coverage, blurred twice over 0.7 half widths, is a dent 0.6 content px
+    deep, lit from the top left. Its upper-left wall is shadowed and its lower-right wall lit, at
+    most 25 % black or white over the paper. On white paper only the shadow shows; on tinted
+    pages both. Pencil textures now carry their own colour, graphite over that light and shade.
+  - **Crisper:**
+    - a firmer edge: the core thins from 0.6 to 1.0 half widths (was 0.45 to 1.1);
+    - the photo grain drawn finer (0.5 content px a texel) and weaker (×0.7);
+    - finer flecks (0.4 content px, ×0.6) and tooth (1.0 content px).
+  - **Glints:** bright flecks of clean paper, ×1.2.

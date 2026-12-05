@@ -200,6 +200,19 @@ pub struct Look {
     /// and their size (content px).
     pub fleck: f32,
     pub fleck_size: f32,
+    /// Glints: how strongly the brightest flecks show clean paper (graphite reflecting light),
+    /// and from how bright a fleck on (in the fleck noise's spread; lower is more glints).
+    pub glint: f32,
+    pub glint_from: f32,
+    /// Content px a texel of the photo's grain is drawn (smaller is finer, crisper grain).
+    pub photo_texel: f32,
+    /// Where the stroke crosses itself: graphite on graphite darkens more than two layers would
+    /// (added coverage, times the two layers' coverage).
+    pub overlap: f32,
+    /// The paper pressed down under the line: how deep (content px at full graphite) and how far
+    /// the dent spreads beyond the line (in half widths).
+    pub dent: f32,
+    pub dent_spread: f32,
 }
 
 impl Default for Look {
@@ -207,19 +220,19 @@ impl Default for Look {
         Look {
             streak_along: 8.0,
             streak_across: 1.6,
-            tooth: 1.5,
+            tooth: 1.0,
             streak_mix: 0.6,
             octaves: 3,
             gain: 0.55,
             press: 1.0,
             max: 0.6,
             grit: 0.3,
-            core_from: 0.45,
-            core_to: 1.1,
+            core_from: 0.6,
+            core_to: 1.0,
             ragged: 0.1,
             set: 2.0,
             lift: 3.0,
-            photo: 1.1,
+            photo: 0.7,
             paper: 0.12,
             paper_texel: 0.8,
             uneven: 0.06,
@@ -227,8 +240,14 @@ impl Default for Look {
             taper: 0.4,
             dark_from: 0.45,
             dark_to: 1.55,
-            fleck: 0.45,
-            fleck_size: 0.5,
+            fleck: 0.6,
+            fleck_size: 0.4,
+            glint: 1.2,
+            glint_from: 0.9,
+            photo_texel: 0.5,
+            overlap: 0.5,
+            dent: 0.6,
+            dent_spread: 0.7,
         }
     }
 }
@@ -490,12 +509,15 @@ pub fn pencil_coverage_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Opt
     }
     let px = if px.is_finite() && px > 0.0 { px } else { 1.0 };
     let reach = |h: f32| h * 1.3 + px;
+    let hmax = r.half.iter().cloned().fold(0.0f32, f32::max).max(0.3);
+    // Room round the line for the dent's soft spread (two blurs of its radius).
+    let pad = if look.dent > 0.0 { 2.0 * hmax * look.dent_spread + px } else { 0.0 };
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for (c, &h) in r.centre.iter().zip(&r.half) {
-        x0 = x0.min(c[0] - reach(h));
-        y0 = y0.min(c[1] - reach(h));
-        x1 = x1.max(c[0] + reach(h));
-        y1 = y1.max(c[1] + reach(h));
+        x0 = x0.min(c[0] - reach(h) - pad);
+        y0 = y0.min(c[1] - reach(h) - pad);
+        x1 = x1.max(c[0] + reach(h) + pad);
+        y1 = y1.max(c[1] + reach(h) + pad);
     }
     let px = px.max((x1 - x0).max(y1 - y0) / 8188.0);
     let width = (((x1 - x0) / px).ceil() as usize).max(1);
@@ -532,7 +554,7 @@ pub fn pencil_coverage_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Opt
     }
     let shade = Shade::new(r, px, look, arc);
     let mut alpha = vec![0u8; width * height];
-    let frame = Frame { segs: &segs, x0, y0, px, width };
+    let frame = Frame { segs: &segs, x0, y0, px, width, gap: 3.0 * reach(hmax) };
     let work = |b: usize, rows: &mut [u8], buf: &mut Buf| frame.band(b, &in_band[b], rows, buf, &shade);
     let threads = if width * height < ALONE { 1 } else { std::thread::available_parallelism().map_or(1, |t| t.get()).min(bands) };
     if threads <= 1 {
@@ -555,16 +577,44 @@ pub fn pencil_coverage_with(r: &crate::ink::Ribbon, px: f32, look: &Look) -> Opt
             }
         });
     }
-    Some(Coverage { x0, y0, px, width, height, alpha })
+    let relief = relief(&alpha, width, height, px, hmax, look);
+    Some(Coverage { x0, y0, px, width, height, alpha, relief })
 }
 
 /// One band's stroke frame: per pixel, the squared distance to the nearest segment, which one,
 /// and how far along it.
 #[derive(Default)]
 struct Buf {
+    /// Per pixel, the nearest point of each of two passes of the lead (a stroke crossing itself
+    /// passes over the same spot twice): squared distance, segment, how far along it, and the
+    /// arc length there.
+    pass: [Pass; 2],
+}
+
+#[derive(Default)]
+struct Pass {
     d2: Vec<f32>,
     seg: Vec<u32>,
     t: Vec<f32>,
+    s: Vec<f32>,
+}
+
+impl Pass {
+    fn reset(&mut self, n: usize) {
+        self.d2.clear();
+        self.d2.resize(n, f32::MAX);
+        self.seg.clear();
+        self.seg.resize(n, NONE);
+        self.t.resize(n, 0.0);
+        self.s.resize(n, 0.0);
+    }
+
+    fn set(&mut self, at: usize, d2: f32, seg: u32, t: f32, s: f32) {
+        self.d2[at] = d2;
+        self.seg[at] = seg;
+        self.t[at] = t;
+        self.s[at] = s;
+    }
 }
 
 struct Frame<'a> {
@@ -573,6 +623,10 @@ struct Frame<'a> {
     y0: f32,
     px: f32,
     width: usize,
+    /// Points of the stroke further apart than this along it (content px) are different passes
+    /// of the lead: where both cover a pixel, it gets graphite twice. Nearer, they are the same
+    /// pass (as round a turn).
+    gap: f32,
 }
 
 impl Frame<'_> {
@@ -584,12 +638,13 @@ impl Frame<'_> {
         let (w, px) = (self.width, self.px);
         let h = rows.len() / w;
         let jb = b * BAND;
-        buf.d2.clear();
-        buf.d2.resize(w * h, f32::MAX);
-        buf.seg.clear();
-        buf.seg.resize(w * h, NONE);
-        buf.t.resize(w * h, 0.0);
-        // The nearest segment wins each pixel.
+        for p in &mut buf.pass {
+            p.reset(w * h);
+        }
+        let [one, two] = &mut buf.pass;
+        let gap = self.gap;
+        // Each pixel keeps the nearest point of the pass that reaches it first, and of a second
+        // pass (further along the stroke by more than [gap]); with three, the nearest two.
         let (mut lo, mut hi) = (w, 0);
         for &k in near {
             let sg = &self.segs[k as usize];
@@ -606,10 +661,21 @@ impl Frame<'_> {
                     let (ex, ey) = (px_ - sg.d[0] * t, py - sg.d[1] * t);
                     let d2 = ex * ex + ey * ey;
                     let at = row + i;
-                    if d2 < buf.d2[at] {
-                        buf.d2[at] = d2;
-                        buf.seg[at] = k;
-                        buf.t[at] = t;
+                    let s = sg.arc + t * sg.len;
+                    if one.seg[at] == NONE || (s - one.s[at]).abs() < gap {
+                        if d2 < one.d2[at] {
+                            one.set(at, d2, k, t, s);
+                        }
+                    } else if two.seg[at] == NONE || (s - two.s[at]).abs() < gap {
+                        if d2 < two.d2[at] {
+                            two.set(at, d2, k, t, s);
+                        }
+                    } else if d2 < one.d2[at].max(two.d2[at]) {
+                        if one.d2[at] > two.d2[at] {
+                            one.set(at, d2, k, t, s);
+                        } else {
+                            two.set(at, d2, k, t, s);
+                        }
                     }
                 }
             }
@@ -619,20 +685,29 @@ impl Frame<'_> {
             let row = jj * w;
             for i in lo..hi {
                 let at = row + i;
-                let k = buf.seg[at];
-                if k == NONE {
+                if buf.pass[0].seg[at] == NONE {
                     continue;
                 }
-                let sg = &self.segs[k as usize];
-                let t = buf.t[at];
                 let x = self.x0 + (i as f32 + 0.5) * px;
-                let d = buf.d2[at].sqrt();
-                // Which side of the line, for the across-the-stroke grain.
-                let off = if sg.len > 1e-6 { (sg.d[0] * (y - sg.a[1]) - sg.d[1] * (x - sg.a[0])) / sg.len } else { d };
-                let s = sg.arc + t * sg.len;
-                let half = sg.half[0] + (sg.half[1] - sg.half[0]) * t;
-                let p = sg.pressure[0] + (sg.pressure[1] - sg.pressure[0]) * t;
-                rows[at] = shade.pixel(Spot { x, y, s, off, d, half, p });
+                // Graphite laid twice where the stroke crosses itself: one layer over the other.
+                let (mut clear, mut both) = (1.0f32, 0.0f32);
+                for pass in &buf.pass {
+                    let k = pass.seg[at];
+                    if k == NONE {
+                        continue;
+                    }
+                    let sg = &self.segs[k as usize];
+                    let t = pass.t[at];
+                    let d = pass.d2[at].sqrt();
+                    // Which side of the line, for the across-the-stroke grain.
+                    let off = if sg.len > 1e-6 { (sg.d[0] * (y - sg.a[1]) - sg.d[1] * (x - sg.a[0])) / sg.len } else { d };
+                    let half = sg.half[0] + (sg.half[1] - sg.half[0]) * t;
+                    let p = sg.pressure[0] + (sg.pressure[1] - sg.pressure[0]) * t;
+                    let a = shade.pixel(Spot { x, y, s: pass.s[at], off, d, half, p });
+                    both = if clear < 1.0 { (1.0 - clear) * a } else { 0.0 };
+                    clear *= 1.0 - a;
+                }
+                rows[at] = ((1.0 - clear + shade.look.overlap * both).clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
     }
@@ -696,7 +771,7 @@ impl Shade {
             g,
             streak: Octaves::new(l.octaves, l.gain, px / l.streak_across, 21),
             tooth: Octaves::new(l.octaves, l.gain, px / l.tooth, 22),
-            photo: (photo, photo.lod(px)),
+            photo: (photo, photo.lod(px / l.photo_texel)),
             paper: (paper, paper.lod(px / l.paper_texel)),
             grain: (grain, grain.lod(px / fz)),
             seed,
@@ -705,9 +780,9 @@ impl Shade {
         }
     }
 
-    /// One pixel's coverage.
+    /// One pixel's coverage, 0..1.
     #[inline]
-    fn pixel(&self, at: Spot) -> u8 {
+    fn pixel(&self, at: Spot) -> f32 {
         let Spot { x, y, s, off, d, half, p } = at;
         let l = &self.look;
         let u = s / self.step;
@@ -720,12 +795,12 @@ impl Shade {
         let h = half.max(0.3) * (0.8 + 0.4 * p) * wide;
         let r = d / h;
         if r >= 1.35 {
-            return 0;
+            return 0.0;
         }
         let core = 1.0 - smoothstep(l.core_from, l.core_to, r);
         let press = core * ends * l.press * (l.dark_from + (l.dark_to - l.dark_from) * p);
         if press <= 0.0 {
-            return 0;
+            return 0.0;
         }
         // The drag streaks, in the stroke's own frame, and the paper's tooth, fixed on the page.
         let streak = self.streak.at(self.g, s / l.streak_along, off / l.streak_across);
@@ -737,7 +812,7 @@ impl Shade {
         let light = smoothstep(0.0, 0.2, press);
         // The photo's grain: grey levels on paper, as coverage (darker is more graphite). It shows
         // more where the lead presses lightly, as the paper's tooth does.
-        let photo = -self.photo.0.sample_at(&self.photo.1, s + self.seed, off) / 186.0;
+        let photo = -self.photo.0.sample_at(&self.photo.1, (s + self.seed) / l.photo_texel, off / l.photo_texel) / 186.0;
         let photo = photo * l.photo * (1.0 + 1.5 * (1.0 - press)) * light;
         // The paper is never even: its bumps (fixed on the page, shared by every stroke) take more
         // graphite or less, most where the lead presses lightly; and broad patches take a little
@@ -752,8 +827,89 @@ impl Shade {
         let round = self.grain.0.sample_at(&self.grain.1, x / fz, y / fz);
         let dragged = self.grain.0.sample_at(&self.grain.1, s / (fz * 2.5) + 51.0, off / fz + 77.0);
         let fine = (0.5 * round + 0.5 * dragged - 0.65) / 0.09;
-        let flecks = l.fleck * (0.25 * fine - smoothstep(0.9, 1.8, fine) + 0.5 * smoothstep(0.9, 1.8, -fine)) * light;
+        let glints = l.glint * smoothstep(l.glint_from, l.glint_from + 0.9, fine);
+        let flecks = l.fleck * (0.25 * fine - glints + 0.5 * smoothstep(0.9, 1.8, -fine)) * light;
         let a = (l.max * press + grain * noise + photo + paper + flecks) * broad;
-        (a.clamp(0.0, 1.0) * 255.0).round() as u8
+        a.clamp(0.0, 1.0)
     }
+}
+
+/// How strongly the pressed-down paper shades at most: the share of black (shadow) or white
+/// (light) laid over the paper where [Coverage::relief] is ±127.
+pub const RELIEF: f32 = 0.25;
+
+/// The paper under a pencil line, pressed down: a soft dent following the graphite (its coverage
+/// blurred over [Look::dent_spread] half widths, [Look::dent] content px deep), lit from the top
+/// left, so the dent's upper-left wall is in shadow and its lower-right wall catches the light.
+fn relief(alpha: &[u8], w: usize, h: usize, px: f32, hmax: f32, look: &Look) -> Vec<i8> {
+    if look.dent <= 0.0 || w < 3 || h < 3 {
+        return Vec::new();
+    }
+    let mut z: Vec<f32> = alpha.iter().map(|&a| a as f32 / 255.0).collect();
+    // Two box blurs each way: close to a Gaussian, linear in the pixels however wide.
+    let r = ((hmax * look.dent_spread / px).round() as usize).clamp(1, 64);
+    let mut tmp = vec![0.0f32; w.max(h)];
+    for _ in 0..2 {
+        for row in z.chunks_mut(w) {
+            box_blur(row, r, &mut tmp);
+        }
+        let mut col = vec![0.0f32; h];
+        for i in 0..w {
+            for j in 0..h {
+                col[j] = z[j * w + i];
+            }
+            box_blur(&mut col, r, &mut tmp);
+            for j in 0..h {
+                z[j * w + i] = col[j];
+            }
+        }
+    }
+    // Slope of the paper (content px down per content px across), and the light from the top
+    // left, raised 45°: a wall facing it is lit, one facing away is in shadow.
+    let k = look.dent / (2.0 * px);
+    let mut out = vec![0i8; w * h];
+    for j in 1..h - 1 {
+        for i in 1..w - 1 {
+            let at = j * w + i;
+            let gx = (z[at + 1] - z[at - 1]) * k;
+            let gy = (z[at + w] - z[at - w]) * k;
+            // The surface is -dent·z: its normal leans along (gx, gy). Light from (-1, -1).
+            let lit = -(gx + gy) * std::f32::consts::FRAC_1_SQRT_2;
+            // Gone by the image's edges, so no edge of it ever shows.
+            let edge = (i.min(w - 1 - i).min(j).min(h - 1 - j)) as f32 / 3.0;
+            out[at] = (lit.min(edge.min(1.0) * RELIEF).max(-edge.min(1.0) * RELIEF) / RELIEF * 127.0).round() as i8;
+        }
+    }
+    out
+}
+
+/// A running-mean blur of [v] over 2·[r] + 1 values, the ends held.
+fn box_blur(v: &mut [f32], r: usize, tmp: &mut [f32]) {
+    let n = v.len();
+    let tmp = &mut tmp[..n];
+    tmp.copy_from_slice(v);
+    let at = |i: isize| tmp[i.clamp(0, n as isize - 1) as usize];
+    let mut sum: f32 = (-(r as isize)..=r as isize).map(at).sum();
+    let norm = 1.0 / (2 * r + 1) as f32;
+    for (i, out) in v.iter_mut().enumerate() {
+        *out = sum * norm;
+        sum += at(i as isize + r as isize + 1) - at(i as isize - r as isize);
+    }
+}
+
+/// A pencil stroke's image ready to draw: premultiplied RGBA, the graphite ([rgb] at [opacity]
+/// times the coverage) over the pressed-down paper's light and shadow.
+pub fn pencil_rgba(c: &Coverage, rgb: [u8; 3], opacity: f32) -> Vec<[u8; 4]> {
+    c.alpha
+        .iter()
+        .enumerate()
+        .map(|(k, &a)| {
+            let a = a as f32 / 255.0 * opacity;
+            let v = c.relief.get(k).map_or(0.0, |&r| r as f32 / 127.0 * RELIEF);
+            // The paper's shading: white for light, black for shadow, v strong.
+            let (sr, sa) = if v >= 0.0 { (v, v) } else { (0.0, -v) };
+            let px = |g: u8| ((g as f32 / 255.0 * a + sr * (1.0 - a)) * 255.0).round() as u8;
+            [px(rgb[0]), px(rgb[1]), px(rgb[2]), ((a + sa * (1.0 - a)) * 255.0).round() as u8]
+        })
+        .collect()
 }

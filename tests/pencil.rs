@@ -139,7 +139,8 @@ fn the_grain_streaks_along_the_stroke_whichever_way_it_runs() {
         }).collect();
         let a = likeness(&c, &pts, [along[0], along[1]]);
         let across = likeness(&c, &pts, [-along[1], along[0]]);
-        assert!(a > across + 0.15, "streaks along {along:?}: {a} along, {across} across");
+        // The finer, crisper grain (Dec 5) streaks less than before, but still along the stroke.
+        assert!(a > across + 0.05, "streaks along {along:?}: {a} along, {across} across");
     }
 }
 
@@ -189,4 +190,38 @@ fn zoomed_out_the_grain_evens_into_a_tone() {
     let spread = (core.iter().map(|v| (v - m).powi(2)).sum::<f32>() / core.len() as f32).sqrt();
     assert!(m > 0.3, "still graphite: {m}");
     assert!(spread < 0.08, "even: {spread}");
+}
+
+/// A pencil stroke through [pts] (content px), pressure 0.5, built at 0.25 content px a pixel.
+fn path(pts: &[[f64; 2]], width: f64) -> onecoat_viewer::ink::Coverage {
+    let mut samples = Vec::new();
+    for w in pts.windows(2) {
+        for i in 0..100 {
+            let t = i as f64 / 100.0;
+            samples.push([w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t, 0.5]);
+        }
+    }
+    let last = pts[pts.len() - 1];
+    samples.push([last[0], last[1], 0.5]);
+    let s = Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: width, pressure_enabled: false, samples, ..Default::default() };
+    pencil_coverage(&onecoat_viewer::ink::ribbon(&s), 0.25).unwrap()
+}
+
+#[test]
+fn a_stroke_crossing_itself_is_darker_where_it_crosses() {
+    // Right along y = 100, round, then down through x = 150: it crosses itself at (150, 100).
+    let c = path(&[[0.0, 100.0], [300.0, 100.0], [300.0, 200.0], [150.0, 200.0], [150.0, 0.0]], 6.0);
+    let patch = |x: f32, y: f32| mean(&(0..64).map(|k| at(&c, x - 1.0 + (k % 8) as f32 * 0.25, y - 1.0 + (k / 8) as f32 * 0.25)).collect::<Vec<_>>());
+    let crossing = patch(150.0, 100.0);
+    let one = (patch(80.0, 100.0) + patch(220.0, 100.0) + patch(150.0, 50.0) + patch(150.0, 150.0)) / 4.0;
+    assert!(crossing > one * 1.25, "two layers of graphite where it crosses: {crossing} against {one}");
+}
+
+#[test]
+fn a_turn_is_not_doubled() {
+    // Where a stroke turns round (a U, its legs apart), the turn is one pass of the lead, not two.
+    let c = path(&[[0.0, 100.0], [200.0, 100.0], [210.0, 110.0], [200.0, 120.0], [0.0, 120.0]], 6.0);
+    let patch = |x: f32, y: f32| mean(&(0..64).map(|k| at(&c, x - 1.0 + (k % 8) as f32 * 0.25, y - 1.0 + (k / 8) as f32 * 0.25)).collect::<Vec<_>>());
+    let (turn, leg) = (patch(209.0, 110.0), (patch(100.0, 100.0) + patch(100.0, 120.0)) / 2.0);
+    assert!(turn < leg * 1.2, "the turn is not a crossing: {turn} against {leg}");
 }

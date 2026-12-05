@@ -311,6 +311,9 @@ pub struct Coverage {
     pub width: usize,
     pub height: usize,
     pub alpha: Vec<u8>,
+    /// Pencil only (else empty): how the paper, pressed down under the line, catches the light
+    /// at each pixel; negative is shadow, positive is light (-127..127 for -[pencil::RELIEF]..).
+    pub relief: Vec<i8>,
 }
 
 /// Longest side of a coverage image; finer than that the pixels get coarser instead.
@@ -392,5 +395,5 @@ pub fn coverage(r: &Ribbon, px: f32) -> Option<Coverage> {
         pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
     }
     let alpha = pixmap.data().chunks_exact(4).map(|p| p[3]).collect();
-    Some(Coverage { x0, y0, px, width, height, alpha })
+    Some(Coverage { x0, y0, px, width, height, alpha, relief: Vec::new() })
 }

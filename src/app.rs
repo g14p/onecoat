@@ -2236,7 +2236,16 @@ impl App {
                     match d.built {
                         crate::inkwork::Built::Mesh(m) => shown.aa[d.page][d.item] = Some((d.px, m)),
                         crate::inkwork::Built::Coverage(c) => {
-                            let pixels: Vec<Color32> = c.alpha.iter().map(|&a| Color32::from_rgba_premultiplied(a, a, a, a)).collect();
+                            // Pencil carries its own colour and the pressed paper's light and
+                            // shadow; other translucent ink is a white mask tinted when drawn.
+                            let pencil = match shown.note.pages.get(d.page).and_then(|p| p.items.get(d.item)) {
+                                Some(Item::Stroke(st)) if shown.pencil[d.page].get(d.item) == Some(&true) => Some(st.rgba),
+                                _ => None,
+                            };
+                            let pixels: Vec<Color32> = match pencil {
+                                Some(rgba) => crate::pencil::pencil_rgba(&c, [rgba[0], rgba[1], rgba[2]], crate::pencil::shown_opacity(rgba[3])).into_iter().map(|[r, g, b, a]| Color32::from_rgba_premultiplied(r, g, b, a)).collect(),
+                                None => c.alpha.iter().map(|&a| Color32::from_rgba_premultiplied(a, a, a, a)).collect(),
+                            };
                             let tex = ui.ctx().load_texture(format!("ink-{}-{}", d.page, d.item), egui::ColorImage::new([c.width, c.height], pixels), egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR });
                             let area = Rect::from_min_size(Pos2::new(c.x0, c.y0), Vec2::new(c.width as f32 * c.px, c.height as f32 * c.px));
                             shown.cov.insert((d.page, d.item), Some((d.px, tex, area)));
@@ -2361,7 +2370,7 @@ impl App {
                                     // Translucent ink: its union coverage drawn once, so a stroke
                                     // crossing itself stays one even layer.
                                     if let Some(Some((_, tex, area))) = shown.cov.get(&(pi, ii)) {
-                                        let tint = Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], (alpha * 255.0).round() as u8);
+                                        let tint = if shown.pencil[pi][ii] { Color32::WHITE } else { Color32::from_rgba_unmultiplied(st.rgba[0], st.rgba[1], st.rgba[2], (alpha * 255.0).round() as u8) };
                                         page_painter.image(tex.id(), Rect::from_min_max(to_screen([area.min.x, area.min.y]), to_screen([area.max.x, area.max.y])), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
                                         continue;
                                     }

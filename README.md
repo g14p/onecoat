@@ -102,7 +102,9 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
 * **Pencil:** a pen stroke that is greyish (HSL saturation under 30 % and its red, green and
   blue close together), 50–90 % opaque and 1–8 px wide is drawn as pencil: graphite with a
   dense core and soft, ragged edges, streaks that follow the stroke, flecks of clean paper, the
-  paper's own bumps, and ends that fade where the lead is set down and lifted. The grain is
+  paper's own bumps, ends that fade where the lead is set down and lifted, glints of clean paper, crossings
+  that get darker even within one stroke, and a soft groove where the paper is pressed down
+  (lit from the top left). The grain is
   copied from the owner's own photo of pencil on recycled paper. Pressing harder draws darker and a little wider
   (a mouse draws at half pressure). Its stored 70 % opacity stands for full graphite. The grain
   evens out into a tone when you zoom out. A page of pencil handwriting is built on several

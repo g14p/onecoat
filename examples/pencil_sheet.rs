@@ -3,7 +3,7 @@
 //! STROKES: one stroke per line, "width x,y x,y …" in content px; PX: content px per pixel.
 use onecoat_viewer::ink::ribbon;
 use onecoat_viewer::note::Stroke;
-use onecoat_viewer::pencil::{pencil_coverage_with, shown_opacity, Look};
+use onecoat_viewer::pencil::{pencil_coverage_with, pencil_rgba, shown_opacity, Look};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -39,11 +39,18 @@ fn main() {
             "dark_to" => look.dark_to = f,
             "fleck_size" => look.fleck_size = f,
             "max" => look.max = f,
+            "glint" => look.glint = f,
+            "glint_from" => look.glint_from = f,
+            "photo_texel" => look.photo_texel = f,
+            "overlap" => look.overlap = f,
+            "dent" => look.dent = f,
+            "dent_spread" => look.dent_spread = f,
             _ => panic!("unknown {k}"),
         }
     }
-    let mut img = vec![255.0f32; w * h];
-    let grey = 0x45 as f32;
+    // PAPER=230 shows the page in a grey, where the pressed paper's light shows too.
+    let paper: f32 = std::env::var("PAPER").ok().and_then(|v| v.parse().ok()).unwrap_or(255.0);
+    let mut img = vec![paper; w * h];
     let op = shown_opacity(179);
     for line in std::fs::read_to_string(&a[1]).unwrap().lines().filter(|l| !l.trim().is_empty()) {
         let mut parts = line.split_whitespace();
@@ -54,6 +61,7 @@ fn main() {
         }).collect();
         let s = Stroke { rgba: [0x45, 0x45, 0x45, 179], base_width: width, pressure_enabled: false, smooth_scale: 1.0, samples, ..Default::default() };
         let Some(c) = pencil_coverage_with(&ribbon(&s), px, &look) else { continue };
+        let rgba = pencil_rgba(&c, [0x45, 0x45, 0x45], op);
         for j in 0..c.height {
             for i in 0..c.width {
                 let x = ((c.x0 + (i as f32 + 0.5) * c.px) / px) as isize;
@@ -61,9 +69,10 @@ fn main() {
                 if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
                     continue;
                 }
-                let k = c.alpha[j * c.width + i] as f32 / 255.0 * op;
+                // Premultiplied over the paper (grey: the red channel).
+                let [r, _, _, a] = rgba[j * c.width + i];
                 let p = &mut img[y as usize * w + x as usize];
-                *p = *p * (1.0 - k) + grey * k;
+                *p = r as f32 + *p * (1.0 - a as f32 / 255.0);
             }
         }
     }
