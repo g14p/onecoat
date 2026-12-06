@@ -69,3 +69,6 @@ is updated.
 | **flow** | A note's rich text (`flow.xml` in the note): paragraphs with bold, italic, colours, sizes, fonts, headings, lists, tables and more, running across the pages past a cover as on the phone. | **text box**: a separate box of plain text placed on a page. |
 | **caret** | The blinking mark in the flow where typed text goes; a **selection** is the text between the caret and where Shift-click or a drag began (shaded). | the mouse pointer. |
 | **writing anywhere** | A click with the Text tool into empty space of the flow puts the caret there; typing fills the gap with empty lines, paragraph indent (48 px steps) and spaces, and Enter keeps that column. | A text box, placed freely on a page. |
+| **part of a line** | Text of one line of the flow between tabs or wide spaces (two or more spaces, as writing anywhere leaves between things written side by side). A formatting shortcut with nothing selected takes the part around the caret. | A **selection**, which is always formatted as it is. |
+| **editing rules** | The rules of typing into the flow (writing anywhere, Enter keeping the column, parts of a line, line keys, dragging text), kept together in `src/flowrules.rs`, each changeable; some are settings. | |
+| **help** | The window F1 opens: short pages on using OneCoat (`src/help.rs`). | The README, for whoever builds or runs it. |

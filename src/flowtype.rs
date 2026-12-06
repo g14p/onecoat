@@ -5,6 +5,7 @@
 use crate::flow::{Align, CharStyle, ListKind, Paragraph, TextFlow, MAX_INDENT};
 use crate::flowedit::{self as ed, ordered, FlowPos};
 use crate::flowfonts::Fonts;
+use crate::flowrules::{EditRules, LineScope};
 use crate::flowlayout::{default_slot_height, resolve_font, FlowFrame, FlowHit, PlacedLine, Rect, INDENT_STEP_PX};
 
 /// What a key asks of the caret or the text.
@@ -82,11 +83,13 @@ pub struct FlowTyping {
     gap: Option<Gap>,
     /// The column a click started writing in, kept on Enter.
     column: Option<Column>,
+    /// The editing rules ([crate::flowrules]).
+    pub rules: EditRules,
 }
 
 impl FlowTyping {
     pub fn new(flow: TextFlow) -> FlowTyping {
-        FlowTyping { flow, caret: FlowPos::default(), anchor: FlowPos::default(), pending: None, goal_x: None, changed: false, gap: None, column: None }
+        FlowTyping { flow, caret: FlowPos::default(), anchor: FlowPos::default(), pending: None, goal_x: None, changed: false, gap: None, column: None, rules: EditRules::default() }
     }
 
     /// Whether the text or its formatting changed since asked last.
@@ -124,15 +127,26 @@ impl FlowTyping {
         self.caret = ed::end_pos(&self.flow);
     }
 
-    /// Select the line shown at [pos] (a triple click): from where Home goes to where End goes.
+    /// Select the line at [pos] (a triple click), as [rules.line_scope](EditRules::line_scope)
+    /// takes it.
     pub fn select_line(&mut self, frame: &FlowFrame, pos: FlowPos) {
         self.gap = None;
         self.column = None;
         let pos = ed::clamp(&self.flow, pos);
+        let (lo, hi) = self.line_bounds(frame, pos);
+        self.anchor = FlowPos::new(pos.para, lo);
+        self.caret = FlowPos::new(pos.para, hi);
+    }
+
+    /// The offsets in [pos]'s paragraph where its line starts and ends, the line as
+    /// [rules.line_scope](EditRules::line_scope) takes it (the shown line: where Home and End go).
+    pub fn line_bounds(&self, frame: &FlowFrame, pos: FlowPos) -> (usize, usize) {
         let len = self.flow.paragraphs.get(pos.para).map_or(0, Paragraph::len);
+        if self.rules.line_scope == LineScope::Paragraph {
+            return (0, len);
+        }
         let edge = |start: bool| frame.line_edge(pos.para, pos.offset, start).filter(|(p, _)| *p == pos.para).map(|(_, o)| o.min(len));
-        self.anchor = FlowPos::new(pos.para, edge(true).unwrap_or(0));
-        self.caret = FlowPos::new(pos.para, edge(false).unwrap_or(len));
+        (edge(true).unwrap_or(0), edge(false).unwrap_or(len))
     }
 
     /// Select the word at [pos] (a double click).
@@ -209,15 +223,15 @@ impl FlowTyping {
         let (pg, line) = frame.placed_line_for(para, offset)?;
         // Only a click on that line's height: below the last line before a page break is no
         // place to write.
-        if pg != page || y < line.top - 1.0 || y > line.bottom + 1.0 {
+        if pg != page || y < line.top - self.rules.gap_line_slack_px || y > line.bottom + self.rules.gap_line_slack_px {
             return None;
         }
         let style = ed::char_style_at(&self.flow, FlowPos::new(para, offset));
         let space = self.space_width(fonts, p, &style);
         let end_x = line.caret_x(offset);
         let right = frame.pages.get(page)?.content_rect.right();
-        let x = x.min(right - 2.0 * space);
-        if x - end_x < space * 0.75 {
+        let x = x.min(right - self.rules.margin_spaces * space);
+        if x - end_x < space * self.rules.gap_min_spaces {
             return None;
         }
         let plain = is_plain(p);
@@ -228,7 +242,7 @@ impl FlowTyping {
         } else {
             (None, end_x)
         };
-        let spaces = spaces_for(x - from, space);
+        let spaces = self.rules.spaces_for(x - from, space);
         if spaces == 0 && indent.is_none() {
             return None;
         }
@@ -263,10 +277,10 @@ impl FlowTyping {
         let style = CharStyle::default();
         let space = self.space_width(fonts, &para, &style);
         let base_left = rect.x;
-        let x = x.min(rect.right() - 2.0 * space).max(base_left);
+        let x = x.min(rect.right() - self.rules.margin_spaces * space).max(base_left);
         let level = (((x - base_left) / INDENT_STEP_PX).floor() as i32).clamp(0, MAX_INDENT);
         let from = base_left + level as f64 * INDENT_STEP_PX;
-        let spaces = spaces_for(x - from, space);
+        let spaces = self.rules.spaces_for(x - from, space);
         let at = from + spaces as f64 * space;
         let para_index = self.flow.paragraphs.len() + lines - 1;
         Some(Gap {
@@ -312,6 +326,9 @@ impl FlowTyping {
     /// Whether a press at page-local ([x], [y]) is on the selected text (INTENTIONS 49): then a
     /// drag moves the selection instead of selecting anew.
     pub fn on_selection(&self, frame: &FlowFrame, page: usize, x: f64, y: f64) -> bool {
+        if !self.rules.drag_moves_selection {
+            return false;
+        }
         let Some((a, b)) = self.selection() else { return false };
         let FlowHit::Caret { para, offset } = frame.hit_test(page, x, y) else { return false };
         let pos = FlowPos::new(para, offset);
@@ -493,8 +510,8 @@ impl FlowTyping {
                 }
                 let from = match key {
                     Key::WordBackspace => ed::word_edge(&self.flow, c, false),
-                    Key::LineBackspace => match frame.line_edge(c.para, c.offset, true) {
-                        Some((p, o)) if p == c.para && o < c.offset => FlowPos::new(p, o),
+                    Key::LineBackspace => match self.line_bounds(frame, c).0 {
+                        o if o < c.offset => FlowPos::new(c.para, o),
                         _ => ed::step(&self.flow, c, false),
                     },
                     _ => ed::step(&self.flow, c, false),
@@ -518,8 +535,8 @@ impl FlowTyping {
                 } else {
                     let to = match key {
                         Key::WordDelete => ed::word_edge(&self.flow, c, true),
-                        Key::LineDelete => match frame.line_edge(c.para, c.offset, false) {
-                            Some((p, o)) if p == c.para && o > c.offset => FlowPos::new(p, o),
+                        Key::LineDelete => match self.line_bounds(frame, c).1 {
+                            o if o > c.offset => FlowPos::new(c.para, o),
                             _ => ed::step(&self.flow, c, true),
                         },
                         _ => ed::step(&self.flow, c, true),
@@ -571,7 +588,7 @@ impl FlowTyping {
     /// with as many spaces.
     fn keep_column(&mut self, from: usize) {
         let c = self.caret;
-        if c.para != from + 1 || self.selection().is_some() {
+        if !self.rules.enter_keeps_column || c.para != from + 1 || self.selection().is_some() {
             return;
         }
         let Some(p) = self.flow.paragraphs.get(c.para) else { return };
@@ -670,13 +687,9 @@ impl FlowTyping {
         }
         let c = ed::clamp(&self.flow, self.caret);
         let chars: Vec<char> = self.flow.paragraphs.get(c.para)?.plain_text().chars().collect();
-        let (lo, hi) = match (frame.line_edge(c.para, c.offset, true), frame.line_edge(c.para, c.offset, false)) {
-            (Some((p, a)), Some((q, b))) if p == c.para && q == c.para => (a, b.min(chars.len())),
-            _ => (0, chars.len()),
-        };
-        let is_sep = |i: usize| -> bool {
-            chars[i] == '\t' || (chars[i] == ' ' && ((i > lo && chars[i - 1] == ' ') || (i + 1 < hi && chars[i + 1] == ' ')))
-        };
+        let (lo, hi) = self.line_bounds(frame, c);
+        let hi = hi.min(chars.len());
+        let is_sep = |i: usize| self.rules.parts_line_at(&chars, i, lo, hi);
         // Walk out from the caret to the separators on either side.
         let mut a = c.offset.clamp(lo, hi);
         while a > lo && !is_sep(a - 1) {
@@ -697,10 +710,10 @@ impl FlowTyping {
 
     /// A formatting shortcut (Ctrl+B, Ctrl+I, Ctrl+Shift+U): `get` reads the flag, `put` sets it.
     /// It formats the selection; with none, the [part](Self::part_here) around the caret when
-    /// `whole_part` (the setting) is on; else what is typed next. All of it set already: it is
+    /// [rules.format_whole_part](EditRules::format_whole_part) (the setting) is on; else what is typed next. All of it set already: it is
     /// taken off, otherwise put on.
-    pub fn format_shortcut(&mut self, frame: &FlowFrame, whole_part: bool, get: impl Fn(&CharStyle) -> bool, put: impl Fn(&CharStyle, bool) -> CharStyle) {
-        let range = self.selection().or_else(|| if whole_part { self.part_here(frame) } else { None });
+    pub fn format_shortcut(&mut self, frame: &FlowFrame, get: impl Fn(&CharStyle) -> bool, put: impl Fn(&CharStyle, bool) -> CharStyle) {
+        let range = self.selection().or_else(|| if self.rules.format_whole_part { self.part_here(frame) } else { None });
         match range {
             Some((a, b)) => {
                 let all = if a.para == b.para {
@@ -823,8 +836,3 @@ fn caret_rect(at: f64, line: &PlacedLine) -> Rect {
     Rect::new(at, line.top, crate::flowlayout::CARET_WIDTH, line.height())
 }
 
-/// Spaces that reach [d] px nearest, none for less than most of a space (a click just past
-/// the text is a click at its end).
-fn spaces_for(d: f64, space: f64) -> usize {
-    if d < space * 0.75 { 0 } else { (d / space).round() as usize }
-}

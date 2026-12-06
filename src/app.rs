@@ -345,6 +345,9 @@ pub struct App {
     /// new shortcut there.
     settings: Settings,
     settings_open: bool,
+    /// The help window (F1).
+    help_open: bool,
+    help_page: usize,
     rebinding: Option<Action>,
     /// Manual saving: what to do once the user said what happens to the unsaved edits.
     pending: Option<Pending>,
@@ -606,6 +609,8 @@ impl App {
             hot_conflict: None,
             settings: Settings::default_file().map(|f| Settings::load(&f)).unwrap_or_default(),
             settings_open: false,
+            help_open: false,
+            help_page: 0,
             rebinding: None,
             pending: None,
             may_close: false,
@@ -1277,6 +1282,7 @@ impl eframe::App for App {
         self.typing_box(ctx);
         self.browser_window(ctx);
         self.settings_window(ctx);
+        self.help_window(ctx);
         self.pending_dialog(ctx);
         self.screenshot(ctx);
         if debug() {
@@ -1339,6 +1345,10 @@ impl App {
                     if ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label())).clicked() {
                         ui.close();
                         self.settings_open = true;
+                    }
+                    if ui.button(format!("Help    {}", self.settings.binding(Action::Help).label())).clicked() {
+                        ui.close();
+                        self.help_open = true;
                     }
                     ui.separator();
                     if ui.button("Quit    Ctrl+Q").clicked() {
@@ -4150,6 +4160,7 @@ impl App {
                 self.settings_open = !self.settings_open;
                 self.rebinding = None;
             }
+            Action::Help => self.help_open = !self.help_open,
             Action::Fullscreen => {
                 let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
@@ -4598,6 +4609,41 @@ impl App {
     }
 
     /// The settings window (Ctrl+,).
+    /// The help (F1): the pages of [crate::help], a list of titles beside the page shown.
+    fn help_window(&mut self, ctx: &egui::Context) {
+        if !self.help_open {
+            return;
+        }
+        let mut open = true;
+        let mut page = self.help_page;
+        egui::Window::new("Help").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(150.0);
+                    for (i, p) in crate::help::PAGES.iter().enumerate() {
+                        if ui.add(egui::Button::selectable(i == page, p.title)).clicked() {
+                            page = i;
+                        }
+                    }
+                });
+                ui.separator();
+                egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(440.0);
+                        let p = &crate::help::PAGES[page.min(crate::help::PAGES.len() - 1)];
+                        ui.heading(p.title);
+                        for text in p.paragraphs {
+                            ui.add_space(6.0);
+                            ui.add(egui::Label::new(*text).wrap());
+                        }
+                    });
+                });
+            });
+        });
+        self.help_page = page;
+        self.help_open = open;
+    }
+
     fn settings_window(&mut self, ctx: &egui::Context) {
         if !self.settings_open {
             return;
@@ -4904,6 +4950,7 @@ impl App {
         let mut boundary = false;
         let whole_part = self.settings.format_whole_part;
         let Some(t) = self.flow_typing.as_mut() else { return };
+        t.rules.format_whole_part = whole_part;
         use crate::flowtype::Key as K;
         use egui::Key;
         for (n, e) in events.iter().enumerate() {
@@ -4961,9 +5008,9 @@ impl App {
                         used[n] = true;
                         match key {
                             Key::A => t.select_all(),
-                            Key::B => t.format_shortcut(&frame, whole_part, |s| s.bold, |s, on| crate::flow::CharStyle { bold: on, ..s.clone() }),
-                            Key::I => t.format_shortcut(&frame, whole_part, |s| s.italic, |s, on| crate::flow::CharStyle { italic: on, ..s.clone() }),
-                            Key::U => t.format_shortcut(&frame, whole_part, |s| s.underline, |s, on| crate::flow::CharStyle { underline: on, ..s.clone() }), // Ctrl+Shift+U
+                            Key::B => t.format_shortcut(&frame, |s| s.bold, |s, on| crate::flow::CharStyle { bold: on, ..s.clone() }),
+                            Key::I => t.format_shortcut(&frame, |s| s.italic, |s, on| crate::flow::CharStyle { italic: on, ..s.clone() }),
+                            Key::U => t.format_shortcut(&frame, |s| s.underline, |s, on| crate::flow::CharStyle { underline: on, ..s.clone() }), // Ctrl+Shift+U
                             Key::Num1 => t.toggle_heading(1),
                             Key::Num2 => t.toggle_heading(2),
                             Key::Num3 => t.toggle_heading(3),
@@ -4971,7 +5018,8 @@ impl App {
                             _ => used[n] = false,
                         }
                     } else {
-                        used[n] = true; // a letter types, it doesn't pick a tool
+                        // A letter types, it doesn't pick a tool; F1, F11 and the like still work.
+                        used[n] = !is_function_key(*key);
                     }
                 }
                 _ => {}
@@ -5197,6 +5245,12 @@ impl App {
 
 /// Typing within this long of the last change joins its undo step.
 const FLOW_JOIN: Duration = Duration::from_secs(2);
+
+/// F1 to F35: keys typing never takes, so their shortcuts work while typing.
+fn is_function_key(key: egui::Key) -> bool {
+    let name = key.name();
+    name.len() > 1 && name.starts_with('F') && name[1..].bytes().all(|b| b.is_ascii_digit())
+}
 
 #[cfg(test)]
 mod wet_tests {

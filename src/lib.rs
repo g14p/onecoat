@@ -53,6 +53,8 @@ pub mod finder;
 pub mod flow;
 pub mod flowdraw;
 pub mod flowedit;
+pub mod flowrules;
+pub mod help;
 pub mod flowfonts;
 pub mod flowlayout;
 pub mod flowpaint;

@@ -1,0 +1,42 @@
+//! The help OneCoat shows on F1 (INTENTIONS 51): short pages, one per topic. Longer help pages
+//! are in the backlog; this is their first, short form. The text is kept here, apart from the
+//! window that shows it, so it can grow (and be translated) without touching the window.
+
+/// One help page: a title and its paragraphs.
+pub struct Page {
+    pub title: &'static str,
+    pub paragraphs: &'static [&'static str],
+}
+
+/// The help pages, in the order shown.
+pub const PAGES: &[Page] = &[
+    Page {
+        title: "Getting around",
+        paragraphs: &[
+            "The left side lists the folders (sections) and notes of the vault; a note's pages show on the right. Scroll with the wheel or touchpad, pinch or Ctrl+wheel to zoom, Ctrl+0 to see the page whole.",
+            "Ctrl+F searches the open note, the magnifier in the left rail searches every note. Ctrl+, opens the settings, where every shortcut can be changed.",
+        ],
+    },
+    Page {
+        title: "Tools",
+        paragraphs: &[
+            "Hand (H) scrolls and picks, Lasso (L) selects ink and pictures to move or delete, Text (T) writes into the note's flow. Pen, pencil and highlighter draw; the stroke eraser takes away whole strokes.",
+            "Ctrl+Z undoes, Ctrl+Y (or Ctrl+Shift+Z) redoes.",
+        ],
+    },
+    Page {
+        title: "Writing in the flow",
+        paragraphs: &[
+            "With the Text tool, click anywhere on the page and type: past a line's end, into an empty line or below the text, OneCoat adds the spaces, indent and empty lines it takes, as if writing into a text box there. Enter goes on in the same column.",
+            "Select with Shift and the arrows, by dragging, a double click (a word) or a triple click (a line). Drag selected text to move it somewhere else; hold Ctrl as you let go to copy it.",
+            "Ctrl+B, Ctrl+I and Ctrl+Shift+U make text bold, italic or underlined: the selection, or with nothing selected the part of the line around the caret, up to a tab or a wide space (Settings, Text, turns that off). Ctrl+1, Ctrl+2 and Ctrl+3 make the line a heading; the same again makes it body text.",
+            "Ctrl+Backspace or Ctrl+U deletes back to the start of the line, Ctrl+K on to its end, Alt+Backspace a word back. Tab and Shift+Tab indent. The right-click menu has every format: colours, sizes, fonts, lists, checkboxes, quotes and alignment. Escape stops typing.",
+        ],
+    },
+    Page {
+        title: "Saving and syncing",
+        paragraphs: &[
+            "With smart sync on (the default), OneCoat saves on its own and merges what other devices change in the same note. Off, Ctrl+S saves over what the file holds.",
+        ],
+    },
+];

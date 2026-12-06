@@ -1190,3 +1190,26 @@ the direction, not current work.
   drop onto the selection itself changes nothing. One undo takes the move back.
   - What moves is the text with its character formatting; a moved whole line takes the kind
     (list, heading) of the line it lands in.
+
+## 50. The editing rules kept apart and documented (Dec 6)
+
+- **Request** (Dec 6): "make sure that all these editing rules are somewhat kept seperate and
+  variable in the code and that they are well documented."
+- **Change (awaiting the owner's test)**: the rules of 41 and 46–49 are in `src/flowrules.rs`:
+  one `EditRules` value the typing reads, each rule a field with its default (how far past a
+  line's end a click writes, the margin kept, the line's height slack, Enter keeping the
+  column, what "the line" is — shown line or paragraph — for the line keys and the triple
+  click, formatting the part of a line, what parts a line — 2 spaces, a tab — and dragging the
+  selection). The module starts with a table of every rule, its field, default and INTENTIONS
+  entry. Tests (`tests/flowrules.rs`) change each and check the typing follows.
+
+## 51. F1 opens the help (Dec 6)
+
+- **Request** (Dec 6): "please enable that F1 calls the help section in onecoat put in the
+  backlog to write elaborate help pages."
+- **Change (awaiting the owner's test)**: F1 (a shortcut that can be changed in the settings, and
+  OneCoat menu → Help) opens a help window: pages listed on the left (Getting around, Tools,
+  Writing in the flow, Saving and syncing), the page on the right. F-keys work while typing
+  into the flow. The pages are text in `src/help.rs`, apart from the window.
+- **Backlog**: write elaborate help pages (every tool, every shortcut, the editing rules with
+  pictures, the phone round trip, sync), and German ones.

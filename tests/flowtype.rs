@@ -472,7 +472,8 @@ fn bold_flags(t: &FlowTyping) -> String {
 
 fn toggle_bold(t: &mut FlowTyping, whole_part: bool) {
     let f = frame(t);
-    t.format_shortcut(&f, whole_part, |s| s.bold, |s, on| CharStyle { bold: on, ..s.clone() });
+    t.rules.format_whole_part = whole_part;
+    t.format_shortcut(&f, |s| s.bold, |s, on| CharStyle { bold: on, ..s.clone() });
 }
 
 #[test]

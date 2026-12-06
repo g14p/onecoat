@@ -262,10 +262,22 @@ The buttons and the search speak German when Settings → Language is Deutsch.
 
 Ctrl+, opens the settings: smart sync on or off, scroll speed, **Use GPU for strokes** (off by
 default: draws pencil on the graphics card; if the card or its driver cannot, OneCoat says so there
-and draws on the processor as before), debug mode, and every keyboard
+and draws on the processor as before), **Formatting shortcuts take the part of the line** (on by default, see the Text tool), debug mode, and every keyboard
 shortcut (click one, press the new keys; a key another action had moves over to it). They are
 kept in `~/.config/onecoat/settings.json`. Right-clicking **Live · updated …** at the top right
 turns smart sync on or off too.
+
+## Help
+
+**F1** opens the help (also OneCoat menu → Help): short pages on getting around, the tools,
+writing in the flow, and saving. Longer help pages are planned.
+
+## Editing rules of the flow
+
+What makes the flow feel like writing anywhere (click into empty space, Enter keeping the column,
+formatting the part of a line, the line keys, dragging text) follows rules kept together in
+`src/flowrules.rs`, each a value that can be changed, with a table there of every rule, its
+default and its INTENTIONS entry. The ones worth turning off are settings (Settings → Text).
 
 ## Saving and syncing
 

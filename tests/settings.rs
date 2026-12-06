@@ -124,3 +124,8 @@ fn formatting_shortcuts_take_the_part_of_the_line_by_default_and_the_choice_is_k
     assert!(!Settings::from_json(&s.to_json()).format_whole_part);
     assert!(Settings::from_json(&json!({})).format_whole_part, "older settings files: on");
 }
+
+#[test]
+fn f1_opens_the_help() {
+    assert_eq!(Settings::default().binding(Action::Help), Binding { key: Key::F1, ctrl: false, shift: false, alt: false });
+}
