@@ -1084,6 +1084,10 @@ the direction, not current work.
     the same indent and leading spaces, as code editors do — so writing goes on in a column. It
     must not change what Enter does in lists, quotes and headings (21).
   - Undo takes the inserted spaces back with the first word typed.
+  - **Request #b** (Dec 6): "my intention is to imitate the behavior of boxes as good as
+    feasible using the flow [...] #a keep the indent of clicked position when cariage return
+    comes (done already) #b do not push down already existing text in a line". Drag-and-drop
+    boxes are not wanted (too much effort). Design still being discussed.
 
 ## 42. How each release is checked (Dec 6)
 
