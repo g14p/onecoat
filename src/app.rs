@@ -2650,7 +2650,7 @@ impl App {
                         Tool::Draw(k) => Some(self.brushes[k as usize]),
                         _ => None,
                     };
-                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.drawn(), self.hot_conflict, pi, page_rect, s);
+                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.live(), self.hot_conflict, pi, page_rect, s);
                     if let Some(search) = &self.search {
                         for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
                             let r = Rect::from_min_max(page_rect.min + Vec2::new(h.rect[0] as f32 * s, h.rect[1] as f32 * s), page_rect.min + Vec2::new(h.rect[2] as f32 * s, h.rect[3] as f32 * s)).expand(2.0);
@@ -3457,6 +3457,12 @@ impl Wet {
     fn drawn(&self) -> Option<WetDrawn> {
         let (points, tex, area) = self.shown.as_ref()?;
         Some(WetDrawn { page: self.page, points: *points, tex: tex.clone(), area: *area })
+    }
+
+    /// The wet image of the pencil stroke being drawn now; None while drawing with another tool
+    /// (the last pencil stroke's image is kept for [settling] and must not show over a pen stroke).
+    fn live(&self) -> Option<WetDrawn> {
+        if self.drawing { self.drawn() } else { None }
     }
 
     /// The wet image, for the item at [page], [item] just put down whose shape isn't built yet.
@@ -5140,3 +5146,30 @@ impl App {
 
 /// Typing within this long of the last change joins its undo step.
 const FLOW_JOIN: Duration = Duration::from_secs(2);
+
+#[cfg(test)]
+mod wet_tests {
+    use super::*;
+
+    fn wet_with_image(drawing: bool) -> Wet {
+        let ctx = egui::Context::default();
+        let tex = ctx.load_texture("t", egui::ColorImage::new([1, 1], vec![Color32::BLACK]), egui::TextureOptions::LINEAR);
+        Wet { stroke: 1, drawing, page: 0, sent: 40, shown: Some((40, tex, Rect::from_min_size(Pos2::ZERO, Vec2::splat(10.0)))), ..Wet::default() }
+    }
+
+    /// The pencil's wet image belongs to the pencil stroke being drawn, and to nothing else.
+    #[test]
+    fn the_wet_pencil_image_shows_only_while_that_pencil_stroke_is_drawn() {
+        assert!(wet_with_image(true).live().is_some(), "drawing with the pencil: its image");
+        assert!(wet_with_image(false).live().is_none(), "a pen stroke after a pencil stroke: not the old pencil image");
+    }
+
+    /// The pencil stroke just put down keeps its image until its shape is built.
+    #[test]
+    fn a_pencil_stroke_just_put_down_keeps_its_image_for_a_moment() {
+        let mut w = wet_with_image(false);
+        w.put_down = Some((0, 5, Instant::now()));
+        assert!(w.settling(0, 5).is_some());
+        assert!(w.settling(0, 4).is_none());
+    }
+}

@@ -1025,3 +1025,47 @@ the direction, not current work.
   build" also shows `nix develop` + `cargo run` / `cargo test`, which recompile only what changed.
   Shipped in 0.22.2 (Dec 6, asked for: "zip it as 0.22.2"); checked: `nix build .#debug` passes all
   365 tests in about 5 minutes.
+
+## 40. A pen stroke after a pencil stroke (Dec 6)
+
+- **Report** (Dec 6, with a screen video): "i did some pencil strokes in various sizes and then a
+  pen stroke. now while drawing a pen stroke the last pencil stroke is highlighted in dark and when
+  the pen stroke is finished it is not highlighted anymore and the pen stroke appears. desired
+  behaviour is of course, that a pen stroke is drawn directly and independently of the pencil
+  stroke."
+- **Cause**: while a pencil stroke is drawn, its graphite is built on a thread and shown as a
+  "wet" image; after it is put down the image is kept (up to 3 s) until the stroke's own shape is
+  ready. The drawing of *any* stroke in progress used that image, not only the pencil's: during
+  a pen stroke the last pencil stroke's image was painted again over that stroke (twice as dark),
+  and the pen's line was only drawn past as many points as the old image had, so it was missing
+  until put down. Since 0.17 (the wet pencil).
+- **Change (awaiting the owner's test)**: the wet image is drawn only while the pencil stroke it
+  belongs to is being drawn (`Wet::live`); the stroke just put down keeps its image as before.
+  Tested in `app.rs` (`wet_tests`) and in the window: during a pen stroke after a pencil stroke
+  the pencil keeps its grey and the pen line follows the pointer.
+
+## 41. Click anywhere in the flow and write there (backlog, Dec 6: before the next release)
+
+- **Request** (Dec 6): "when i click anywhere in the flow the cursor must go to the typable
+  position nearest to the click coordinates (inserting tabs and if necessary spaces on the fly)
+  to simulate the freedom of writing anywhere that we had when using text boxes. (for this we
+  also need that after clicking somewhere and starting writing after a carriage return, we stay
+  as indented as the clicked position was and dont automatically return to the real start of the
+  flows line." To be done before the coming release.
+- **Today**: a click below the flow's end adds empty lines down to it (0.22); a click right of a
+  line's end, or into an empty line's middle, puts the caret at the line's end / start.
+- **Thoughts so far (to settle when building it)**:
+  - A click past a line's end, or on an empty line, fills the gap with white space up to the
+    click, so the caret lands where clicked; a click inside existing text still goes between the
+    nearest characters.
+  - On the phone a tab is as wide as a space (the phone's layout measures `\t` as a space, and
+    OneCoat measures as the phone does), so tabs would not reach the clicked spot on the phone.
+    So the gap is best filled with **spaces** (exact to about a space's width in that font), or
+    with the paragraph **indent** (48 px steps, which the phone draws the same) plus spaces for
+    the rest. Tabs only if the phone gets tab stops.
+  - The white space is only written once something is typed: a click and nothing typed leaves
+    the flow as it was (no trailing spaces left behind).
+  - "Stay as indented": Enter on such a line starts the next line at the same distance — with
+    the same indent and leading spaces, as code editors do — so writing goes on in a column. It
+    must not change what Enter does in lists, quotes and headings (21).
+  - Undo takes the inserted spaces back with the first word typed.
