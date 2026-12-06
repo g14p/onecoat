@@ -1087,7 +1087,10 @@ the direction, not current work.
   - **Request #b** (Dec 6): "my intention is to imitate the behavior of boxes as good as
     feasible using the flow [...] #a keep the indent of clicked position when cariage return
     comes (done already) #b do not push down already existing text in a line". Drag-and-drop
-    boxes are not wanted (too much effort). Design still being discussed.
+    boxes are not wanted (too much effort). Owner confirmed (Dec 6) the example: "dog"
+    with "hello" typed to its right, "catfish" on the next line — Enter after "hello" moves
+    the caret into the "catfish" line at the column (spaces filled in) instead of pushing
+    "catfish" down; Backspace at that column goes back up without joining the lines.
 
 ## 42. How each release is checked (Dec 6)
 
