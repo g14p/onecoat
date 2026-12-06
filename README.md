@@ -30,6 +30,34 @@ appears in your app menu as **OneCoat Viewer**. Or add the flake's
 compiles again when the source changes: a `cargo build` or an edited README doesn't
 trigger a rebuild.
 
+### A debug build
+
+```bash
+nix run .#debug -- ~/Nextcloud/Notes
+```
+
+The same program as a **debug build** (Cargo's `dev` profile), tests included. It compiles
+faster than the optimized build (no optimizing, no link-time optimization), but runs slower,
+pencil above all. The two are kept apart: `nix run .` stays the optimized one, and building
+one doesn't rebuild the other. For trying out changes again and again, the quickest is Cargo
+itself in the flake's shell, which only recompiles what changed:
+
+```bash
+nix develop
+```
+
+```bash
+cargo run -- ~/Nextcloud/Notes
+```
+
+```bash
+cargo test
+```
+
+`cargo run` and `cargo test` build in debug mode by default; their files go to `target/debug/`,
+which grows to several GB (every test file is linked as its own program).
+`cargo clean` empties it.
+
 ### Installing it for good on a NixOS that uses flakes
 
 No `package.nix` is needed: `flake.nix` already builds the package and installs the launcher

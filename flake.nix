@@ -31,12 +31,18 @@
             };
             strictDeps = true;
           };
-          # Every crate in Cargo.lock, built once; rebuilt only when Cargo.lock changes.
-          cargoArtifacts = craneLib.buildDepsOnly common;
-        in rec {
+          # Built with Cargo's profile [profile]: "release" (optimized, the default) or "dev"
+          # (a debug build: compiles faster, runs slower, pencil most of all).
+          build = profile:
+            let
+              # (Left out for release, so the release build stays the one already built.)
+              withProfile = common // pkgs.lib.optionalAttrs (profile != "release") { CARGO_PROFILE = profile; };
+              # Every crate in Cargo.lock, built once; rebuilt only when Cargo.lock changes.
+              cargoArtifacts = craneLib.buildDepsOnly withProfile;
+            in
           # Name and version come from Cargo.toml. The tests (reader, ink, sync, folder tree,
           # watcher) run during the build.
-          onecoat-viewer = craneLib.buildPackage (common // {
+          craneLib.buildPackage (withProfile // {
             inherit cargoArtifacts;
             nativeBuildInputs = [ pkgs.makeWrapper ];
             postInstall = ''
@@ -58,11 +64,16 @@
               platforms = pkgs.lib.platforms.linux;
             };
           });
+        in rec {
+          onecoat-viewer = build "release";
+          # `nix run .#debug`: the same program as a debug build.
+          debug = build "dev";
           default = onecoat-viewer;
         });
 
       apps = forAll (pkgs: {
-        default = { type = "app"; program = "${self.packages.${pkgs.system}.default}/bin/onecoat-viewer"; };
+        default = { type = "app"; program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/onecoat-viewer"; };
+        debug = { type = "app"; program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.debug}/bin/onecoat-viewer"; };
       });
 
       devShells = forAll (pkgs: {

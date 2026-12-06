@@ -1013,3 +1013,13 @@ the direction, not current work.
   of threads (`InkWorker::with_threads`; the window still uses all cores but one). The order is
   now tested with one thread (exactly the order asked), and every stroke coming back once with 2,
   7 and 32 threads. The whole suite also passed three times on a fully loaded processor.
+
+## 39. Debug builds (Dec 6)
+
+- **Request** (Dec 6): "keep building in debug mode. otherwise i think build time increases and we
+  dont want that. Instead tell me how i can build in debug mode as well."
+- **Change (awaiting the owner's test)**: Claude keeps testing with debug builds (`cargo test`)
+  as before. The flake gained a second package and app, **`debug`** (`nix run .#debug`, `nix build
+  .#debug`): the same program and tests built with Cargo's `dev` profile. `nix run .` stays the
+  optimized build, and its derivation is unchanged (so nothing is rebuilt). README "A debug
+  build" also shows `nix develop` + `cargo run` / `cargo test`, which recompile only what changed.

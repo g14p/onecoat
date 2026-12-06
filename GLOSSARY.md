@@ -53,6 +53,7 @@ is updated.
 | **Live / smart sync** | Saving each change at once and merging changes another device made to the same file. | **manual saving**: Ctrl+S only. |
 | **conflict copy** | A copy a sync client (Nextcloud, Syncthing, …) made when two devices changed a note; OneCoat merges it. | |
 | **input log** | The debug recording of touchpad, wheel and view events (Settings → Debug). | |
+| **debug build** | The program compiled quickly without optimizing (Cargo's `dev` profile): `cargo run`, `cargo test`, `nix run .#debug`. Runs slower. | **release build**: optimized, what `nix run .` builds. |
 | **preloading** | Rendering the first pages of notes before they are clicked (4 pages of each note in the folder shown; 1 page of every note when a vault is opened). | **kept notes**: notes already opened, held as they were. |
 | **kept notes** | The last 8 notes opened, held in memory so going back to one is instant. | |
 | **request / accepted change** | The two parts of every entry in INTENTIONS.md: what the owner asked, and the change the owner accepted, with concrete values. A change not tried yet is marked "awaiting the owner's test". | |
