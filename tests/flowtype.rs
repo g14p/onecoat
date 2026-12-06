@@ -387,3 +387,34 @@ fn a_click_below_the_last_line_before_a_page_break_writes_nothing_there() {
     t.type_text("X");
     assert_eq!(t.flow.paragraphs[0].plain_text(), "codeX", "typed at the nearest caret, no spaces");
 }
+
+#[test]
+fn ctrl_1_2_3_make_the_line_a_heading_and_again_make_it_body_text() {
+    let mut t = typing(vec![plain("title"), plain("text")]);
+    t.set_caret(FlowPos::new(0, 2));
+    t.toggle_heading(1);
+    assert_eq!(t.flow.paragraphs[0].heading_level, 1);
+    assert_eq!(t.flow.paragraphs[1].heading_level, 0, "only the caret's line");
+    assert_eq!(t.flow.paragraphs[0].runs[0].style, onecoat_viewer::flow::heading_style(), "as the menu's Heading");
+    assert!(t.take_changed());
+    t.toggle_heading(2);
+    assert_eq!(t.flow.paragraphs[0].heading_level, 2, "another level switches to it");
+    t.toggle_heading(2);
+    assert_eq!(t.flow.paragraphs[0].heading_level, 0, "the same level again: body text");
+    assert_eq!(t.flow.paragraphs[0].runs[0].style, CharStyle::default());
+    assert_eq!(text(&t), "title\ntext", "the words stay");
+}
+
+#[test]
+fn a_heading_shortcut_on_a_selection_sets_every_line_it_touches() {
+    let mut t = typing(vec![plain("a"), plain("b"), plain("c")]);
+    t.flow.paragraphs[1].heading_level = 3;
+    t.anchor = FlowPos::new(0, 0);
+    t.caret = FlowPos::new(1, 1);
+    t.toggle_heading(3);
+    let levels: Vec<i32> = t.flow.paragraphs.iter().map(|p| p.heading_level).collect();
+    assert_eq!(levels, vec![3, 3, 0], "not all were level 3, so all become it");
+    t.toggle_heading(3);
+    let levels: Vec<i32> = t.flow.paragraphs.iter().map(|p| p.heading_level).collect();
+    assert_eq!(levels, vec![0, 0, 0], "all were level 3: back to body text");
+}

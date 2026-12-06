@@ -4867,7 +4867,7 @@ impl App {
     }
 
     /// The keyboard while typing into the flow: text, Enter, Backspace and Delete, the arrows
-    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I/U, copy, cut and
+    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I/U, Ctrl+1/2/3 (headings), copy, cut and
     /// paste. Keys it uses are taken, so single-letter tool shortcuts type instead; Ctrl+Z, Ctrl+F
     /// and the like still reach the rest of the window.
     fn flow_keys(&mut self, ctx: &egui::Context) {
@@ -4940,6 +4940,9 @@ impl App {
                             Key::B => t.format(|s| crate::flow::CharStyle { bold: !on.bold, ..s.clone() }),
                             Key::I => t.format(|s| crate::flow::CharStyle { italic: !on.italic, ..s.clone() }),
                             Key::U => t.format(|s| crate::flow::CharStyle { underline: !on.underline, ..s.clone() }),
+                            Key::Num1 => t.toggle_heading(1),
+                            Key::Num2 => t.toggle_heading(2),
+                            Key::Num3 => t.toggle_heading(3),
                             Key::C | Key::X | Key::V => {} // as Copy, Cut and Paste
                             _ => used[n] = false,
                         }
@@ -5088,22 +5091,10 @@ impl App {
                         ui.close();
                     }
                 };
-                let heading = |n: i32| {
-                    move |p: &mut crate::flow::Paragraph| {
-                        let was = p.heading_level;
-                        p.heading_level = n;
-                        for r in &mut p.runs {
-                            if n > 0 && was == 0 && r.style == CharStyle::default() {
-                                r.style = crate::flow::heading_style();
-                            } else if n == 0 && r.style == crate::flow::heading_style() {
-                                r.style = CharStyle::default();
-                            }
-                        }
-                    }
-                };
+                let heading = |n: i32| move |p: &mut crate::flow::Paragraph| crate::flowtype::set_heading(p, n);
                 set(ui, "Body text", line.heading_level == 0, &heading(0));
                 for n in 1..=3 {
-                    set(ui, &format!("Heading {n}"), line.heading_level == n, &heading(n));
+                    set(ui, &format!("Heading {n}    Ctrl+{n}"), line.heading_level == n, &heading(n));
                 }
             });
             ui.menu_button("List", |ui| {

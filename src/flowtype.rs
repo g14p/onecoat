@@ -547,6 +547,16 @@ impl FlowTyping {
         }
     }
 
+    /// Ctrl+1/2/3: the lines of the selection (or the caret's) become headings of `level`; when
+    /// they all are that already, they go back to body text.
+    pub fn toggle_heading(&mut self, level: i32) {
+        let (a, b) = ordered(self.anchor, self.caret);
+        let all = !self.flow.paragraphs.is_empty()
+            && (a.para..=b.para.min(self.flow.paragraphs.len() - 1)).all(|i| self.flow.paragraphs[i].heading_level == level);
+        let n = if all { 0 } else { level };
+        self.format_lines(move |p| set_heading(p, n));
+    }
+
     /// The style the format menu shows as set: the selection's first character's, else what the
     /// caret would type with.
     pub fn style_here(&self) -> CharStyle {
@@ -559,6 +569,20 @@ impl FlowTyping {
     /// The line the caret is on.
     pub fn line_here(&self) -> Option<&Paragraph> {
         self.flow.paragraphs.get(self.caret.para)
+    }
+}
+
+/// Make `p` a heading of `level` (0: body text), as the Paragraph menu does: body-styled text
+/// takes the heading style, and loses it again on the way back.
+pub fn set_heading(p: &mut Paragraph, level: i32) {
+    let was = p.heading_level;
+    p.heading_level = level;
+    for r in &mut p.runs {
+        if level > 0 && was == 0 && r.style == CharStyle::default() {
+            r.style = crate::flow::heading_style();
+        } else if level == 0 && r.style == crate::flow::heading_style() {
+            r.style = CharStyle::default();
+        }
     }
 }
 

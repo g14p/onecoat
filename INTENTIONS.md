@@ -1133,3 +1133,12 @@ the direction, not current work.
 - **Request** (Dec 6): "Afterwards do a security audit of the repo", then "put the security
   audit in the backlog for now".
 - **Backlog**: not started.
+
+## 45. Shortcuts for headings (Dec 6)
+
+- **Request** (Dec 6): "first add shortcuts for heading 1,2,3 ( ctrl+1,2,3 )" (before #b of 41).
+- **Change (awaiting the owner's test)**: while typing in the flow, Ctrl+1, Ctrl+2 and Ctrl+3 make
+  the caret's line (or every line the selection touches) heading 1, 2 or 3, as the right-click
+  Paragraph menu does, which now shows the shortcuts. The same shortcut on lines that already
+  are that heading turns them back into body text. A heading is a whole line of the flow: on a
+  line where text was written to the right by clicking there, the whole line becomes the heading.
