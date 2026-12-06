@@ -1023,3 +1023,5 @@ the direction, not current work.
   .#debug`): the same program and tests built with Cargo's `dev` profile. `nix run .` stays the
   optimized build, and its derivation is unchanged (so nothing is rebuilt). README "A debug
   build" also shows `nix develop` + `cargo run` / `cargo test`, which recompile only what changed.
+  Shipped in 0.22.2 (Dec 6, asked for: "zip it as 0.22.2"); checked: `nix build .#debug` passes all
+  365 tests in about 5 minutes.
