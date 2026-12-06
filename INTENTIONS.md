@@ -997,3 +997,19 @@ the direction, not current work.
   text". 0.20.0 had already shipped without it, so 0.21.0 shows it and 0.22.0 types into it.
 - **Checked** (Dec 5): `nix build` of 0.20.1 with the owner's pinned nixpkgs and crane builds
   and passes all its tests (333, in release mode).
+
+## 38. `nix run .` of 0.22.0 failed in an ink test (Dec 6)
+
+- **Request** (Dec 6): "why does this fail? pls fix it" — `builds_every_stroke_in_the_order_asked`
+  (tests/inkwork.rs) failed in the Nix build on the owner's computer.
+- **Cause**: the stroke shapes are built by one thread per core but one; strokes are *taken* nearest
+  first, but each comes back when it is *done*. The test asked for 20 strokes and expected the
+  first 10 back to be (nearly) the first 10 asked. On a computer with many cores nearly all 20 are
+  built at once and come back in whatever order they finish (the 4 translucent ones take longer),
+  so the test failed there and passed on the 4-core build machine. OneCoat itself was right; the
+  test depended on the number of cores. It has been in every version since the ink was built on
+  several threads.
+- **Change (awaiting the owner's test)**, 0.22.1: the ink worker can be started with a given number
+  of threads (`InkWorker::with_threads`; the window still uses all cores but one). The order is
+  now tested with one thread (exactly the order asked), and every stroke coming back once with 2,
+  7 and 32 threads. The whole suite also passed three times on a fully loaded processor.

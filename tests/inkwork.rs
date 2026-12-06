@@ -29,24 +29,41 @@ fn collect(w: &InkWorker, want: usize, gen: u64) -> Vec<(usize, usize, f32, bool
     got
 }
 
-#[test]
-fn builds_every_stroke_in_the_order_asked() {
-    let w = InkWorker::start(|| {});
-    let ribbons = strokes(20);
+fn job20() -> (Job, Vec<(usize, usize)>) {
     let order: Vec<(usize, usize)> = (0..20).rev().map(|i| (0, i)).collect();
     let translucent = Arc::new(vec![Arc::new((0..20).map(|i| i % 5 == 0).collect::<Vec<bool>>()), Arc::new(vec![false])]);
-    w.submit(Job { gen: 1, px: 0.5, ribbons, translucent, pencil: Default::default(), order: order.clone(), gpu: false });
+    (Job { gen: 1, px: 0.5, ribbons: strokes(20), translucent, pencil: Default::default(), order: order.clone(), gpu: false }, order)
+}
+
+/// The strokes are taken in the order asked: with one thread they finish in exactly that order.
+/// (With several threads they are taken in order too, but finish as each is done, so the order
+/// they come back in depends on the machine.)
+#[test]
+fn builds_the_strokes_in_the_order_asked() {
+    let w = InkWorker::with_threads(1, || {});
+    let (job, order) = job20();
+    w.submit(job);
     let got = collect(&w, 20, 1);
-    let mut items: Vec<_> = got.iter().map(|g| (g.0, g.1)).collect();
-    // Several threads at once: the first half asked is (nearly all) the first half done.
-    let early = items[..10].iter().filter(|it| order[..10].contains(it)).count();
-    assert!(early >= 8, "nearest first: {items:?}");
-    items.sort();
-    let mut want = order.clone();
-    want.sort();
-    assert_eq!(items, want, "every stroke, once");
-    assert!(got.iter().all(|g| g.2 == 0.5));
-    assert_eq!(got.iter().filter(|g| g.3).count(), 4, "translucent strokes get a coverage image, the rest a mesh");
+    let items: Vec<_> = got.iter().map(|g| (g.0, g.1)).collect();
+    assert_eq!(items, order, "nearest first");
+}
+
+/// However many threads build them, every stroke comes back once, at the zoom asked.
+#[test]
+fn builds_every_stroke_once_with_many_threads() {
+    for threads in [2, 7, 32] {
+        let w = InkWorker::with_threads(threads, || {});
+        let (job, order) = job20();
+        w.submit(job);
+        let got = collect(&w, 20, 1);
+        let mut items: Vec<_> = got.iter().map(|g| (g.0, g.1)).collect();
+        items.sort();
+        let mut want = order.clone();
+        want.sort();
+        assert_eq!(items, want, "every stroke, once ({threads} threads)");
+        assert!(got.iter().all(|g| g.2 == 0.5));
+        assert_eq!(got.iter().filter(|g| g.3).count(), 4, "translucent strokes get a coverage image, the rest a mesh");
+    }
 }
 
 #[test]

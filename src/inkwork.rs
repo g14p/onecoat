@@ -49,13 +49,19 @@ pub struct InkWorker {
 
 impl InkWorker {
     /// [progress] is called (from the workers) whenever new shapes are ready to draw.
+    /// One core is left to the window; the others build.
     pub fn start(progress: impl Fn() + Send + Sync + 'static) -> InkWorker {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1);
+        InkWorker::with_threads(threads, progress)
+    }
+
+    /// As [start], with [threads] building at once (at least one).
+    pub fn with_threads(threads: usize, progress: impl Fn() + Send + Sync + 'static) -> InkWorker {
+        let threads = threads.max(1);
         let (jobs, rx): (Sender<Job>, Receiver<Job>) = channel();
         let (tx, done) = channel();
         let current = Arc::new(AtomicU64::new(0));
         let cur = current.clone();
-        // One core is left to the window.
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1).max(1);
         std::thread::Builder::new()
             .name("onecoat-ink".into())
             .spawn(move || {
