@@ -26,6 +26,10 @@ pub enum Key {
     Delete,
     WordBackspace,
     WordDelete,
+    /// Ctrl+Backspace / Ctrl+U and Ctrl+K: delete back to the start, or on to the end, of the
+    /// line shown; at that edge already, a Backspace or Delete.
+    LineBackspace,
+    LineDelete,
     Enter,
     /// Tab and Shift+Tab: indent a list item or line one level more or less.
     Indent,
@@ -369,7 +373,7 @@ impl FlowTyping {
             self.gap = None;
         }
         match key {
-            Key::Backspace | Key::WordBackspace => {
+            Key::Backspace | Key::WordBackspace | Key::LineBackspace => {
                 if self.delete_selection() {
                     return;
                 }
@@ -380,14 +384,21 @@ impl FlowTyping {
                 if c.offset == 0 && self.unwrap_line(c.para) {
                     return;
                 }
-                let from = if key == Key::WordBackspace { ed::word_edge(&self.flow, c, false) } else { ed::step(&self.flow, c, false) };
+                let from = match key {
+                    Key::WordBackspace => ed::word_edge(&self.flow, c, false),
+                    Key::LineBackspace => match frame.line_edge(c.para, c.offset, true) {
+                        Some((p, o)) if p == c.para && o < c.offset => FlowPos::new(p, o),
+                        _ => ed::step(&self.flow, c, false),
+                    },
+                    _ => ed::step(&self.flow, c, false),
+                };
                 if from != c {
                     self.caret = ed::delete_range(&mut self.flow, from, c);
                     self.anchor = self.caret;
                     self.changed = true;
                 }
             }
-            Key::Delete | Key::WordDelete => {
+            Key::Delete | Key::WordDelete | Key::LineDelete => {
                 if self.delete_selection() || self.flow.paragraphs.is_empty() {
                     return;
                 }
@@ -398,7 +409,14 @@ impl FlowTyping {
                     // its checkbox), as the phone does.
                     self.caret = if len == 0 { ed::delete_adopting_end(&mut self.flow, c, FlowPos::new(c.para + 1, 0)) } else { ed::delete_range(&mut self.flow, c, FlowPos::new(c.para + 1, 0)) };
                 } else {
-                    let to = if key == Key::WordDelete { ed::word_edge(&self.flow, c, true) } else { ed::step(&self.flow, c, true) };
+                    let to = match key {
+                        Key::WordDelete => ed::word_edge(&self.flow, c, true),
+                        Key::LineDelete => match frame.line_edge(c.para, c.offset, false) {
+                            Some((p, o)) if p == c.para && o > c.offset => FlowPos::new(p, o),
+                            _ => ed::step(&self.flow, c, true),
+                        },
+                        _ => ed::step(&self.flow, c, true),
+                    };
                     if to == c {
                         return;
                     }

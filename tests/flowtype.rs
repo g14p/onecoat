@@ -418,3 +418,48 @@ fn a_heading_shortcut_on_a_selection_sets_every_line_it_touches() {
     let levels: Vec<i32> = t.flow.paragraphs.iter().map(|p| p.heading_level).collect();
     assert_eq!(levels, vec![0, 0, 0], "all were level 3: back to body text");
 }
+
+#[test]
+fn line_backspace_deletes_back_to_the_lines_start_and_line_delete_to_its_end() {
+    let mut t = typing(vec![plain("first line"), plain("one two three"), plain("last")]);
+    t.set_caret(FlowPos::new(1, 7)); // after "one two"
+    t.key(&frame(&t), Key::LineBackspace, false);
+    assert_eq!(text(&t), "first line\n three\nlast");
+    assert_eq!(t.caret, FlowPos::new(1, 0));
+    // At the line's start it is a Backspace: the line joins the one above.
+    t.key(&frame(&t), Key::LineBackspace, false);
+    assert_eq!(text(&t), "first line three\nlast");
+    assert_eq!(t.caret, FlowPos::new(0, 10));
+
+    t.set_caret(FlowPos::new(0, 5)); // after "first"
+    t.key(&frame(&t), Key::LineDelete, false);
+    assert_eq!(text(&t), "first\nlast");
+    assert_eq!(t.caret, FlowPos::new(0, 5));
+    // At the line's end it is a Delete: the next line comes up.
+    t.key(&frame(&t), Key::LineDelete, false);
+    assert_eq!(text(&t), "firstlast");
+    assert!(t.take_changed());
+}
+
+#[test]
+fn line_deletes_stop_at_the_shown_line_of_a_wrapped_paragraph() {
+    let long = "word ".repeat(60);
+    let mut t = typing(vec![plain(long.trim_end())]);
+    let f = frame(&t);
+    let second = f.pages[0].lines[1].start_char;
+    assert!(f.pages[0].lines[1].para_index == 0 && second > 0, "it wraps");
+    // Caret in the middle of the second shown line.
+    t.set_caret(FlowPos::new(0, second + 7));
+    t.key(&f, Key::LineBackspace, false);
+    assert_eq!(t.caret, FlowPos::new(0, second), "only the shown line's part goes");
+    assert_eq!(t.flow.paragraphs[0].len(), long.trim_end().len() - 7);
+}
+
+#[test]
+fn a_line_delete_with_a_selection_deletes_the_selection() {
+    let mut t = typing(vec![plain("abcdef")]);
+    t.anchor = FlowPos::new(0, 1);
+    t.caret = FlowPos::new(0, 3);
+    t.key(&frame(&t), Key::LineDelete, false);
+    assert_eq!(text(&t), "adef");
+}

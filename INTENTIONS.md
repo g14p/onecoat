@@ -1142,3 +1142,15 @@ the direction, not current work.
   Paragraph menu does, which now shows the shortcuts. The same shortcut on lines that already
   are that heading turns them back into body text. A heading is a whole line of the flow: on a
   line where text was written to the right by clicking there, the whole line becomes the heading.
+
+## 46. Deleting to a line's start or end (Dec 6)
+
+- **Request** (Dec 6): "make it so that Ctrl + backspace or Ctrl + u deletes everything in a flow
+  line backwards from caret while Ctrl + K deletes everything in a line from cursor onward".
+- **Change (awaiting the owner's test)**: in the flow, Ctrl+Backspace and Ctrl+U delete from the
+  caret back to the start of the line shown (a wrapped paragraph loses only that line's part);
+  Ctrl+K deletes on to its end. At that edge already, they act as Backspace or Delete (join with
+  the line above or below). With a selection they delete the selection.
+  - Ctrl+U was underline: underline moved to **Ctrl+Shift+U** (and stays in the right-click menu).
+  - Ctrl+Backspace was "delete a word back": that moved to **Alt+Backspace**; Ctrl+Delete still
+    deletes a word on.

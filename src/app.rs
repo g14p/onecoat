@@ -4867,7 +4867,7 @@ impl App {
     }
 
     /// The keyboard while typing into the flow: text, Enter, Backspace and Delete, the arrows
-    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I/U, Ctrl+1/2/3 (headings), copy, cut and
+    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I, Ctrl+1/2/3 (headings), Ctrl+Backspace/U and Ctrl+K (delete to the line's start or end), copy, cut and
     /// paste. Keys it uses are taken, so single-letter tool shortcuts type instead; Ctrl+Z, Ctrl+F
     /// and the like still reach the rest of the window.
     fn flow_keys(&mut self, ctx: &egui::Context) {
@@ -4915,7 +4915,9 @@ impl App {
                         Key::ArrowDown => Some(K::Down),
                         Key::Home => Some(if cmd { K::Top } else { K::Home }),
                         Key::End => Some(if cmd { K::Bottom } else { K::End }),
-                        Key::Backspace => Some(if cmd { K::WordBackspace } else { K::Backspace }),
+                        Key::Backspace => Some(if cmd { K::LineBackspace } else if modifiers.alt { K::WordBackspace } else { K::Backspace }),
+                        Key::U if cmd && !modifiers.shift => Some(K::LineBackspace),
+                        Key::K if cmd => Some(K::LineDelete),
                         Key::Delete => Some(if cmd { K::WordDelete } else { K::Delete }),
                         Key::Enter => Some(K::Enter),
                         Key::Tab => Some(if modifiers.shift { K::Outdent } else { K::Indent }),
@@ -4927,7 +4929,7 @@ impl App {
                     }
                     if let Some(k) = k {
                         t.key(&frame, k, modifiers.shift);
-                        boundary |= k == K::Enter;
+                        boundary |= matches!(k, K::Enter | K::LineBackspace | K::LineDelete);
                         used[n] = true;
                     } else if *key == Key::Escape {
                         leave = true;
@@ -4939,7 +4941,7 @@ impl App {
                             Key::A => t.select_all(),
                             Key::B => t.format(|s| crate::flow::CharStyle { bold: !on.bold, ..s.clone() }),
                             Key::I => t.format(|s| crate::flow::CharStyle { italic: !on.italic, ..s.clone() }),
-                            Key::U => t.format(|s| crate::flow::CharStyle { underline: !on.underline, ..s.clone() }),
+                            Key::U => t.format(|s| crate::flow::CharStyle { underline: !on.underline, ..s.clone() }), // Ctrl+Shift+U
                             Key::Num1 => t.toggle_heading(1),
                             Key::Num2 => t.toggle_heading(2),
                             Key::Num3 => t.toggle_heading(3),
@@ -5030,7 +5032,7 @@ impl App {
             };
             toggle(ui, "Bold", "Ctrl+B", on.bold, &|s| CharStyle { bold: !on.bold, ..s.clone() });
             toggle(ui, "Italic", "Ctrl+I", on.italic, &|s| CharStyle { italic: !on.italic, ..s.clone() });
-            toggle(ui, "Underline", "Ctrl+U", on.underline, &|s| CharStyle { underline: !on.underline, ..s.clone() });
+            toggle(ui, "Underline", "Ctrl+Shift+U", on.underline, &|s| CharStyle { underline: !on.underline, ..s.clone() });
             toggle(ui, "Strikethrough", "", on.strike, &|s| CharStyle { strike: !on.strike, ..s.clone() });
             toggle(ui, "Code", "", on.code, &|s| CharStyle { code: !on.code, ..s.clone() });
             let colors: [(&str, Option<[u8; 3]>); 8] = [
