@@ -35,7 +35,9 @@ const SLOT: f64 = 40.0;
 fn a_click_on_an_empty_page_starts_the_flow_and_typing_fills_it() {
     let mut t = FlowTyping::new(TextFlow::default());
     let f = frame(&t);
-    assert!(t.click(&f, 0, 300.0, 140.0, SLOT, false), "a first line is made");
+    let left = f.pages[0].content_rect.x;
+    assert!(!t.click(&f, &fonts(), 0, left + 2.0, 140.0, false), "nothing is written by a click");
+    assert!(!t.take_changed());
     t.type_text("Hello");
     assert_eq!(text(&t), "Hello");
     assert_eq!(t.caret, FlowPos::new(0, 5));
@@ -44,17 +46,20 @@ fn a_click_on_an_empty_page_starts_the_flow_and_typing_fills_it() {
 }
 
 #[test]
-fn a_click_below_the_text_adds_empty_lines_down_to_it() {
+fn a_click_below_the_text_adds_empty_lines_down_to_it_once_something_is_typed() {
     let mut t = typing(vec![plain("one")]);
     let f = frame(&t);
+    let left = f.pages[0].content_rect.x;
     let below = f.pages[0].lines[0].bottom + 3.5 * SLOT;
-    assert!(t.click(&f, 0, 300.0, below, SLOT, false));
+    assert!(!t.click(&f, &fonts(), 0, left + 2.0, below, false), "nothing written yet");
+    assert_eq!(t.flow.paragraphs.len(), 1, "a click alone leaves the flow as it was");
+    t.type_text("x");
     assert!(t.flow.paragraphs.len() >= 4, "{} lines", t.flow.paragraphs.len());
-    assert_eq!(t.caret, FlowPos::new(t.flow.paragraphs.len() - 1, 0));
+    assert_eq!(t.caret, FlowPos::new(t.flow.paragraphs.len() - 1, 1));
     // A click on the text only moves the caret.
     let f = frame(&t);
     let l = &f.pages[0].lines[0];
-    assert!(!t.click(&f, 0, l.caret_x(2), (l.top + l.bottom) / 2.0, SLOT, false));
+    assert!(!t.click(&f, &fonts(), 0, l.caret_x(2), (l.top + l.bottom) / 2.0, false));
     assert_eq!(t.caret, FlowPos::new(0, 2));
 }
 
@@ -126,7 +131,7 @@ fn a_click_on_a_checkbox_ticks_it() {
     let mut t = typing(vec![Paragraph { list: ListKind::Check, ..plain("todo") }]);
     let f = frame(&t);
     let m = f.pages[0].lines[0].marker.clone().unwrap();
-    assert!(t.click(&f, 0, m.rect.x + m.rect.w / 2.0, m.rect.y + m.rect.h / 2.0, SLOT, false));
+    assert!(t.click(&f, &fonts(), 0, m.rect.x + m.rect.w / 2.0, m.rect.y + m.rect.h / 2.0, false));
     assert!(t.flow.paragraphs[0].checked);
 }
 
@@ -160,10 +165,213 @@ fn dragging_selects_from_the_press_to_the_pointer_without_adding_lines() {
     let mut t = typing(vec![plain("first line"), plain("second line")]);
     let f = frame(&t);
     let (l0, l1) = (&f.pages[0].lines[0], &f.pages[0].lines[1]);
-    t.click(&f, 0, l0.caret_x(6), (l0.top + l0.bottom) / 2.0, SLOT, false);
+    t.click(&f, &fonts(), 0, l0.caret_x(6), (l0.top + l0.bottom) / 2.0, false);
     t.drag_to(&f, 0, l1.caret_x(6), (l1.top + l1.bottom) / 2.0);
     assert_eq!(t.selected_text(), "line\nsecond");
     t.drag_to(&f, 0, 300.0, 1500.0);
     assert_eq!(t.selected_text(), "line\nsecond line", "past the end: to the end");
     assert_eq!(t.flow.paragraphs.len(), 2);
+}
+
+// --- Writing anywhere: a click into empty space puts the caret there (INTENTIONS 41) ---
+
+/// The page-local x where paragraph [para]'s character [offset] starts, as laid out.
+fn x_of(t: &FlowTyping, para: usize, offset: usize) -> f64 {
+    frame(t).caret_rect(para, offset).unwrap().1.x
+}
+
+fn space_w() -> f64 {
+    let flow = TextFlow::default();
+    let spec = onecoat_viewer::flowlayout::resolve_font(&flow, &Paragraph::default(), &CharStyle::default());
+    fonts().advances(" ", &spec)[0]
+}
+
+fn mid(l: &onecoat_viewer::flowlayout::PlacedLine) -> f64 {
+    (l.top + l.bottom) / 2.0
+}
+
+#[test]
+fn a_click_past_a_lines_end_writes_there_with_spaces_before_it() {
+    let mut t = typing(vec![plain("one")]);
+    let f = frame(&t);
+    let l = &f.pages[0].lines[0];
+    let want = l.caret_x(3) + 200.0;
+    assert!(!t.click(&f, &fonts(), 0, want, mid(l), false));
+    assert_eq!(text(&t), "one", "nothing is written by the click");
+    let (pg, r) = t.caret_spot(&f).unwrap();
+    assert_eq!(pg, 0);
+    assert!((r.x - want).abs() <= space_w() / 2.0 + 0.5, "the caret is shown where clicked: {} vs {want}", r.x);
+    t.type_text("two");
+    let p = t.flow.paragraphs[0].plain_text();
+    assert!(p.starts_with("one ") && p.ends_with("two") && p.trim_start_matches("one").trim_end_matches("two").chars().all(|c| c == ' '), "{p:?}");
+    let at = p.len() - 3;
+    assert!((x_of(&t, 0, at) - want).abs() <= space_w() / 2.0 + 0.5, "\"two\" starts where clicked");
+    assert_eq!(t.flow.paragraphs[0].indent, 0, "a line with text keeps its indent");
+}
+
+#[test]
+fn a_click_into_an_empty_line_indents_it_and_spaces_the_rest() {
+    let mut t = typing(vec![plain("one"), plain(""), plain("three")]);
+    let f = frame(&t);
+    let l = f.lines().map(|(_, l)| l).find(|l| l.para_index == 1).unwrap().clone();
+    let left = l.caret_x(0);
+    let want = left + 2.0 * 48.0 + 5.0 * space_w() + 1.0;
+    t.click(&f, &fonts(), 0, want, mid(&l), false);
+    t.type_text("x");
+    let p = &t.flow.paragraphs[1];
+    assert_eq!(p.indent, 2, "whole indent steps first");
+    assert_eq!(p.plain_text(), "     x", "then spaces");
+    assert!((x_of(&t, 1, 5) - want).abs() <= space_w() / 2.0 + 0.5);
+    assert_eq!(text(&t).lines().count(), 3, "no line added");
+}
+
+#[test]
+fn a_click_below_the_text_writes_at_the_clicked_spot() {
+    let mut t = typing(vec![plain("one")]);
+    let f = frame(&t);
+    let left = f.pages[0].content_rect.x;
+    let slot = onecoat_viewer::flowlayout::default_slot_height(&t.flow, &fonts());
+    let y = f.pages[0].lines[0].bottom + 2.5 * slot;
+    let want = left + 48.0 + 3.0 * space_w() + 1.0;
+    t.click(&f, &fonts(), 0, want, y, false);
+    let (_, r) = t.caret_spot(&f).unwrap();
+    assert!((r.x - want).abs() <= space_w() / 2.0 + 0.5);
+    assert!(r.y <= y && y < r.y + r.h, "the caret's line is the clicked one: {} + {} vs {y}", r.y, r.h);
+    t.type_text("here");
+    let last = t.flow.paragraphs.len() - 1;
+    assert_eq!(t.flow.paragraphs[last].indent, 1);
+    assert_eq!(t.flow.paragraphs[last].plain_text(), "   here");
+    let f2 = frame(&t);
+    let (_, rr) = f2.caret_rect(last, 3).unwrap();
+    assert!((rr.x - want).abs() <= space_w() / 2.0 + 0.5);
+    assert!(rr.y <= y && y < rr.y + rr.h, "written on the clicked line");
+}
+
+#[test]
+fn moving_the_caret_or_clicking_elsewhere_forgets_the_spot() {
+    let mut t = typing(vec![plain("one")]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    t.click(&f, &fonts(), 0, l.caret_x(3) + 200.0, mid(&l), false);
+    t.key(&f, Key::Left, false);
+    assert!(t.caret_spot(&f).is_none());
+    t.type_text("X");
+    assert_eq!(text(&t), "onXe");
+    let mut t = typing(vec![plain("one")]);
+    t.click(&f, &fonts(), 0, l.caret_x(3) + 200.0, mid(&l), false);
+    t.click(&f, &fonts(), 0, l.caret_x(1), mid(&l), false);
+    t.type_text("X");
+    assert_eq!(text(&t), "oXne");
+}
+
+#[test]
+fn a_click_just_past_the_end_or_in_the_text_writes_no_spaces() {
+    let mut t = typing(vec![plain("one")]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    t.click(&f, &fonts(), 0, l.caret_x(3) + space_w() * 0.3, mid(&l), false);
+    assert!(t.caret_spot(&f).is_none());
+    t.type_text("!");
+    assert_eq!(text(&t), "one!");
+}
+
+#[test]
+fn centred_lines_and_list_items_take_no_indent() {
+    let mut t = typing(vec![Paragraph { align: onecoat_viewer::flow::Align::Center, ..plain("mid") }]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    t.click(&f, &fonts(), 0, l.caret_x(3) + 150.0, mid(&l), false);
+    assert!(t.caret_spot(&f).is_none(), "a centred line has no free space to write into");
+    let mut t = typing(vec![Paragraph { list: ListKind::Bullet, ..plain("") }]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    t.click(&f, &fonts(), 0, l.caret_x(0) + 150.0, mid(&l), false);
+    t.type_text("x");
+    assert_eq!(t.flow.paragraphs[0].indent, 0, "a list item's level is not changed by a click");
+    assert!(t.flow.paragraphs[0].plain_text().starts_with(' '));
+}
+
+#[test]
+fn enter_keeps_writing_in_the_clicked_column() {
+    // Past a line's text:
+    let mut t = typing(vec![plain("one")]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    let want = l.caret_x(3) + 300.0;
+    t.click(&f, &fonts(), 0, want, mid(&l), false);
+    t.type_text("two");
+    let want = x_of(&t, 0, t.flow.paragraphs[0].len() - 3); // where "two" went (within half a space of the click)
+    let f = frame(&t);
+    t.key(&f, Key::Enter, false);
+    t.type_text("three");
+    let p1 = t.flow.paragraphs[1].plain_text();
+    let first = p1.len() - p1.trim_start().len();
+    assert!((x_of(&t, 1, first) - want).abs() <= space_w() / 2.0 + 0.5, "\"three\" under \"two\": {p1:?}, indent {}", t.flow.paragraphs[1].indent);
+    // And again on the next line.
+    let f = frame(&t);
+    t.key(&f, Key::Enter, false);
+    t.type_text("four");
+    let p2 = t.flow.paragraphs[2].plain_text();
+    let first = p2.len() - p2.trim_start().len();
+    assert!((x_of(&t, 2, first) - want).abs() <= space_w() / 2.0 + 0.5);
+    // An empty line clicked into:
+    let mut t = typing(vec![plain("")]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    let want = l.caret_x(0) + 48.0 + 4.0 * space_w() + 1.0;
+    t.click(&f, &fonts(), 0, want, mid(&l), false);
+    t.type_text("a");
+    let f = frame(&t);
+    t.key(&f, Key::Enter, false);
+    t.type_text("b");
+    assert_eq!((t.flow.paragraphs[1].indent, t.flow.paragraphs[1].plain_text().as_str()), (1, "    b"));
+}
+
+#[test]
+fn enter_on_a_line_starting_with_spaces_keeps_them() {
+    let mut t = typing(vec![Paragraph { indent: 1, ..plain("   col") }]);
+    let f = frame(&t);
+    t.key(&f, Key::End, false);
+    t.key(&f, Key::Enter, false);
+    t.type_text("next");
+    assert_eq!((t.flow.paragraphs[1].indent, t.flow.paragraphs[1].plain_text().as_str()), (1, "   next"));
+    // A plain line starting with text: Enter starts at the line's start as before.
+    let mut t = typing(vec![plain("text")]);
+    let f = frame(&t);
+    t.key(&f, Key::End, false);
+    t.key(&f, Key::Enter, false);
+    t.type_text("more");
+    assert_eq!(text(&t), "text\nmore");
+}
+
+#[test]
+fn a_click_far_right_stops_short_of_the_margin() {
+    let mut t = typing(vec![plain("")]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    let right = f.pages[0].content_rect.right();
+    t.click(&f, &fonts(), 0, right + 400.0, mid(&l), false);
+    let (_, r) = t.caret_spot(&f).unwrap();
+    assert!(r.x <= right - space_w() && r.x > right - 4.0 * space_w(), "inside the margin: {} vs {right}", r.x);
+    t.type_text("e");
+    let f = frame(&t);
+    assert_eq!(f.lines().filter(|(_, l)| l.para_index == 0).count(), 1, "a letter still fits on the line");
+}
+
+#[test]
+fn enter_keeps_the_column_after_a_line_in_another_font() {
+    let wide = CharStyle { face: Some("Lora".into()), bold: true, size_pt: Some(18.0), ..CharStyle::default() };
+    let mut t = typing(vec![Paragraph { runs: vec![Run { text: "Big bold".into(), style: wide }], ..Paragraph::default() }]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    t.click(&f, &fonts(), 0, l.caret_x(8) + 250.0, mid(&l), false);
+    t.type_text("here");
+    let want = x_of(&t, 0, t.flow.paragraphs[0].len() - 4);
+    let f = frame(&t);
+    t.key(&f, Key::Enter, false);
+    t.type_text("under");
+    let p1 = t.flow.paragraphs[1].plain_text();
+    let first = p1.len() - p1.trim_start().len();
+    let got = x_of(&t, 1, first);
+    assert!((got - want).abs() <= 6.0, "\"under\" under \"here\": {got} vs {want} ({p1:?})");
 }

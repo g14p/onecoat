@@ -2,9 +2,10 @@
 //! lists and headings, and formatting the selection. The window feeds it clicks and keys and
 //! lays the flow out again after each change; nothing here draws.
 
-use crate::flow::{CharStyle, ListKind, Paragraph, TextFlow};
+use crate::flow::{Align, CharStyle, ListKind, Paragraph, TextFlow, MAX_INDENT};
 use crate::flowedit::{self as ed, ordered, FlowPos};
-use crate::flowlayout::{FlowFrame, FlowHit};
+use crate::flowfonts::Fonts;
+use crate::flowlayout::{default_slot_height, resolve_font, FlowFrame, FlowHit, PlacedLine, Rect, INDENT_STEP_PX};
 
 /// What a key asks of the caret or the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,35 @@ pub enum Key {
     Outdent,
 }
 
+/// A spot clicked in empty space (past a line's end, in an empty line, below the text): what
+/// writing there takes, written only once something is typed (INTENTIONS 41).
+#[derive(Debug, Clone, PartialEq)]
+struct Gap {
+    /// Empty lines to add after the flow's end first.
+    lines: usize,
+    /// The paragraph indent the (empty) line takes.
+    indent: Option<i32>,
+    /// Spaces before the caret.
+    spaces: usize,
+    /// Where the caret shows meanwhile: page and page-local rect.
+    page: usize,
+    rect: Rect,
+    column: Column,
+}
+
+/// The column text was put in by a click: Enter goes on writing there.
+#[derive(Debug, Clone, PartialEq)]
+struct Column {
+    para: usize,
+    /// Page-local x of the column.
+    x: f64,
+    /// Where the paragraph's text would start with no indent.
+    base_left: f64,
+    /// A space's width there, in [style].
+    space: f64,
+    style: CharStyle,
+}
+
 /// The flow being typed into: a working copy of it, the caret, and where a selection started.
 #[derive(Debug, Clone)]
 pub struct FlowTyping {
@@ -44,11 +74,15 @@ pub struct FlowTyping {
     goal_x: Option<f64>,
     /// The text changed since the last time it was taken ([take_changed]).
     changed: bool,
+    /// A spot clicked in empty space, not written yet.
+    gap: Option<Gap>,
+    /// The column a click started writing in, kept on Enter.
+    column: Option<Column>,
 }
 
 impl FlowTyping {
     pub fn new(flow: TextFlow) -> FlowTyping {
-        FlowTyping { flow, caret: FlowPos::default(), anchor: FlowPos::default(), pending: None, goal_x: None, changed: false }
+        FlowTyping { flow, caret: FlowPos::default(), anchor: FlowPos::default(), pending: None, goal_x: None, changed: false, gap: None, column: None }
     }
 
     /// Whether the text or its formatting changed since asked last.
@@ -66,6 +100,8 @@ impl FlowTyping {
     }
 
     fn place(&mut self, pos: FlowPos, extend: bool) {
+        self.gap = None;
+        self.column = None;
         self.caret = ed::clamp(&self.flow, pos);
         if !extend {
             self.anchor = self.caret;
@@ -74,12 +110,14 @@ impl FlowTyping {
     }
 
     pub fn select_all(&mut self) {
+        self.gap = None;
         self.anchor = FlowPos::default();
         self.caret = ed::end_pos(&self.flow);
     }
 
     /// Select the word at [pos] (a double click).
     pub fn select_word(&mut self, pos: FlowPos) {
+        self.gap = None;
         let pos = ed::clamp(&self.flow, pos);
         let cs: Vec<char> = self.flow.paragraphs.get(pos.para).map_or(String::new(), Paragraph::plain_text).chars().collect();
         let word = |c: char| c.is_alphanumeric() || c == '_';
@@ -94,40 +132,151 @@ impl FlowTyping {
         self.caret = FlowPos::new(pos.para, b);
     }
 
-    /// A click at page-local ([x], [y]) on page [page] of [frame] (laid out from this flow):
-    /// places the caret (or, with [extend], moves the selection's end there), ticks a checkbox,
-    /// or below the end of the text adds empty lines of [slot_h] down to the click, as the phone
-    /// does. Returns whether the flow changed (so it needs laying out again).
-    pub fn click(&mut self, frame: &FlowFrame, page: usize, x: f64, y: f64, slot_h: f64, extend: bool) -> bool {
+    /// A click at page-local ([x], [y]) on page [page] of [frame] (laid out from this flow,
+    /// measured with [fonts]): places the caret (or, with [extend], moves the selection's end
+    /// there) or ticks a checkbox. A click into empty space (past a line's end, into an empty
+    /// line, below the text) puts the caret where clicked: the empty lines, indent and spaces
+    /// that takes are written when something is typed there. Returns whether the flow changed
+    /// (so it needs laying out again).
+    pub fn click(&mut self, frame: &FlowFrame, fonts: &Fonts, page: usize, x: f64, y: f64, extend: bool) -> bool {
         self.goal_x = None;
         match frame.hit_test(page, x, y) {
             FlowHit::Caret { para, offset } => {
                 self.place(FlowPos::new(para, offset), extend);
+                if !extend {
+                    self.gap = self.gap_in_line(frame, fonts, page, para, offset, x, y);
+                }
                 false
             }
             FlowHit::Checkbox { para } => {
+                self.gap = None;
                 ed::toggle_checked(&mut self.flow, para);
                 self.changed = true;
                 true
             }
             FlowHit::BeyondEnd => {
-                let mut n = frame.empty_lines_to_reach(page, y, slot_h);
-                if self.flow.paragraphs.is_empty() {
-                    n = n.max(1); // an empty flow starts with a line wherever it is clicked
-                }
-                self.flow.paragraphs.extend((0..n).map(|_| Paragraph::default()));
                 let end = ed::end_pos(&self.flow);
-                self.place(end, extend && n == 0);
-                if n > 0 {
-                    self.changed = true;
+                self.place(end, extend);
+                if !extend {
+                    self.gap = self.gap_below(frame, fonts, page, x, y);
                 }
-                n > 0
+                false
             }
         }
     }
 
+    /// Where the caret shows: at a spot clicked in empty space, else None (then it is where
+    /// [caret] is in the frame).
+    pub fn caret_spot(&self, _frame: &FlowFrame) -> Option<(usize, Rect)> {
+        self.gap.as_ref().map(|g| (g.page, g.rect))
+    }
+
+    /// A space's width in [para] at [style].
+    fn space_width(&self, fonts: &Fonts, para: &Paragraph, style: &CharStyle) -> f64 {
+        let w = fonts.advances(" ", &resolve_font(&self.flow, para, style)).first().copied().unwrap_or(0.0);
+        if w > 0.5 { w } else { 4.0 }
+    }
+
+    /// A click at x past the end of paragraph [para] (caret at [offset]): the spot, or None when
+    /// the click is on the text, just past it, or the line has no free space (centred, right
+    /// aligned, in a table, a rule).
+    #[allow(clippy::too_many_arguments)]
+    fn gap_in_line(&self, frame: &FlowFrame, fonts: &Fonts, page: usize, para: usize, offset: usize, x: f64, _y: f64) -> Option<Gap> {
+        let p = self.flow.paragraphs.get(para)?;
+        if offset != p.len() || frame.in_table(para) || p.rule || !matches!(p.align, Align::Left | Align::Justify) {
+            return None;
+        }
+        let (pg, line) = frame.placed_line_for(para, offset)?;
+        if pg != page {
+            return None;
+        }
+        let style = ed::char_style_at(&self.flow, FlowPos::new(para, offset));
+        let space = self.space_width(fonts, p, &style);
+        let end_x = line.caret_x(offset);
+        let right = frame.pages.get(page)?.content_rect.right();
+        let x = x.min(right - 2.0 * space);
+        if x - end_x < space * 0.75 {
+            return None;
+        }
+        let plain = is_plain(p);
+        let base_left = line.caret_x(line.start_char) - p.indent as f64 * INDENT_STEP_PX;
+        let (indent, from) = if p.is_empty() && plain {
+            let level = (((x - base_left) / INDENT_STEP_PX).floor() as i32).clamp(p.indent, MAX_INDENT);
+            (Some(level).filter(|&l| l != p.indent), base_left + level as f64 * INDENT_STEP_PX)
+        } else {
+            (None, end_x)
+        };
+        let spaces = spaces_for(x - from, space);
+        if spaces == 0 && indent.is_none() {
+            return None;
+        }
+        let at = from + spaces as f64 * space;
+        Some(Gap {
+            lines: 0,
+            indent,
+            spaces,
+            page,
+            rect: caret_rect(at, line),
+            column: Column { para, x: at, base_left, space, style },
+        })
+    }
+
+    /// A click below the flow's end, at ([x], [y]) on [page]: the empty lines down to it, and
+    /// indent and spaces to x.
+    fn gap_below(&self, frame: &FlowFrame, fonts: &Fonts, page: usize, x: f64, y: f64) -> Option<Gap> {
+        let slot = default_slot_height(&self.flow, fonts);
+        let mut lines = frame.empty_lines_to_reach(page, y, slot);
+        if self.flow.paragraphs.is_empty() {
+            lines = lines.max(1); // an empty flow starts with a line wherever it is clicked
+        }
+        if lines == 0 {
+            return None;
+        }
+        let rect = frame.pages.get(page)?.content_rect;
+        let top = match frame.last_line_end() {
+            Some((end_page, end_y)) if end_page == page => end_y + (lines - 1) as f64 * slot,
+            _ => rect.y + ((y - rect.y).max(0.0) / slot).floor() * slot,
+        };
+        let para = Paragraph::default();
+        let style = CharStyle::default();
+        let space = self.space_width(fonts, &para, &style);
+        let base_left = rect.x;
+        let x = x.min(rect.right() - 2.0 * space).max(base_left);
+        let level = (((x - base_left) / INDENT_STEP_PX).floor() as i32).clamp(0, MAX_INDENT);
+        let from = base_left + level as f64 * INDENT_STEP_PX;
+        let spaces = spaces_for(x - from, space);
+        let at = from + spaces as f64 * space;
+        let para_index = self.flow.paragraphs.len() + lines - 1;
+        Some(Gap {
+            lines,
+            indent: Some(level).filter(|&l| l != 0),
+            spaces,
+            page,
+            rect: Rect::new(at, top, crate::flowlayout::CARET_WIDTH, slot),
+            column: Column { para: para_index, x: at, base_left, space, style },
+        })
+    }
+
+    /// Write the spot clicked into: its lines, indent and spaces.
+    fn write_gap(&mut self) {
+        let Some(g) = self.gap.take() else { return };
+        self.flow.paragraphs.extend((0..g.lines).map(|_| Paragraph::default()));
+        if g.lines > 0 {
+            self.caret = ed::end_pos(&self.flow);
+        }
+        let c = ed::clamp(&self.flow, self.caret);
+        if let (Some(level), Some(p)) = (g.indent, self.flow.paragraphs.get_mut(c.para)) {
+            p.indent = level;
+        }
+        self.caret = if g.spaces > 0 { ed::replace_range(&mut self.flow, c, c, &" ".repeat(g.spaces), Some(&g.column.style)) } else { c };
+        self.anchor = self.caret;
+        self.changed = true;
+        self.column = Some(Column { para: self.caret.para, ..g.column });
+    }
+
     /// A drag to page-local ([x], [y]): the selection's end follows it (never adding lines).
     pub fn drag_to(&mut self, frame: &FlowFrame, page: usize, x: f64, y: f64) {
+        self.gap = None;
         let to = match frame.hit_test(page, x, y) {
             FlowHit::Caret { para, offset } => FlowPos::new(para, offset),
             FlowHit::BeyondEnd => ed::end_pos(&self.flow),
@@ -143,6 +292,7 @@ impl FlowTyping {
         if text.is_empty() {
             return;
         }
+        self.write_gap();
         let pending = self.pending.take();
         if self.flow.paragraphs.is_empty() {
             self.flow.paragraphs.push(Paragraph::default());
@@ -188,6 +338,8 @@ impl FlowTyping {
             Key::Top => Some(FlowPos::default()),
             Key::Bottom => Some(ed::end_pos(f)),
             Key::Up | Key::Down => {
+                self.gap = None;
+                self.column = None;
                 let to = self.vertical(frame, key == Key::Down);
                 self.caret = to;
                 if !shift {
@@ -204,6 +356,11 @@ impl FlowTyping {
             return;
         }
         self.goal_x = None;
+        if key == Key::Enter {
+            self.write_gap();
+        } else {
+            self.gap = None;
+        }
         match key {
             Key::Backspace | Key::WordBackspace => {
                 if self.delete_selection() {
@@ -264,6 +421,7 @@ impl FlowTyping {
                     }
                 }
                 self.type_text("\n");
+                self.keep_column(c.para);
             }
             Key::Indent | Key::Outdent => {
                 let (a, b) = ordered(self.anchor, self.caret);
@@ -274,6 +432,45 @@ impl FlowTyping {
             }
             _ => {}
         }
+    }
+
+    /// After Enter on paragraph [from]: a new empty line goes on in the column a click started
+    /// writing in there (its indent and spaces), or, on a plain line that starts with spaces,
+    /// with as many spaces.
+    fn keep_column(&mut self, from: usize) {
+        let c = self.caret;
+        if c.para != from + 1 || self.selection().is_some() {
+            return;
+        }
+        let Some(p) = self.flow.paragraphs.get(c.para) else { return };
+        if !p.is_empty() || !is_plain(p) {
+            return;
+        }
+        // The spaces are written in the style they were measured in, so they are as wide.
+        let (level, spaces, style) = match self.column.as_ref().filter(|k| k.para == from) {
+            Some(k) => {
+                let level = (((k.x - k.base_left) / INDENT_STEP_PX + 1e-6).floor() as i32).clamp(0, MAX_INDENT);
+                let spaces = ((k.x - k.base_left - level as f64 * INDENT_STEP_PX) / k.space).round().max(0.0) as usize;
+                (level, spaces, Some(k.style.clone()))
+            }
+            None => {
+                let prev = &self.flow.paragraphs[from];
+                if !is_plain(prev) {
+                    return;
+                }
+                let lead = prev.plain_text().chars().take_while(|&ch| ch == ' ').count();
+                (prev.indent, lead, (lead > 0).then(|| ed::char_style_at(&self.flow, FlowPos::new(from, 1))))
+            }
+        };
+        self.flow.paragraphs[c.para].indent = level;
+        if spaces > 0 {
+            self.caret = ed::replace_range(&mut self.flow, c, c, &" ".repeat(spaces), style.as_ref());
+            self.anchor = self.caret;
+        }
+        if let Some(k) = self.column.as_mut().filter(|k| k.para == from) {
+            k.para = c.para;
+        }
+        self.changed = true;
     }
 
     /// Backspace at a line's start first takes off what the line is (a list item, heading, quote
@@ -333,6 +530,7 @@ impl FlowTyping {
 
     /// Change the lines the selection (or the caret) is on.
     pub fn format_lines(&mut self, mutate: impl Fn(&mut Paragraph)) {
+        self.write_gap();
         if self.flow.paragraphs.is_empty() {
             self.flow.paragraphs.push(Paragraph::default());
         }
@@ -355,4 +553,20 @@ impl FlowTyping {
     pub fn line_here(&self) -> Option<&Paragraph> {
         self.flow.paragraphs.get(self.caret.para)
     }
+}
+
+/// A plain line: no list, quote, heading, code, rule or table, so a click may set its indent.
+fn is_plain(p: &Paragraph) -> bool {
+    p.list == ListKind::None && p.quote.is_none() && p.heading_level == 0 && p.code_lang.is_none() && !p.rule && p.table.is_none() && matches!(p.align, Align::Left | Align::Justify)
+}
+
+/// The caret at page-local x [at] on [line].
+fn caret_rect(at: f64, line: &PlacedLine) -> Rect {
+    Rect::new(at, line.top, crate::flowlayout::CARET_WIDTH, line.height())
+}
+
+/// Spaces that reach [d] px nearest, none for less than most of a space (a click just past
+/// the text is a click at its end).
+fn spaces_for(d: f64, space: f64) -> usize {
+    if d < space * 0.75 { 0 } else { (d / space).round() as usize }
 }

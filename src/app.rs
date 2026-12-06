@@ -2523,7 +2523,7 @@ impl App {
                         crate::flowdraw::draw_page(&page_painter, frame, pi, rect.min, s, paper.intersect(clip), zooming, crate::flowview::shared_fonts(), &mut self.flow_faces);
                         if let Some(t) = self.flow_typing.as_ref().filter(|_| self.flow_note == shown.path) {
                             let ink = color(frame.default_color);
-                            crate::flowdraw::draw_caret(&page_painter, frame, pi, rect.min, s, t.selection(), t.caret, ink, ACCENT.gamma_multiply(0.25));
+                            crate::flowdraw::draw_caret(&page_painter, frame, pi, rect.min, s, t.selection(), t.caret, t.caret_spot(frame), ink, ACCENT.gamma_multiply(0.25));
                         }
                     }
                     // Overlapping pencil strokes, composited (layering.rs): each cluster is drawn
@@ -4798,15 +4798,14 @@ impl App {
     }
 
     /// A click with the Text tool at content px [c] of [page]: the caret goes there (Shift: the
-    /// selection reaches there), a checkbox is ticked, or lines are added down to it.
+    /// selection reaches there) or a checkbox is ticked; in empty space the caret goes where clicked.
     fn flow_click(&mut self, page: usize, c: [f64; 2], extend: bool, double: bool) {
         if !self.flow_start() {
             return;
         }
         let Some(frame) = self.flow_frame() else { return };
         let Some(t) = self.flow_typing.as_mut() else { return };
-        let slot = crate::flowlayout::default_slot_height(&t.flow, crate::flowview::shared_fonts());
-        t.click(&frame, page, c[0], c[1], slot, extend);
+        t.click(&frame, crate::flowview::shared_fonts(), page, c[0], c[1], extend);
         if double {
             let at = t.caret;
             t.select_word(at);

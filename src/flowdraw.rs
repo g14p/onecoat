@@ -124,9 +124,10 @@ pub fn draw_page(painter: &egui::Painter, frame: &FlowFrame, page: usize, origin
     }
 }
 
-/// The selection (a band over each line it covers) or, with none, the caret, on page [page].
+/// The selection (a band over each line it covers) or, with none, the caret (at [spot] when a
+/// click put it in empty space), on page [page].
 #[allow(clippy::too_many_arguments)]
-pub fn draw_caret(painter: &egui::Painter, frame: &FlowFrame, page: usize, origin: Pos2, s: f32, selection: Option<(crate::flowedit::FlowPos, crate::flowedit::FlowPos)>, caret: crate::flowedit::FlowPos, caret_color: Color32, band: Color32) {
+pub fn draw_caret(painter: &egui::Painter, frame: &FlowFrame, page: usize, origin: Pos2, s: f32, selection: Option<(crate::flowedit::FlowPos, crate::flowedit::FlowPos)>, caret: crate::flowedit::FlowPos, spot: Option<(usize, crate::flowlayout::Rect)>, caret_color: Color32, band: Color32) {
     let to = |x: f64, y: f64| Pos2::new(origin.x + x as f32 * s, origin.y + y as f32 * s);
     match selection {
         Some((a, b)) => {
@@ -147,7 +148,8 @@ pub fn draw_caret(painter: &egui::Painter, frame: &FlowFrame, page: usize, origi
             }
         }
         None => {
-            if let Some((pg, r)) = frame.caret_rect(caret.para, caret.offset) {
+            // A spot clicked in empty space shows the caret there; else it is at [caret].
+            if let Some((pg, r)) = spot.or_else(|| frame.caret_rect(caret.para, caret.offset)) {
                 if pg == page {
                     let top = to(r.x, r.y);
                     let w = (r.w as f32 * s).max(1.5);

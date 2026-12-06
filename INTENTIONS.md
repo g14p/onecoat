@@ -1044,7 +1044,7 @@ the direction, not current work.
   Tested in `app.rs` (`wet_tests`) and in the window: during a pen stroke after a pencil stroke
   the pencil keeps its grey and the pen line follows the pointer.
 
-## 41. Click anywhere in the flow and write there (backlog, Dec 6: before the next release)
+## 41. Click anywhere in the flow and write there (Dec 6)
 
 - **Request** (Dec 6): "when i click anywhere in the flow the cursor must go to the typable
   position nearest to the click coordinates (inserting tabs and if necessary spaces on the fly)
@@ -1066,6 +1066,18 @@ the direction, not current work.
   - **Decided** (Dec 6, the owner: "yes use paragraph indent instead of tabs!"): the gap is filled
     with the paragraph indent (48 px steps, as many as fit before the click) and spaces for the
     rest; no tabs.
+- **Change (awaiting the owner's test)**, 0.23.0, as decided above: with the Text tool, a click
+  past a line's end, into an empty line or below the flow's end shows the caret where clicked
+  (to the nearest space). What that takes (the empty lines down to it, the indent steps on an
+  empty plain line, the spaces) is written with the first letter typed, as one Undo step with
+  that word; a click and nothing typed, or a click or arrow key elsewhere, leaves the flow as it
+  was. A line with text keeps its indent (only spaces are added after its text); list items,
+  quotes and headings get spaces only; centred and right-aligned lines and tables keep the old
+  click (nothing to fill). Clicks right of the margin stop a little inside it. A click less than
+  most of a space past the text is a click at its end. **Enter** goes on in the same column:
+  the new line gets the indent and spaces that reach it, written in the style they were
+  measured in so they are as wide; on a plain line that starts with spaces, Enter keeps as many
+  spaces (as code editors do). Lists, quotes and headings keep their own Enter (21).
   - The white space is only written once something is typed: a click and nothing typed leaves
     the flow as it was (no trailing spaces left behind).
   - "Stay as indented": Enter on such a line starts the next line at the same distance — with
