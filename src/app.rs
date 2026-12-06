@@ -1095,7 +1095,14 @@ impl App {
             shown.reshape(Some(&touched), self.ink_gen);
             self.sel = None;
             self.save_at = Some(Instant::now() + SAVE_DELAY);
+            let before = self.flow_typing.as_ref().map(|t| t.flow.clone());
             self.flow_reload();
+            // The caret goes to where the undo or redo changed the text.
+            if let (Some(old), Some(t)) = (before, self.flow_typing.as_mut()) {
+                if let Some(at) = crate::flowedit::changed_end(&old, &t.flow) {
+                    t.set_caret(at);
+                }
+            }
         }
     }
 }

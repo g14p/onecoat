@@ -455,3 +455,37 @@ pub fn word_edge(flow: &TextFlow, pos: FlowPos, right: bool) -> FlowPos {
     }
     FlowPos::new(pos.para, k)
 }
+
+/// Where a change from [old] to [new] ends in [new] (an undo or redo, or a change from another
+/// device): the caret goes there. None when nothing changed.
+pub fn changed_end(old: &TextFlow, new: &TextFlow) -> Option<FlowPos> {
+    let a: Vec<Vec<char>> = old.paragraphs.iter().map(|p| p.plain_text().chars().collect()).collect();
+    let b: Vec<Vec<char>> = new.paragraphs.iter().map(|p| p.plain_text().chars().collect()).collect();
+    if a == b && old.paragraphs == new.paragraphs {
+        return None;
+    }
+    // The text both end with, counted from the end in characters (a line break counts as one).
+    let flat = |v: &[Vec<char>]| -> Vec<char> {
+        let mut out = vec![];
+        for (i, l) in v.iter().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            out.extend(l);
+        }
+        out
+    };
+    let (fa, fb) = (flat(&a), flat(&b));
+    let head = fa.iter().zip(&fb).take_while(|(x, y)| x == y).count();
+    let max_tail = fa.len().min(fb.len()) - head;
+    let tail = fa.iter().rev().zip(fb.iter().rev()).take(max_tail).take_while(|(x, y)| x == y).count();
+    // The end of the change in [new], as a flat index, back to (paragraph, offset).
+    let mut k = fb.len() - tail;
+    for (i, l) in b.iter().enumerate() {
+        if k <= l.len() {
+            return Some(FlowPos::new(i, k));
+        }
+        k -= l.len() + 1;
+    }
+    Some(end_pos(new))
+}

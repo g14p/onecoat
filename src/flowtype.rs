@@ -109,6 +109,11 @@ impl FlowTyping {
         self.pending = None;
     }
 
+    /// Put the caret at [pos] with nothing selected (after an undo or redo).
+    pub fn set_caret(&mut self, pos: FlowPos) {
+        self.place(pos, false);
+    }
+
     pub fn select_all(&mut self) {
         self.gap = None;
         self.anchor = FlowPos::default();
@@ -181,13 +186,15 @@ impl FlowTyping {
     /// the click is on the text, just past it, or the line has no free space (centred, right
     /// aligned, in a table, a rule).
     #[allow(clippy::too_many_arguments)]
-    fn gap_in_line(&self, frame: &FlowFrame, fonts: &Fonts, page: usize, para: usize, offset: usize, x: f64, _y: f64) -> Option<Gap> {
+    fn gap_in_line(&self, frame: &FlowFrame, fonts: &Fonts, page: usize, para: usize, offset: usize, x: f64, y: f64) -> Option<Gap> {
         let p = self.flow.paragraphs.get(para)?;
         if offset != p.len() || frame.in_table(para) || p.rule || !matches!(p.align, Align::Left | Align::Justify) {
             return None;
         }
         let (pg, line) = frame.placed_line_for(para, offset)?;
-        if pg != page {
+        // Only a click on that line's height: below the last line before a page break is no
+        // place to write.
+        if pg != page || y < line.top - 1.0 || y > line.bottom + 1.0 {
             return None;
         }
         let style = ed::char_style_at(&self.flow, FlowPos::new(para, offset));

@@ -1099,3 +1099,30 @@ the direction, not current work.
      a failure there is reported and fixed in a follow-up.
   4. Meanwhile: the debug build is run and edge cases the app does not cover yet are tried in
      the window. Claude first asks the owner, every time, which kinds of edge cases matter most.
+
+## 43. Edge cases tried after 0.23.0 (Dec 6)
+
+- **Request** (Dec 6): "actually test all of them" — the phone round trip, click anywhere, ink,
+  and long or damaged notes. Then: "stop the tests you are running (finish started tests tho
+  first)".
+- **Found and fixed (awaiting the owner's test, in the next zip)**:
+  - A click below the last line before a page break wrote the typed text onto that line. Now a
+    click past a line's end only counts when it is at that line's height.
+  - Redo (and undo) left the caret where it was. It now goes to the end of what changed.
+- **Found fine**:
+  - Phone round trip: a note edited here and re-written by the phone's own code is
+    byte-identical; 200 random flows give no difference in meaning.
+  - Damaged `flow.xml` (cut off anywhere, random bytes, deep nesting, entity bombs, huge
+    counts, odd page sizes) reads, lays out, paints and takes typing without a crash
+    (`tests/flowrobust.rs`).
+  - Ink edge cases.
+- **Open questions for the owner**:
+  - Ctrl+Z during a stroke undoes the previous stroke while the current one goes on. Keep that?
+  - Typing cost on very long flows (about 40 ms per key at 118 pages, 115 ms at 393 pages in
+    the release build). Could be cut by caching line breaking per paragraph.
+
+## 44. Security audit of the repository (Dec 6)
+
+- **Request** (Dec 6): "Afterwards do a security audit of the repo", then "put the security
+  audit in the backlog for now".
+- **Backlog**: not started.

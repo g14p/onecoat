@@ -221,3 +221,19 @@ fn the_caret_steps_by_characters_and_words_across_paragraphs() {
     assert_eq!(ed::word_edge(&f, FlowPos::new(0, 7), false), FlowPos::new(0, 4));
     assert_eq!(ed::text_between(&f, FlowPos::new(0, 4), FlowPos::new(1, 2)), "two\nth");
 }
+
+#[test]
+fn the_end_of_what_changed_is_found_for_undo_and_redo() {
+    use onecoat_viewer::flowedit::changed_end;
+    let a = flow_of(&["one", "two"]);
+    let b = flow_of(&["one", "twoabc"]);
+    assert_eq!(changed_end(&a, &b), Some(FlowPos::new(1, 6)), "redo: after the text put back");
+    assert_eq!(changed_end(&b, &a), Some(FlowPos::new(1, 3)), "undo: where the text was taken out");
+    let c = flow_of(&["one", "", "", "   x"]);
+    assert_eq!(changed_end(&a, &c), Some(FlowPos::new(3, 4)), "lines added");
+    assert_eq!(changed_end(&a, &a), None, "nothing changed");
+}
+
+fn flow_of(lines: &[&str]) -> TextFlow {
+    flow(lines.iter().map(|l| plain(l)).collect())
+}

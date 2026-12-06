@@ -375,3 +375,15 @@ fn enter_keeps_the_column_after_a_line_in_another_font() {
     let got = x_of(&t, 1, first);
     assert!((got - want).abs() <= 6.0, "\"under\" under \"here\": {got} vs {want} ({p1:?})");
 }
+
+#[test]
+fn a_click_below_the_last_line_before_a_page_break_writes_nothing_there() {
+    let mut t = typing(vec![plain("code"), Paragraph { break_before: true, ..plain("next page") }]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    // Empty space far below the first page's only line: the page break leaves it empty.
+    t.click(&f, &fonts(), 0, l.caret_x(4) + 200.0, l.bottom + 300.0, false);
+    assert!(t.caret_spot(&f).is_none(), "no spot on a line the click is not on");
+    t.type_text("X");
+    assert_eq!(t.flow.paragraphs[0].plain_text(), "codeX", "typed at the nearest caret, no spaces");
+}
