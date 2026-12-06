@@ -314,6 +314,9 @@ pub struct App {
     flow_note: PathBuf,
     flow_version: Option<u64>,
     flow_drag: bool,
+    /// A drag that moves the selected flow text (INTENTIONS 49), and where it would land now.
+    flow_moving: bool,
+    flow_drop: Option<(usize, crate::flowlayout::Rect)>,
     /// Shift was held for the click being handled (it extends the flow's selection).
     click_shift: bool,
     /// The phone's font files registered with egui for the flow text.
@@ -584,6 +587,8 @@ impl App {
             flow_note: PathBuf::new(),
             flow_version: None,
             flow_drag: false,
+            flow_moving: false,
+            flow_drop: None,
             click_shift: false,
             pinch: {
                 let c = cc.egui_ctx.clone();
@@ -2531,6 +2536,11 @@ impl App {
                         if let Some(t) = self.flow_typing.as_ref().filter(|_| self.flow_note == shown.path) {
                             let ink = color(frame.default_color);
                             crate::flowdraw::draw_caret(&page_painter, frame, pi, rect.min, s, t.selection(), t.caret, t.caret_spot(frame), ink, ACCENT.gamma_multiply(0.25));
+                            if let Some((_, r)) = self.flow_drop.filter(|(pg, _)| *pg == pi) {
+                                // Where dragged text would land.
+                                let top = rect.min + egui::vec2(r.x as f32 * s, r.y as f32 * s);
+                                page_painter.rect_filled(egui::Rect::from_min_size(top, egui::vec2(2.0, r.h as f32 * s)), 0.0, ACCENT);
+                            }
                         }
                     }
                     // Overlapping pencil strokes, composited (layering.rs): each cluster is drawn
@@ -5002,7 +5012,14 @@ impl App {
                 });
                 if !on_box {
                     let shift = ui.input(|i| i.modifiers.shift);
-                    self.flow_click(page, c, shift, 1);
+                    let on_sel = !shift
+                        && self.flow_frame().is_some_and(|f| self.flow_typing.as_ref().is_some_and(|t| t.on_selection(&f, page, c[0], c[1])));
+                    if on_sel {
+                        // A press on the selection: the drag moves it.
+                        self.flow_moving = true;
+                    } else {
+                        self.flow_click(page, c, shift, 1);
+                    }
                     self.flow_drag = self.flow_typing.is_some();
                 }
             }
@@ -5010,15 +5027,38 @@ impl App {
         if !self.flow_drag {
             return false;
         }
+        let fonts = crate::flowview::shared_fonts();
         if let (Some(p), true) = (resp.interact_pointer_pos(), resp.dragged_by(egui::PointerButton::Primary)) {
             if let (Some((page, c)), Some(frame)) = (self.page_at(p), self.flow_frame()) {
                 if let Some(t) = self.flow_typing.as_mut() {
-                    t.drag_to(&frame, page, c[0], c[1]);
+                    if self.flow_moving {
+                        self.flow_drop = t.drop_marker(&frame, fonts, page, c[0], c[1]);
+                        let copy = ui.input(|i| i.modifiers.command);
+                        ui.ctx().set_cursor_icon(if copy { egui::CursorIcon::Copy } else { egui::CursorIcon::Grabbing });
+                    } else {
+                        t.drag_to(&frame, page, c[0], c[1]);
+                    }
                 }
             }
         }
         if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
+            if self.flow_moving {
+                // Let go: the selection lands there (Ctrl: a copy does).
+                let copy = ui.input(|i| i.modifiers.command);
+                let at = ui.input(|i| i.pointer.latest_pos()).and_then(|p| self.page_at(p));
+                if let (Some((page, c)), Some(frame)) = (at, self.flow_frame()) {
+                    if let Some(t) = self.flow_typing.as_mut() {
+                        if t.drop_selection(&frame, fonts, page, c[0], c[1], copy) {
+                            self.flow_version = None; // a move is an undo step of its own
+                        }
+                    }
+                }
+                self.flow_changed();
+                self.flow_version = None;
+            }
             self.flow_drag = false;
+            self.flow_moving = false;
+            self.flow_drop = None;
         }
         true
     }

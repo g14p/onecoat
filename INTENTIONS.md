@@ -1178,3 +1178,15 @@ the direction, not current work.
 - **Request** (Dec 6): "tripple click should select a whole line btw".
 - **Change (awaiting the owner's test)**: a triple click with the Text tool selects the line shown
   (from where Home goes to where End goes; in a wrapped paragraph, that one line).
+
+## 49. Dragging selected text (Dec 6)
+
+- **Request** (Dec 6): "selected text should be able to be dragged somewhere else".
+- **Change (awaiting the owner's test)**: with the Text tool, a press on the selected text and a
+  drag moves it; a marker shows where it lands; letting go puts it there with its formatting,
+  still selected. Ctrl held when letting go copies instead. A drop into empty space (past a
+  line's end, below the text) writes it there as typing would (41): with the spaces, indent
+  and empty lines it takes; into the empty space of its own line it lands at the marker. A
+  drop onto the selection itself changes nothing. One undo takes the move back.
+  - What moves is the text with its character formatting; a moved whole line takes the kind
+    (list, heading) of the line it lands in.

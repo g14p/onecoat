@@ -309,6 +309,102 @@ impl FlowTyping {
         self.pending = None;
     }
 
+    /// Whether a press at page-local ([x], [y]) is on the selected text (INTENTIONS 49): then a
+    /// drag moves the selection instead of selecting anew.
+    pub fn on_selection(&self, frame: &FlowFrame, page: usize, x: f64, y: f64) -> bool {
+        let Some((a, b)) = self.selection() else { return false };
+        let FlowHit::Caret { para, offset } = frame.hit_test(page, x, y) else { return false };
+        let pos = FlowPos::new(para, offset);
+        if pos < a || pos > b {
+            return false;
+        }
+        // On the line's text, not in the empty space past its end.
+        frame.pages.get(page).is_some_and(|p| {
+            p.lines.iter().any(|l| l.para_index == para && y >= l.top && y <= l.bottom && l.xs.first().is_some_and(|&x0| x >= x0) && l.xs.last().is_some_and(|&x1| x <= x1))
+        })
+    }
+
+    /// Where a drop at page-local ([x], [y]) would put the text, for the marker shown while
+    /// dragging: page and caret rect; None on the selection itself.
+    pub fn drop_marker(&self, frame: &FlowFrame, fonts: &Fonts, page: usize, x: f64, y: f64) -> Option<(usize, Rect)> {
+        let (a, b) = self.selection()?;
+        let (drop, gap) = match frame.hit_test(page, x, y) {
+            FlowHit::Caret { para, offset } => (FlowPos::new(para, offset), self.gap_in_line(frame, fonts, page, para, offset, x, y)),
+            FlowHit::Checkbox { para } => (FlowPos::new(para, 0), None),
+            FlowHit::BeyondEnd => (ed::end_pos(&self.flow), self.gap_below(frame, fonts, page, x, y)),
+        };
+        match gap {
+            Some(g) => Some((g.page, g.rect)),
+            None if drop >= a && drop <= b => None,
+            None => frame.caret_rect(drop.para, drop.offset),
+        }
+    }
+
+    /// Drop the selection at page-local ([x], [y]) (INTENTIONS 49): it moves there (with [copy],
+    /// a copy goes there) with its formatting, and stays selected where it landed. A drop into
+    /// empty space writes it there as typing would (41). A drop onto the selection itself does
+    /// nothing. Returns whether the flow changed.
+    pub fn drop_selection(&mut self, frame: &FlowFrame, fonts: &Fonts, page: usize, x: f64, y: f64, copy: bool) -> bool {
+        let Some((a, b)) = self.selection() else { return false };
+        let (drop, gap) = match frame.hit_test(page, x, y) {
+            FlowHit::Caret { para, offset } => (FlowPos::new(para, offset), self.gap_in_line(frame, fonts, page, para, offset, x, y)),
+            FlowHit::Checkbox { para } => (FlowPos::new(para, 0), None),
+            FlowHit::BeyondEnd => (ed::end_pos(&self.flow), self.gap_below(frame, fonts, page, x, y)),
+        };
+        let drop = ed::clamp(&self.flow, drop);
+        if gap.is_none() && drop >= a && drop <= b {
+            return false;
+        }
+        let mut gap = gap;
+        if let (Some(g), false) = (gap.as_mut(), copy) {
+            // Into the empty space of the selection's own line: the selection leaves that line,
+            // so the spaces must make up for its width to land where the marker showed.
+            if g.lines == 0 && a.para == b.para && b.para == drop.para {
+                if let (Some((pa, ra)), Some((pb, rb))) = (frame.caret_rect(a.para, a.offset), frame.caret_rect(b.para, b.offset)) {
+                    if pa == pb && ra.y == rb.y && g.column.space > 0.0 {
+                        g.spaces += ((rb.x - ra.x) / g.column.space).round().max(0.0) as usize;
+                    }
+                }
+            }
+        }
+        let pieces = styled_pieces(&self.flow, a, b);
+        let (a_abs, b_abs, at) = (abs_of(&self.flow, a), abs_of(&self.flow, b), abs_of(&self.flow, drop));
+        let total = total_len(&self.flow);
+        // Write what the drop spot takes (lines, indent, spaces), then the text.
+        self.gap = gap;
+        self.caret = drop;
+        self.anchor = drop;
+        self.write_gap();
+        if self.flow.paragraphs.is_empty() {
+            self.flow.paragraphs.push(Paragraph::default());
+        }
+        let start = ed::clamp(&self.flow, self.caret);
+        let mut pos = start;
+        for (text, style) in &pieces {
+            pos = ed::insert_text(&mut self.flow, pos, text, style.as_ref());
+        }
+        let (mut ins_a, mut ins_b) = (abs_of(&self.flow, start), abs_of(&self.flow, pos));
+        if !copy {
+            // Take the original out; it moved on if the text went in before it.
+            let grown = total_len(&self.flow) - total;
+            let a2 = if a_abs >= at { a_abs + grown } else { a_abs };
+            let b2 = if b_abs > at { b_abs + grown } else { b_abs };
+            let (from, to) = (pos_of(&self.flow, a2), pos_of(&self.flow, b2));
+            ed::delete_range(&mut self.flow, from, to);
+            if b2 <= ins_a {
+                ins_a -= b2 - a2;
+                ins_b -= b2 - a2;
+            }
+        }
+        self.anchor = pos_of(&self.flow, ins_a);
+        self.caret = pos_of(&self.flow, ins_b);
+        self.column = None;
+        self.goal_x = None;
+        self.pending = None;
+        self.changed = true;
+        true
+    }
+
     /// Type [text] over the selection, in the pending style if one was picked.
     pub fn type_text(&mut self, text: &str) {
         if text.is_empty() {
@@ -659,6 +755,48 @@ impl FlowTyping {
     pub fn line_here(&self) -> Option<&Paragraph> {
         self.flow.paragraphs.get(self.caret.para)
     }
+}
+
+/// The text between [a] and [b] as pieces in their own style, line ends as "\n" pieces (in no
+/// style, so a new line takes the one it is typed in).
+fn styled_pieces(flow: &TextFlow, a: FlowPos, b: FlowPos) -> Vec<(String, Option<CharStyle>)> {
+    let mut out = Vec::new();
+    for p in a.para..=b.para {
+        if p > a.para {
+            out.push(("\n".to_string(), None));
+        }
+        let (lo, hi) = (if p == a.para { a.offset } else { 0 }, if p == b.para { b.offset } else { usize::MAX });
+        let mut seen = 0;
+        for r in &flow.paragraphs[p].runs {
+            let n = r.text.chars().count();
+            let (s, e) = (lo.max(seen), hi.min(seen + n));
+            if s < e {
+                out.push((r.text.chars().skip(s - seen).take(e - s).collect(), Some(r.style.clone())));
+            }
+            seen += n;
+        }
+    }
+    out
+}
+
+/// A position as a count of characters from the flow's start, a line end counting one.
+fn abs_of(flow: &TextFlow, pos: FlowPos) -> usize {
+    flow.paragraphs.iter().take(pos.para).map(|p| p.len() + 1).sum::<usize>() + pos.offset
+}
+
+/// The position [n] characters from the flow's start ([abs_of] turned round).
+fn pos_of(flow: &TextFlow, mut n: usize) -> FlowPos {
+    for (i, p) in flow.paragraphs.iter().enumerate() {
+        if n <= p.len() {
+            return FlowPos::new(i, n);
+        }
+        n -= p.len() + 1;
+    }
+    ed::end_pos(flow)
+}
+
+fn total_len(flow: &TextFlow) -> usize {
+    abs_of(flow, ed::end_pos(flow))
 }
 
 /// Make `p` a heading of `level` (0: body text), as the Paragraph menu does: body-styled text

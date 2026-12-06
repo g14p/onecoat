@@ -559,3 +559,134 @@ fn a_triple_click_selects_the_shown_line() {
     t.select_line(&f, FlowPos::new(1, l.start_char + 3));
     assert_eq!(t.selection(), Some((FlowPos::new(1, l.start_char), FlowPos::new(1, l.end_char))));
 }
+
+/// Page-local x, y of the character boundary [offset] in paragraph [para] (middle of its line).
+fn spot(f: &FlowFrame, para: usize, offset: usize) -> (f64, f64) {
+    let l = f.pages[0].lines.iter().find(|l| l.para_index == para && l.start_char <= offset && offset <= l.end_char).unwrap();
+    (l.xs[offset - l.start_char], (l.top + l.bottom) / 2.0)
+}
+
+#[test]
+fn a_press_on_the_selection_is_known_so_a_drag_can_move_it() {
+    let mut t = typing(vec![plain("one two three")]);
+    t.anchor = FlowPos::new(0, 4);
+    t.caret = FlowPos::new(0, 7);
+    let f = frame(&t);
+    let (x, y) = spot(&f, 0, 5);
+    assert!(t.on_selection(&f, 0, x, y));
+    let (x, y) = spot(&f, 0, 10);
+    assert!(!t.on_selection(&f, 0, x, y));
+    t.set_caret(FlowPos::new(0, 5));
+    assert!(!t.on_selection(&f, 0, x, y), "nothing selected");
+}
+
+#[test]
+fn dragging_the_selection_moves_it_with_its_formatting() {
+    let mut t = typing(vec![
+        Paragraph {
+            runs: vec![
+                Run { text: "move ".into(), style: CharStyle::default() },
+                Run { text: "this".into(), style: CharStyle { bold: true, ..CharStyle::default() } },
+                Run { text: " here".into(), style: CharStyle::default() },
+            ],
+            ..Paragraph::default()
+        },
+        plain("target line"),
+    ]);
+    t.anchor = FlowPos::new(0, 5);
+    t.caret = FlowPos::new(0, 9); // "this"
+    let f = frame(&t);
+    let (x, y) = spot(&f, 1, 7); // "target |line"
+    assert!(t.drop_selection(&f, &fonts(), 0, x, y, false));
+    assert_eq!(text(&t), "move  here\ntarget thisline");
+    let bold: Vec<&str> = t.flow.paragraphs[1].runs.iter().filter(|r| r.style.bold).map(|r| r.text.as_str()).collect();
+    assert_eq!(bold, vec!["this"], "the moved text keeps its bold");
+    assert_eq!(t.selection(), Some((FlowPos::new(1, 7), FlowPos::new(1, 11))), "it stays selected where it landed");
+    assert!(t.take_changed());
+}
+
+#[test]
+fn dragging_forward_in_the_same_line_and_across_lines_lands_where_dropped() {
+    let mut t = typing(vec![plain("ab cd ef")]);
+    t.anchor = FlowPos::new(0, 0);
+    t.caret = FlowPos::new(0, 3); // "ab "
+    let f = frame(&t);
+    let (x, y) = spot(&f, 0, 8);
+    assert!(t.drop_selection(&f, &fonts(), 0, x, y, false));
+    assert_eq!(text(&t), "cd efab ");
+    assert_eq!(t.selection(), Some((FlowPos::new(0, 5), FlowPos::new(0, 8))));
+
+    let mut t = typing(vec![plain("one"), plain("two"), plain("three")]);
+    t.anchor = FlowPos::new(0, 1);
+    t.caret = FlowPos::new(1, 1); // "ne\nt"
+    let f = frame(&t);
+    let (x, y) = spot(&f, 2, 5);
+    assert!(t.drop_selection(&f, &fonts(), 0, x, y, false));
+    assert_eq!(text(&t), "owo\nthreene\nt");
+    assert_eq!(t.selection(), Some((FlowPos::new(1, 5), FlowPos::new(2, 1))));
+}
+
+#[test]
+fn a_drop_onto_the_selection_itself_changes_nothing() {
+    let mut t = typing(vec![plain("one two three")]);
+    t.anchor = FlowPos::new(0, 4);
+    t.caret = FlowPos::new(0, 7);
+    let f = frame(&t);
+    let (x, y) = spot(&f, 0, 5);
+    assert!(!t.drop_selection(&f, &fonts(), 0, x, y, false));
+    assert_eq!(text(&t), "one two three");
+    assert!(!t.take_changed());
+}
+
+#[test]
+fn ctrl_drag_copies() {
+    let mut t = typing(vec![plain("copy me")]);
+    t.anchor = FlowPos::new(0, 0);
+    t.caret = FlowPos::new(0, 4);
+    let f = frame(&t);
+    let (x, y) = spot(&f, 0, 7);
+    assert!(t.drop_selection(&f, &fonts(), 0, x, y, true));
+    assert_eq!(text(&t), "copy mecopy");
+    assert_eq!(t.selection(), Some((FlowPos::new(0, 7), FlowPos::new(0, 11))));
+}
+
+#[test]
+fn a_drop_into_empty_space_writes_it_there_as_typing_would() {
+    let mut t = typing(vec![plain("word and more")]);
+    t.anchor = FlowPos::new(0, 0);
+    t.caret = FlowPos::new(0, 4);
+    let f = frame(&t);
+    let l = &f.pages[0].lines[0];
+    let right = f.pages[0].content_rect.x + f.pages[0].content_rect.w;
+    let x = (l.xs[l.xs.len() - 1] + right) / 2.0;
+    assert!(t.drop_selection(&f, &fonts(), 0, x, (l.top + l.bottom) / 2.0, false));
+    let s = text(&t);
+    assert!(s.starts_with(" and more   ") && s.ends_with("word"), "{s:?}");
+    // And below the text: empty lines are added down to the drop.
+    let mut t = typing(vec![plain("word")]);
+    t.anchor = FlowPos::new(0, 0);
+    t.caret = FlowPos::new(0, 4);
+    let f = frame(&t);
+    let below = f.pages[0].lines[0].bottom + 3.5 * SLOT;
+    assert!(t.drop_selection(&f, &fonts(), 0, f.pages[0].content_rect.x + 2.0, below, false));
+    assert!(t.flow.paragraphs.len() >= 4);
+    assert_eq!(t.flow.paragraphs.last().unwrap().plain_text(), "word");
+    assert_eq!(t.flow.paragraphs[0].plain_text(), "");
+}
+
+#[test]
+fn a_word_dragged_into_the_empty_space_of_its_own_line_lands_at_the_marker() {
+    let mut t = typing(vec![plain("Lora, a serif. Lora bold.")]);
+    t.anchor = FlowPos::new(0, 8);
+    t.caret = FlowPos::new(0, 13); // "serif"
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    let x = l.xs[l.xs.len() - 1] + 300.0;
+    let y = (l.top + l.bottom) / 2.0;
+    let (_, marker) = t.drop_marker(&f, &fonts(), 0, x, y).unwrap();
+    assert!(t.drop_selection(&f, &fonts(), 0, x, y, false));
+    let f2 = frame(&t);
+    let l2 = &f2.pages[0].lines[0];
+    let landed = l2.xs[t.anchor.offset - l2.start_char];
+    assert!((landed - marker.x).abs() <= 12.0, "landed at {landed}, marker at {}", marker.x);
+}
