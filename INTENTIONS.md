@@ -1084,3 +1084,18 @@ the direction, not current work.
     the same indent and leading spaces, as code editors do — so writing goes on in a column. It
     must not change what Enter does in lists, quotes and headings (21).
   - Undo takes the inserted spaces back with the first word typed.
+
+## 42. How each release is checked (Dec 6)
+
+- **Request** (Dec 6): "use the cheaper split as the rule. also do the release build after you
+  sent the zip [...] while it runs execute the debug build and try out some edge cases that the
+  app doesnt cover. (ask me which kind of edge cases are important to test first everytime)"
+- **Rule (from 0.23.0 on)**:
+  1. While developing: `cargo test` (debug build) and clippy.
+  2. Before a zip is sent: `nix build .#debug` from inside the zip, with the owner's pinned
+     nixpkgs and crane (catches what packaging breaks: files missing from the flake, a stale
+     `Cargo.lock`, the build sandbox). The zip is sent when it passes.
+  3. After sending: the release Nix build (`nix build .`, what `nix run .` runs) from the zip;
+     a failure there is reported and fixed in a follow-up.
+  4. Meanwhile: the debug build is run and edge cases the app does not cover yet are tried in
+     the window. Claude first asks the owner, every time, which kinds of edge cases matter most.
