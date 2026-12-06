@@ -1063,6 +1063,9 @@ the direction, not current work.
     So the gap is best filled with **spaces** (exact to about a space's width in that font), or
     with the paragraph **indent** (48 px steps, which the phone draws the same) plus spaces for
     the rest. Tabs only if the phone gets tab stops.
+  - **Decided** (Dec 6, the owner: "yes use paragraph indent instead of tabs!"): the gap is filled
+    with the paragraph indent (48 px steps, as many as fit before the click) and spaces for the
+    rest; no tabs.
   - The white space is only written once something is typed: a click and nothing typed leaves
     the flow as it was (no trailing spaces left behind).
   - "Stay as indented": Enter on such a line starts the next line at the same distance — with
