@@ -1229,3 +1229,28 @@ the direction, not current work.
   keys at the flow's start and end and on a list item; headings on an empty flow and on a list
   item, and hand-picked colours kept; the triple click on an empty line and past the end. All
   passed as written: nothing to fix.
+
+## 53. Tab never focuses the File menu; Alt does (Dec 6)
+
+- **Request** (Dec 6): "i think pressing tab makes onecoat focus the "Datei" menu so it interrupts
+  the editing flow. onecoat should not per keypress focus the datei menu unless the alt key is
+  pressed".
+- **Cause**: egui moves the keyboard focus between buttons with Tab; once the File menu had it,
+  the flow stopped taking keys.
+- **Change (awaiting the owner's test)**: Tab moves the focus only while a text field has it
+  (settings, a rename); otherwise OneCoat keeps it from egui (`src/focuskeys.rs`) and uses it
+  itself: in the flow, Tab and Shift+Tab indent as before. Tapping Alt alone (nothing else
+  pressed with it) focuses the File menu; Enter opens it.
+
+## 54. Fast strokes stay round (Dec 6)
+
+- **Request** (Dec 6): "fix that the measurement frequency for new generated dots is to low so we
+  get weird polygons when drawing fast circles. with any pen." (with a picture of polygonal
+  circles).
+- **Cause**: a stroke took one point per frame drawn (where the pointer was then), dropping every
+  pointer move between frames, and the moves before egui decided the press was a drag.
+- **Change (awaiting the owner's test)**: every pointer move is kept, from the press to the
+  release (also the eraser's). Where two samples are still more than 1.5 screen pixels apart
+  the stroke is curved through them (centripetal Catmull–Rom, `src/inkcapture.rs`): a circle
+  drawn with ten samples per turn comes out round (within a few hundredths of its radius).
+  Every sample stays in the stroke; the pressure is blended along the curve.

@@ -347,6 +347,16 @@ pub struct App {
     settings_open: bool,
     /// The help window (F1).
     help_open: bool,
+    /// Tab presses kept from egui's focus moving, for the flow (INTENTIONS 53).
+    tabs: Vec<egui::Event>,
+    alt_tap: crate::focuskeys::AltTap,
+    /// The pointer samples of the stroke being drawn (INTENTIONS 54).
+    ink_capture: crate::inkcapture::Capture,
+    /// Pointer moves since the button went down, before egui calls it a drag: the start of a
+    /// fast stroke.
+    press_moves: Vec<Pos2>,
+    /// The File menu's button, which a tap on Alt focuses.
+    file_menu_id: Option<egui::Id>,
     help_page: usize,
     rebinding: Option<Action>,
     /// Manual saving: what to do once the user said what happens to the unsaved edits.
@@ -610,6 +620,11 @@ impl App {
             settings: Settings::default_file().map(|f| Settings::load(&f)).unwrap_or_default(),
             settings_open: false,
             help_open: false,
+            tabs: Vec::new(),
+            alt_tap: Default::default(),
+            ink_capture: Default::default(),
+            press_moves: Vec::new(),
+            file_menu_id: None,
             help_page: 0,
             rebinding: None,
             pending: None,
@@ -1152,6 +1167,20 @@ fn first_with_notes(f: &Folder) -> Option<&Folder> {
 }
 
 impl eframe::App for App {
+    /// Before egui reads the input: Tab moves the focus only in a text field; Alt tapped alone
+    /// focuses the File menu (INTENTIONS 53).
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let focused = ctx.memory(|m| m.focused().is_some());
+        self.tabs = crate::focuskeys::take_tabs(&mut raw_input.events, focused);
+        let mut events = raw_input.events.clone();
+        events.extend(self.tabs.iter().cloned());
+        if self.alt_tap.feed_events(&events) {
+            if let Some(id) = self.file_menu_id {
+                ctx.memory_mut(|m| m.request_focus(id));
+            }
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
@@ -1318,7 +1347,7 @@ impl App {
                 w.hovered.weak_bg_fill = Color32::from_black_alpha(10);
                 w.hovered.bg_stroke = Stroke::NONE;
                 ui.spacing_mut().button_padding = Vec2::new(11.0, 5.0);
-                ui.menu_button(file, |ui| {
+                let file_menu = ui.menu_button(file, |ui| {
                     if ui.button("Open vault…    Ctrl+O").clicked() {
                         ui.close();
                         self.ask(false);
@@ -1355,6 +1384,7 @@ impl App {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });
+                self.file_menu_id = Some(file_menu.response.id);
                 ui.add_space(4.0);
                 for (r, en, de) in [(Ribbon::Draw, "Draw", "Zeichnen"), (Ribbon::Insert, "Insert", "Einfügen"), (Ribbon::View, "View", "Ansicht")] {
                     if ribbon_tab(ui, self.tr(en, de), self.ribbon == r).clicked() {
@@ -3798,11 +3828,38 @@ impl App {
             let origin = ui.input(|i| i.pointer.press_origin()).or(pos);
             self.gesture = origin.and_then(|o| self.begin_gesture(o));
         }
+        // Every pointer move since the button went down, not only where the pointer is now: a
+        // fast stroke keeps its shape, its start too (INTENTIONS 54).
+        let (moves, pressed) = ui.input(|i| {
+            let moves: Vec<Pos2> = i.events.iter().filter_map(|e| if let egui::Event::PointerMoved(m) = e { Some(*m) } else { None }).collect();
+            (moves, i.pointer.primary_pressed())
+        });
+        if pressed {
+            self.press_moves.clear();
+        }
+        self.press_moves.extend(moves);
         if let (Some(p), true) = (pos, resp.dragged_by(egui::PointerButton::Primary)) {
-            self.follow_gesture(p, ui.input(|i| i.modifiers.shift));
+            let free = ui.input(|i| i.modifiers.shift);
+            let moves = std::mem::take(&mut self.press_moves);
+            if matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) {
+                for m in moves {
+                    self.follow_gesture(m, free);
+                }
+            }
+            self.follow_gesture(p, free);
         }
         if resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down())) {
+            // The moves of the frame the button was let go in end the stroke.
+            if matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) {
+                let free = ui.input(|i| i.modifiers.shift);
+                for m in std::mem::take(&mut self.press_moves) {
+                    self.follow_gesture(m, free);
+                }
+            }
             self.finish_gesture();
+        }
+        if !ui.input(|i| i.pointer.primary_down()) {
+            self.press_moves.clear();
         }
         if let (Some(p), true) = (pos, resp.secondary_clicked()) {
             self.right_click(p);
@@ -3825,6 +3882,7 @@ impl App {
         if let Tool::Draw(_) = self.tool {
             // Drawing goes over anything, the selection too.
             self.sel = None;
+            self.ink_capture.start([c[0], c[1], 0.5]);
             return Some(Gesture::Draw { page, points: vec![[c[0], c[1], 0.5]] });
         }
         if self.tool == Tool::Erase {
@@ -3879,10 +3937,11 @@ impl App {
                 }
             }
             Some(Gesture::Draw { points, .. }) => {
-                // Every half screen pixel the pointer moves: smooth ink, few samples.
+                // Every half screen pixel the pointer moves: smooth ink, few samples. Samples
+                // further apart than a pixel and a half (a fast stroke) are curved through.
                 let step = 0.5 / self.scale as f64;
                 if points.last().is_none_or(|l| (l[0] - c[0]).hypot(l[1] - c[1]) >= step) {
-                    points.push([c[0], c[1], 0.5]);
+                    self.ink_capture.add(points, [c[0], c[1], 0.5], 1.5 / self.scale as f64);
                 }
             }
             Some(Gesture::Move { from, delta, .. }) => *delta = [c[0] - from[0], c[1] - from[1]],
@@ -3905,7 +3964,8 @@ impl App {
                 let items = shown.note.pages.get(page).map(|p| crate::select::lasso(&p.items, doc.items(page), &points)).unwrap_or_default();
                 self.sel = (!items.is_empty()).then_some(Selection { page, items });
             }
-            Gesture::Draw { page, points } => {
+            Gesture::Draw { page, mut points } => {
+                self.ink_capture.finish(&mut points, 1.5 / self.scale as f64);
                 if let Tool::Draw(kind) = self.tool {
                     self.add_stroke(page, kind, &points);
                 }
@@ -4943,7 +5003,9 @@ impl App {
             return;
         }
         let Some(frame) = self.flow_frame() else { return };
-        let events = ctx.input(|i| i.events.clone());
+        // The Tab presses egui was not given (they would have moved the focus) come last.
+        let mut events = ctx.input(|i| i.events.clone());
+        events.append(&mut self.tabs);
         let mut used = vec![false; events.len()];
         let mut leave = false;
         // A word typed (a space after it) or a line ended closes the undo step.

@@ -55,6 +55,8 @@ pub mod flowdraw;
 pub mod flowedit;
 pub mod flowrules;
 pub mod help;
+pub mod focuskeys;
+pub mod inkcapture;
 pub mod flowfonts;
 pub mod flowlayout;
 pub mod flowpaint;

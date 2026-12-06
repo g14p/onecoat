@@ -267,6 +267,13 @@ shortcut (click one, press the new keys; a key another action had moves over to 
 kept in `~/.config/onecoat/settings.json`. Right-clicking **Live · updated …** at the top right
 turns smart sync on or off too.
 
+## Keys and focus
+
+Tab belongs to OneCoat, not to the window's buttons: while typing in the flow it indents, and
+it never moves the keyboard focus to a menu (only inside a text field, such as the settings or a
+rename, does Tab go to the next field). Tapping **Alt** alone focuses the File menu; Enter or
+Space opens it, the arrows move through it.
+
 ## Help
 
 **F1** opens the help (also OneCoat menu → Help): short pages on getting around, the tools,
