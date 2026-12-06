@@ -1104,8 +1104,13 @@ the direction, not current work.
      `Cargo.lock`, the build sandbox). The zip is sent when it passes.
   3. After sending: the release Nix build (`nix build .`, what `nix run .` runs) from the zip;
      a failure there is reported and fixed in a follow-up.
-  4. Meanwhile: the debug build is run and edge cases the app does not cover yet are tried in
-     the window. Claude first asks the owner, every time, which kinds of edge cases matter most.
+  4. Meanwhile: edge cases the app does not cover yet get unit tests (fixing what they find);
+     the debug build is run in the window where a test cannot show it.
+- **Changed** (Dec 6, after 0.24.0): "actually dont ask me every time for edge cases or at least
+  dont make propositions. the things u list are usually worth having unit tests and if they
+  dont then you should build some instead if nothing is pressing ask me nothing". Claude no
+  longer asks which edge cases to try: it writes unit tests for the ones worth having, and asks
+  nothing when nothing is pressing.
 
 ## 43. Edge cases tried after 0.23.0 (Dec 6)
 
