@@ -253,6 +253,9 @@ pub struct Settings {
     /// Draw strokes on the graphics card where it can (pencil first). Off by default: the card's
     /// driver may not support it. Anything that fails on the card falls back to the processor.
     pub gpu_strokes: bool,
+    /// Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the part of the line around
+    /// the caret (up to a tab or wide space), not only what is typed next (INTENTIONS 47).
+    pub format_whole_part: bool,
     /// The language dates are written in; the system's until chosen.
     pub language: crate::when::Language,
     keys: BTreeMap<Action, Binding>,
@@ -269,6 +272,7 @@ impl Default for Settings {
             smoothing_stages: crate::view::STAGES,
             ignore_scroll_while_pinching: true,
             gpu_strokes: false,
+            format_whole_part: true,
             language: crate::when::Language::system(),
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
@@ -324,6 +328,7 @@ impl Settings {
             "language": self.language.id(),
             "ignore_scroll_while_pinching": self.ignore_scroll_while_pinching,
             "gpu_strokes": self.gpu_strokes,
+            "format_whole_part": self.format_whole_part,
             "shortcuts": keys,
         })
     }
@@ -343,6 +348,9 @@ impl Settings {
         }
         if let Some(b) = v.get("gpu_strokes").and_then(Value::as_bool) {
             s.gpu_strokes = b;
+        }
+        if let Some(b) = v.get("format_whole_part").and_then(Value::as_bool) {
+            s.format_whole_part = b;
         }
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());

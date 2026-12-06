@@ -3698,7 +3698,7 @@ impl App {
         if self.tool == Tool::Text && self.open.as_ref().is_some_and(|s| !s.note.canvas) {
             if self.flow_typing.as_ref().is_none_or(|t| t.selection().is_none()) {
                 if let Some((page, c)) = self.page_at(at) {
-                    self.flow_click(page, c, false, false);
+                    self.flow_click(page, c, false, 1);
                 }
             }
             return;
@@ -3789,10 +3789,12 @@ impl App {
         }
         self.click_shift = ui.input(|i| i.modifiers.shift);
         if let Some(p) = pos {
-            if resp.double_clicked() {
-                self.click(p, true);
+            if resp.triple_clicked() {
+                self.click(p, 3);
+            } else if resp.double_clicked() {
+                self.click(p, 2);
             } else if resp.clicked() {
-                self.click(p, false);
+                self.click(p, 1);
             }
         }
         self.gesture.is_none() && !flow_dragging && matches!(self.tool, Tool::Hand | Tool::Text)
@@ -3981,7 +3983,8 @@ impl App {
 
     /// A click: select what is under it (the hand and the lasso), or write there (the text tool,
     /// or a double click on a text box).
-    fn click(&mut self, at: Pos2, double: bool) {
+    fn click(&mut self, at: Pos2, clicks: u8) {
+        let double = clicks >= 2;
         let typing_before = self.typing.is_some();
         self.commit_typing();
         let Some((page, c)) = self.page_at(at) else { return };
@@ -4012,7 +4015,7 @@ impl App {
                 // A click that only ends typing into a box does not start typing elsewhere.
                 if !typing_before {
                     let shift = self.click_shift;
-                    self.flow_click(page, c, shift, double);
+                    self.flow_click(page, c, shift, clicks);
                 }
             }
             (_, Some(i)) if double && is_text(i) => self.start_typing(page, Some(i), c),
@@ -4629,6 +4632,12 @@ impl App {
                     ui.label(egui::RichText::new(format!("The graphics card could not draw strokes, so they are drawn on the processor until OneCoat restarts ({why}).")).color(Color32::from_gray(90)));
                 }
                 ui.add_space(8.0);
+                ui.heading("Text");
+                changed |= ui
+                    .checkbox(&mut self.settings.format_whole_part, "Formatting shortcuts take the part of the line")
+                    .on_hover_text("Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.")
+                    .changed();
+                ui.add_space(8.0);
                 ui.heading("Debug");
                 changed |= ui.checkbox(&mut self.settings.debug, "Debug mode").on_hover_text("Log input and frame times on the terminal, and tune the smoothing below").changed();
                 if self.settings.debug {
@@ -4806,16 +4815,19 @@ impl App {
 
     /// A click with the Text tool at content px [c] of [page]: the caret goes there (Shift: the
     /// selection reaches there) or a checkbox is ticked; in empty space the caret goes where clicked.
-    fn flow_click(&mut self, page: usize, c: [f64; 2], extend: bool, double: bool) {
+    /// A second click selects the word, a third the line shown.
+    fn flow_click(&mut self, page: usize, c: [f64; 2], extend: bool, clicks: u8) {
         if !self.flow_start() {
             return;
         }
         let Some(frame) = self.flow_frame() else { return };
         let Some(t) = self.flow_typing.as_mut() else { return };
         t.click(&frame, crate::flowview::shared_fonts(), page, c[0], c[1], extend);
-        if double {
-            let at = t.caret;
-            t.select_word(at);
+        let at = t.caret;
+        match clicks {
+            2 => t.select_word(at),
+            3.. => t.select_line(&frame, at),
+            _ => {}
         }
         self.flow_changed();
     }
@@ -4867,7 +4879,7 @@ impl App {
     }
 
     /// The keyboard while typing into the flow: text, Enter, Backspace and Delete, the arrows
-    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I, Ctrl+1/2/3 (headings), Ctrl+Backspace/U and Ctrl+K (delete to the line's start or end), copy, cut and
+    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I and Ctrl+Shift+U (the selection, else the part of the line around the caret), Ctrl+1/2/3 (headings), Ctrl+Backspace/U and Ctrl+K (delete to the line's start or end), copy, cut and
     /// paste. Keys it uses are taken, so single-letter tool shortcuts type instead; Ctrl+Z, Ctrl+F
     /// and the like still reach the rest of the window.
     fn flow_keys(&mut self, ctx: &egui::Context) {
@@ -4880,6 +4892,7 @@ impl App {
         let mut leave = false;
         // A word typed (a space after it) or a line ended closes the undo step.
         let mut boundary = false;
+        let whole_part = self.settings.format_whole_part;
         let Some(t) = self.flow_typing.as_mut() else { return };
         use crate::flowtype::Key as K;
         use egui::Key;
@@ -4935,13 +4948,12 @@ impl App {
                         leave = true;
                         used[n] = true;
                     } else if cmd {
-                        let on = t.style_here();
                         used[n] = true;
                         match key {
                             Key::A => t.select_all(),
-                            Key::B => t.format(|s| crate::flow::CharStyle { bold: !on.bold, ..s.clone() }),
-                            Key::I => t.format(|s| crate::flow::CharStyle { italic: !on.italic, ..s.clone() }),
-                            Key::U => t.format(|s| crate::flow::CharStyle { underline: !on.underline, ..s.clone() }), // Ctrl+Shift+U
+                            Key::B => t.format_shortcut(&frame, whole_part, |s| s.bold, |s, on| crate::flow::CharStyle { bold: on, ..s.clone() }),
+                            Key::I => t.format_shortcut(&frame, whole_part, |s| s.italic, |s, on| crate::flow::CharStyle { italic: on, ..s.clone() }),
+                            Key::U => t.format_shortcut(&frame, whole_part, |s| s.underline, |s, on| crate::flow::CharStyle { underline: on, ..s.clone() }), // Ctrl+Shift+U
                             Key::Num1 => t.toggle_heading(1),
                             Key::Num2 => t.toggle_heading(2),
                             Key::Num3 => t.toggle_heading(3),
@@ -4990,7 +5002,7 @@ impl App {
                 });
                 if !on_box {
                     let shift = ui.input(|i| i.modifiers.shift);
-                    self.flow_click(page, c, shift, false);
+                    self.flow_click(page, c, shift, 1);
                     self.flow_drag = self.flow_typing.is_some();
                 }
             }

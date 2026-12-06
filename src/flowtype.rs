@@ -124,6 +124,17 @@ impl FlowTyping {
         self.caret = ed::end_pos(&self.flow);
     }
 
+    /// Select the line shown at [pos] (a triple click): from where Home goes to where End goes.
+    pub fn select_line(&mut self, frame: &FlowFrame, pos: FlowPos) {
+        self.gap = None;
+        self.column = None;
+        let pos = ed::clamp(&self.flow, pos);
+        let len = self.flow.paragraphs.get(pos.para).map_or(0, Paragraph::len);
+        let edge = |start: bool| frame.line_edge(pos.para, pos.offset, start).filter(|(p, _)| *p == pos.para).map(|(_, o)| o.min(len));
+        self.anchor = FlowPos::new(pos.para, edge(true).unwrap_or(0));
+        self.caret = FlowPos::new(pos.para, edge(false).unwrap_or(len));
+    }
+
     /// Select the word at [pos] (a double click).
     pub fn select_word(&mut self, pos: FlowPos) {
         self.gap = None;
@@ -549,6 +560,66 @@ impl FlowTyping {
             None => {
                 let base = self.pending.clone().unwrap_or_else(|| ed::char_style_at(&self.flow, self.caret));
                 self.pending = Some(mutate(&base));
+            }
+        }
+    }
+
+    /// The part of the shown line around the caret that a formatting shortcut takes when
+    /// nothing is selected (INTENTIONS 47): the line, parted by tabs and by wide spaces (two or
+    /// more, as writing anywhere leaves), without the spaces at its ends. None between parts, on
+    /// an empty line, or at a spot clicked in empty space.
+    pub fn part_here(&self, frame: &FlowFrame) -> Option<(FlowPos, FlowPos)> {
+        if self.gap.is_some() || self.selection().is_some() {
+            return None;
+        }
+        let c = ed::clamp(&self.flow, self.caret);
+        let chars: Vec<char> = self.flow.paragraphs.get(c.para)?.plain_text().chars().collect();
+        let (lo, hi) = match (frame.line_edge(c.para, c.offset, true), frame.line_edge(c.para, c.offset, false)) {
+            (Some((p, a)), Some((q, b))) if p == c.para && q == c.para => (a, b.min(chars.len())),
+            _ => (0, chars.len()),
+        };
+        let is_sep = |i: usize| -> bool {
+            chars[i] == '\t' || (chars[i] == ' ' && ((i > lo && chars[i - 1] == ' ') || (i + 1 < hi && chars[i + 1] == ' ')))
+        };
+        // Walk out from the caret to the separators on either side.
+        let mut a = c.offset.clamp(lo, hi);
+        while a > lo && !is_sep(a - 1) {
+            a -= 1;
+        }
+        let mut b = c.offset.clamp(lo, hi);
+        while b < hi && !is_sep(b) {
+            b += 1;
+        }
+        while a < b && chars[a] == ' ' {
+            a += 1;
+        }
+        while b > a && chars[b - 1] == ' ' {
+            b -= 1;
+        }
+        (a < b).then(|| (FlowPos::new(c.para, a), FlowPos::new(c.para, b)))
+    }
+
+    /// A formatting shortcut (Ctrl+B, Ctrl+I, Ctrl+Shift+U): `get` reads the flag, `put` sets it.
+    /// It formats the selection; with none, the [part](Self::part_here) around the caret when
+    /// `whole_part` (the setting) is on; else what is typed next. All of it set already: it is
+    /// taken off, otherwise put on.
+    pub fn format_shortcut(&mut self, frame: &FlowFrame, whole_part: bool, get: impl Fn(&CharStyle) -> bool, put: impl Fn(&CharStyle, bool) -> CharStyle) {
+        let range = self.selection().or_else(|| if whole_part { self.part_here(frame) } else { None });
+        match range {
+            Some((a, b)) => {
+                let all = if a.para == b.para {
+                    (a.offset..b.offset).all(|i| get(&ed::style_at_range_start(&self.flow, FlowPos::new(a.para, i), FlowPos::new(a.para, i + 1))))
+                } else {
+                    get(&ed::style_at_range_start(&self.flow, a, b))
+                };
+                if ed::set_char_style(&mut self.flow, a, b, |s| put(s, !all)) {
+                    self.changed = true;
+                }
+            }
+            None => {
+                let base = self.pending.clone().unwrap_or_else(|| ed::char_style_at(&self.flow, self.caret));
+                let on = get(&base);
+                self.pending = Some(put(&base, !on));
             }
         }
     }

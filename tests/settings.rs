@@ -115,3 +115,12 @@ fn gpu_strokes_are_off_until_switched_on_and_kept() {
     assert!(Settings::from_json(&s.to_json()).gpu_strokes);
     assert!(!Settings::from_json(&json!({"gpu_strokes": "yes"})).gpu_strokes);
 }
+
+#[test]
+fn formatting_shortcuts_take_the_part_of_the_line_by_default_and_the_choice_is_kept() {
+    assert!(Settings::default().format_whole_part);
+    let mut s = Settings::default();
+    s.format_whole_part = false;
+    assert!(!Settings::from_json(&s.to_json()).format_whole_part);
+    assert!(Settings::from_json(&json!({})).format_whole_part, "older settings files: on");
+}

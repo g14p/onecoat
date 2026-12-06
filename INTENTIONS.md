@@ -1154,3 +1154,27 @@ the direction, not current work.
   - Ctrl+U was underline: underline moved to **Ctrl+Shift+U** (and stays in the right-click menu).
   - Ctrl+Backspace was "delete a word back": that moved to **Alt+Backspace**; Ctrl+Delete still
     deletes a word on.
+
+## 47. Formatting shortcuts take the part of the line (Dec 6)
+
+- **Request** (Dec 6): "clicking in a line and doing any formatting shortcut will per default
+  result in applying this formatting to the whole line unless paragraph space or tabs are
+  seperating it — some<clicked here> text 1 <paragraph space> some text 2 [...] There will be a
+  setting to switch that off. in the example formatting will only be applied to some text 1".
+  Then: "however when selecting text and applying formatting shortcuts this will apply ofc only
+  to selected text".
+- **Change (awaiting the owner's test)**: with nothing selected, Ctrl+B, Ctrl+I and Ctrl+Shift+U
+  format the part of the shown line around the caret: up to a tab or a wide space (two or more
+  spaces, as writing anywhere (41) leaves between parts), without the spaces at its ends. When
+  all of that part has the format already, it is taken off; else put on (a partly bold part
+  becomes all bold). Between parts, on an empty line or at a spot clicked in empty space, the
+  shortcut sets how the next letters are typed, as before. A selection is formatted as it is.
+  - Setting: Settings, Text, "Formatting shortcuts take the part of the line" (on by default;
+    off: the shortcuts only set what is typed next).
+  - Only the shortcuts: the right-click menu still formats the selection or what is typed next.
+
+## 48. Triple click selects a line (Dec 6)
+
+- **Request** (Dec 6): "tripple click should select a whole line btw".
+- **Change (awaiting the owner's test)**: a triple click with the Text tool selects the line shown
+  (from where Home goes to where End goes; in a wrapped paragraph, that one line).

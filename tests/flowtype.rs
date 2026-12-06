@@ -463,3 +463,99 @@ fn a_line_delete_with_a_selection_deletes_the_selection() {
     t.key(&frame(&t), Key::LineDelete, false);
     assert_eq!(text(&t), "adef");
 }
+
+fn bold_flags(t: &FlowTyping) -> String {
+    // One letter per character: B bold, . not.
+    let p = &t.flow.paragraphs[0];
+    p.runs.iter().flat_map(|r| r.text.chars().map(move |_| if r.style.bold { 'B' } else { '.' })).collect()
+}
+
+fn toggle_bold(t: &mut FlowTyping, whole_part: bool) {
+    let f = frame(t);
+    t.format_shortcut(&f, whole_part, |s| s.bold, |s, on| CharStyle { bold: on, ..s.clone() });
+}
+
+#[test]
+fn a_formatting_shortcut_without_a_selection_formats_the_part_of_the_line_around_the_caret() {
+    //           0123456789012345678901234567
+    let line = "some text 1   some text 2";
+    let mut t = typing(vec![plain(line)]);
+    t.set_caret(FlowPos::new(0, 4)); // "some|"
+    toggle_bold(&mut t, true);
+    assert_eq!(bold_flags(&t), "BBBBBBBBBBB..............", "only \"some text 1\": the wide space parts it");
+    assert_eq!(text(&t), line);
+    assert!(t.take_changed());
+    assert_eq!(t.caret, FlowPos::new(0, 4), "the caret stays");
+    assert!(t.selection().is_none());
+    // Again: all of that part is bold, so it goes back.
+    toggle_bold(&mut t, true);
+    assert_eq!(bold_flags(&t), ".........................");
+    // The second part.
+    t.set_caret(FlowPos::new(0, 25));
+    toggle_bold(&mut t, true);
+    assert_eq!(bold_flags(&t), "..............BBBBBBBBBBB");
+}
+
+#[test]
+fn a_tab_parts_the_line_too_and_a_whole_plain_line_is_one_part() {
+    let mut t = typing(vec![plain("left\tright side")]);
+    t.set_caret(FlowPos::new(0, 8));
+    toggle_bold(&mut t, true);
+    assert_eq!(bold_flags(&t), ".....BBBBBBBBBB");
+    let mut t = typing(vec![plain("one two three")]);
+    t.set_caret(FlowPos::new(0, 5));
+    toggle_bold(&mut t, true);
+    assert_eq!(bold_flags(&t), "BBBBBBBBBBBBB", "single spaces don't part it");
+}
+
+#[test]
+fn a_partly_bold_part_becomes_all_bold_first() {
+    let mut t = typing(vec![Paragraph {
+        runs: vec![
+            Run { text: "some ".into(), style: CharStyle { bold: true, ..CharStyle::default() } },
+            Run { text: "text".into(), style: CharStyle::default() },
+        ],
+        ..Paragraph::default()
+    }]);
+    t.set_caret(FlowPos::new(0, 2));
+    toggle_bold(&mut t, true);
+    assert_eq!(bold_flags(&t), "BBBBBBBBB");
+}
+
+#[test]
+fn with_the_setting_off_or_between_parts_the_shortcut_sets_what_is_typed_next() {
+    let mut t = typing(vec![plain("some text   more")]);
+    t.set_caret(FlowPos::new(0, 4));
+    toggle_bold(&mut t, false);
+    assert_eq!(bold_flags(&t), "................", "setting off: the text stays");
+    assert!(!t.take_changed());
+    t.type_text("X");
+    assert_eq!(bold_flags(&t), "....B............", "what is typed is bold");
+    // In the wide space between parts: nothing to format, the next typing is bold.
+    let mut t = typing(vec![plain("some text   more")]);
+    t.set_caret(FlowPos::new(0, 10));
+    toggle_bold(&mut t, true);
+    assert_eq!(bold_flags(&t), "................");
+}
+
+#[test]
+fn a_selection_is_formatted_as_before() {
+    let mut t = typing(vec![plain("some text   more")]);
+    t.anchor = FlowPos::new(0, 0);
+    t.caret = FlowPos::new(0, 2);
+    toggle_bold(&mut t, true);
+    assert_eq!(bold_flags(&t), "BB..............");
+}
+
+#[test]
+fn a_triple_click_selects_the_shown_line() {
+    let long = "word ".repeat(60);
+    let mut t = typing(vec![plain("short line"), plain(long.trim_end())]);
+    let f = frame(&t);
+    t.select_line(&f, FlowPos::new(0, 3));
+    assert_eq!(t.selection(), Some((FlowPos::new(0, 0), FlowPos::new(0, 10))));
+    // In a wrapped paragraph: the line shown, as Home and End reach.
+    let l = f.pages[0].lines.iter().filter(|l| l.para_index == 1).nth(1).unwrap().clone();
+    t.select_line(&f, FlowPos::new(1, l.start_char + 3));
+    assert_eq!(t.selection(), Some((FlowPos::new(1, l.start_char), FlowPos::new(1, l.end_char))));
+}
