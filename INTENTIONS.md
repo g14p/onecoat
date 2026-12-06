@@ -1218,3 +1218,14 @@ the direction, not current work.
   into the flow. The pages are text in `src/help.rs`, apart from the window.
 - **Backlog**: write elaborate help pages (every tool, every shortcut, the editing rules with
   pictures, the phone round trip, sync), and German ones.
+
+## 52. Edge cases of 0.24 as unit tests (Dec 6)
+
+- Per 42 (as changed): `tests/flowedge.rs` covers the 0.24 features at the flow's corners —
+  dragging whole lines to the flow's start, onto a later page, into a list item, onto a
+  checkbox (lands at the line's start, does not tick it), with mixed formatting, and with
+  nothing to drop; the part of a line after a tab or indent spaces, at a part's edges, on a
+  wrapped paragraph's second line, on an empty flow or line, for italic and underline; the line
+  keys at the flow's start and end and on a list item; headings on an empty flow and on a list
+  item, and hand-picked colours kept; the triple click on an empty line and past the end. All
+  passed as written: nothing to fix.
