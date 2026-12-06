@@ -36,7 +36,9 @@
           build = profile:
             let
               # (Left out for release, so the release build stays the one already built.)
-              withProfile = common // pkgs.lib.optionalAttrs (profile != "release") { CARGO_PROFILE = profile; };
+              # The debug build keeps only line numbers as debug info: full debug info makes each
+              # test program about 470 MB, some 20 GB while the tests are built (INTENTIONS 55).
+              withProfile = common // pkgs.lib.optionalAttrs (profile != "release") { CARGO_PROFILE = profile; CARGO_PROFILE_DEV_DEBUG = "line-tables-only"; };
               # Every crate in Cargo.lock, built once; rebuilt only when Cargo.lock changes.
               cargoArtifacts = craneLib.buildDepsOnly withProfile;
             in

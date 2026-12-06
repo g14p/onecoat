@@ -1254,3 +1254,14 @@ the direction, not current work.
   the stroke is curved through them (centripetal Catmull–Rom, `src/inkcapture.rs`): a circle
   drawn with ten samples per turn comes out round (within a few hundredths of its radius).
   Every sample stays in the stroke; the pressure is blended along the curve.
+
+## 55. The debug build needs less disk (Dec 6)
+
+- **Found** while checking 0.25.0: `nix build .#debug` from the zip ran out of disk on Claude's side
+  (about 15 GB free). With full debug info each test program is about 470 MB, some 20 GB while
+  the tests are built and run; the owner's machine needs that too.
+- **Change (awaiting the owner's test)**: the debug build (`nix run .#debug`) keeps only line
+  numbers as debug info (`CARGO_PROFILE_DEV_DEBUG = "line-tables-only"` in flake.nix, for the
+  debug build only): a crash still names the file and line, the build needs about a third of the
+  disk, and linking is faster. The release build is unchanged. `cargo test` by hand is unchanged
+  too; with little disk, the same setting can be passed there as an environment variable.
