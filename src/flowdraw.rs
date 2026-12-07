@@ -125,9 +125,10 @@ pub fn draw_page(painter: &egui::Painter, frame: &FlowFrame, page: usize, origin
 }
 
 /// The selection (a band over each line it covers) or, with none, the caret (at [spot] when a
-/// click put it in empty space), on page [page].
+/// click put it in empty space), on page [page]. With [block] (vim's normal mode) the caret
+/// covers the character it is on, see-through.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_caret(painter: &egui::Painter, frame: &FlowFrame, page: usize, origin: Pos2, s: f32, selection: Option<(crate::flowedit::FlowPos, crate::flowedit::FlowPos)>, caret: crate::flowedit::FlowPos, spot: Option<(usize, crate::flowlayout::Rect)>, caret_color: Color32, band: Color32) {
+pub fn draw_caret(painter: &egui::Painter, frame: &FlowFrame, page: usize, origin: Pos2, s: f32, selection: Option<(crate::flowedit::FlowPos, crate::flowedit::FlowPos)>, caret: crate::flowedit::FlowPos, spot: Option<(usize, crate::flowlayout::Rect)>, caret_color: Color32, band: Color32, block: bool) {
     let to = |x: f64, y: f64| Pos2::new(origin.x + x as f32 * s, origin.y + y as f32 * s);
     match selection {
         Some((a, b)) => {
@@ -152,8 +153,15 @@ pub fn draw_caret(painter: &egui::Painter, frame: &FlowFrame, page: usize, origi
             if let Some((pg, r)) = spot.or_else(|| frame.caret_rect(caret.para, caret.offset)) {
                 if pg == page {
                     let top = to(r.x, r.y);
-                    let w = (r.w as f32 * s).max(1.5);
-                    painter.rect_filled(Rect::from_min_size(top, Vec2::new(w, r.h as f32 * s)), 0.0, caret_color);
+                    let w = if block {
+                        // As wide as the character, or half the line's height past a line's end.
+                        let next = frame.caret_rect(caret.para, caret.offset + 1).filter(|(p2, n)| *p2 == pg && (n.y - r.y).abs() < 0.5 && n.x > r.x);
+                        next.map_or(r.h * 0.5, |(_, n)| n.x - r.x) as f32 * s
+                    } else {
+                        (r.w as f32 * s).max(1.5)
+                    };
+                    let fill = if block { caret_color.gamma_multiply(0.45) } else { caret_color };
+                    painter.rect_filled(Rect::from_min_size(top, Vec2::new(w, r.h as f32 * s)), 0.0, fill);
                 }
             }
         }

@@ -1391,38 +1391,19 @@ the direction, not current work.
   - It is built into OneCoat, so a changed link needs a rebuild (`nix run .` does that).
   - A missing or empty link: the step says the video follows soon.
 
-## 62. The Developer types the text as Markdown in Neovim (Dec 7)
+## 62. ~~The Developer types the text as Markdown in Neovim~~ – removed, see 64 (Dec 7)
 
 - **Request** (Dec 7): "then build the developers markdown/vim editing". Asked whether the
   phone stores Markdown: "yeah so just to be sure the phone app uses markdown only as editing
   behavior . it does nowhere store embedded md right?" (it does not: flow.xml holds styled
-  runs). The plan (a Rust port of the phone's Markdown rules; a writer from the flow to
-  Markdown with colours as HTML tags; one line = one paragraph; untouched lines keep
-  everything) was approved: "yes. that is good."
-- **Change (awaiting the owner's test)**:
-  - Settings → Text: "Type the text as Markdown in Neovim" (`markdown_vim`; the Developer
-    profile's yes sets it). Clicking into a text box with the Text tool opens a Neovim panel
-    below the pages (38 % of the window, resizable).
-  - Neovim runs headless (`nvim --embed`, its own config, no swap or shada file). OneCoat
-    draws its screen. Every change goes into the flow at once and is saved as usual; the
-    .xnote never holds Markdown.
-  - Lines are matched old ↔ new; an unchanged line keeps its paragraph whole. A changed line
-    keeps its alignment, page break target and whole-paragraph font of the line it replaced.
-    A changed table keeps its style, width and (same column count) column widths.
-  - Colours: Ctrl+C then 1 … 0 (OneNote's pen colours), Ctrl+H then 1 … 0 (OneNote's
-    highlighter colours) wrap the visual selection, the word, or (insert mode) what is typed
-    next in `<span style="color:…">` / `<mark style="background:…">`. The phone's yellow is
-    `==…==`. OneCoat holds Ctrl+C back until the next key (at most 800 ms), since Neovim takes
-    a lone Ctrl+C as "interrupt".
-  - Every key goes to Neovim but F11 and Ctrl+,. Ctrl+Shift+V pastes the clipboard. `:w` says
-    OneCoat saves by itself; `:q` closes the panel and keeps the edits. A prompt in Neovim
-    never holds OneCoat up.
-  - Clicking on the page moves Neovim's cursor; Neovim's cursor moves the page's caret. Undo
-    in Neovim stops at the text as it was opened.
-  - The owner's own Neovim additions: `nvim.lua` beside settings.json.
-  - Neovim comes with the Nix package (`ONECOAT_NVIM`). Without Neovim the status bar says so
-    and typing goes on as usual.
-  - The mapping is in profile.md (Developer).
+  runs). A plan (the flow written as Markdown, edited in an embedded Neovim) was approved:
+  "yes. that is good."
+- Built (a Neovim panel below the pages, holding the text box as Markdown), then **removed**
+  on the owner's word (Dec 7): "noo i dont want that kind of neovim buffer!! OneCoat is a place
+  that should not look hacky remove that. The only thing i wanted was neovim keybinds for the
+  developer profile that work inside the normal editing buffer for flow text." What was
+  wanted instead is 64. The Markdown writer and reader are in the history (commit cf2a22a9),
+  should they be wanted again.
 
 ## 63. Printing the shortcuts is offered only to the Rentner (Dec 7)
 
@@ -1431,3 +1412,34 @@ the direction, not current work.
 - **Change (awaiting the owner's test)**: the customize mode's last step shows "Shortcuts
   ausdrucken" and mentions printing only for the Rentner (`offers_print` in the profile). The
   "Neu hier" tab keeps the button for everyone.
+
+## 64. Vim keys while typing, and vim's page keys, each switchable (Dec 7)
+
+- **Request** (Dec 7): "The only thing i wanted was neovim keybinds for the developer profile
+  that work inside the normal editing buffer for flow text. but there should be no signs of
+  real nvim. Actually we dont even need the vim keybinds to be complete. there is no need for
+  split windows and all that stuff we just want hjkl to move the caret while editing flow text
+  and text box text and we want stuff like 5jdd to work. but this whole editing level vim mode
+  should be able to be toggled off in settings. Also the note level vim mode (paging with jk )
+  should be able to be toggled off in settings however both stay on per default in developer
+  mode."
+- **Change (awaiting the owner's test)**:
+  - Built into OneCoat's own typing (`src/vimkeys.rs`), for the flow and for text boxes; no
+    Neovim, no panel, no command line. The only sign: in normal mode the caret is a
+    see-through block on its letter.
+  - Clicking in to write starts out typing as always (insert mode). Escape goes to normal
+    mode; Escape there stops typing (as Escape did before).
+  - A line is a paragraph of the flow, or a line of a text box.
+  - Normal mode: counts; h j k l (and the arrows), w b e W B E, 0 ^ $, gg G (with a count: that
+    line), { }, f F t T ; ,; operators d c y > < with any of these, doubled (dd, cc, yy, >>)
+    and with iw aw; x X D C s S Y p P J r; i a I A o O; u and Ctrl+R; v and V with motions,
+    d c y > < J p r o. Ctrl shortcuts (bold, headings, copy …) keep working in normal mode.
+  - In the flow, yanked text keeps its formatting, yanked lines their kind (list item,
+    heading …); `cc` keeps the line's kind; `o` in a list goes on with the list; `>` and `<`
+    indent the paragraph. Each command is its own undo step (`u` is the note's undo).
+  - A text box has its own undo for `u`: a command, or all typed between i and Escape, at a
+    time.
+  - Settings → Text: "Vim keys while typing" (off by default; the Developer preset turns it
+    on) and "Vim keys on the page" (h l, J K page by page, /; on by default as before; off:
+    those keys do nothing). The Developer's step now says both are on and where to switch
+    them off; other presets switch vim keys while typing off again.

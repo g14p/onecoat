@@ -38,11 +38,11 @@ Anyone who already has a settings.json can import it right there and skip the re
 |---|---|---|---|
 | Mascot | a farmer with a straw hat and a pitchfork | a knight, shield in the four Windows colours | a knight riding a penguin, shield with a green and blue "N" |
 | Shortcuts to start with | OneCoat's defaults | like OneNote for Windows (below) | OneCoat's defaults; they already move like vim (h j k l, /) |
-| Tutorial | learn six formatting shortcuts on the practice note, then a video on syncing | one message, then done | one question: Markdown and vim? |
+| Tutorial | learn six formatting shortcuts on the practice note, then a video on syncing | one message, then done | one message: vim keys are on, and where to turn them off |
 | Shortcuts learnt from the keys pressed | yes | no (they bring their habits as a preset) | no (the vim mode is its own keymap) |
 | Reminders of shortcuts not used for a while | yes | no | no |
 | Printed shortcut sheet | offered in the tutorial | in the "Neu hier" tab | in the "Neu hier" tab |
-| Markdown + Neovim editing of the flow | no | no | if answered yes (below) |
+| Vim keys while typing | no | no | yes (below) |
 
 ### Why
 
@@ -55,8 +55,8 @@ Anyone who already has a settings.json can import it right there and skip the re
 - **Winlover** knows Windows software and wants it to behave as they are used to. They get
   OneNote's shortcuts straight away, no teaching, and are pointed to the settings (Ctrl+,)
   for the rest.
-- **Developer** lives in an editor. A question, not a tutorial: whether they want to type
-  the flow as Markdown with vim motions.
+- **Developer** lives in an editor. No tutorial: one message that vim keys are on while
+  typing and on the page, and that the settings (Ctrl+,) switch them off.
 
 ### The Rentner tutorial
 
@@ -95,44 +95,26 @@ done: a learnt key, a default key, or the right-click menu. Until then the butto
 | Find notes | Ctrl+E |
 | Bold, italic, undo, redo, new note | Ctrl+B, Ctrl+I, Ctrl+Z, Ctrl+Y, Ctrl+N (as OneCoat already has) |
 
-### Developer: Markdown and Neovim
+### Developer: vim keys
 
-Answering yes sets `markdown_vim` in settings.json (also a checkbox in Settings → Text: "Type
-the text as Markdown in Neovim"). Then clicking into a text box with the Text tool opens a
-Neovim panel below the pages:
+The Developer's preset turns on both vim modes (Settings → Text, each can be turned off):
 
-- A headless Neovim (`nvim --embed`) holds the text box as Markdown. Every change shows on the
-  pages at once and is saved as usual: the note keeps its flow (flow.xml), never Markdown.
-- One line is one paragraph. Lines you did not touch keep everything they had, even what
-  Markdown cannot say (alignment, a page break's target page, a table's widths).
-- Neovim's cursor and the caret on the page follow each other; clicking on the page moves
-  Neovim's cursor.
-- What is written how:
+- **Vim keys while typing** (`vim_editing`), in the flow and in text boxes. Clicking in to
+  write types as usual; Escape goes to normal mode (a see-through block caret), Escape again
+  stops typing. A line is a paragraph (flow) or a line (text box).
 
-| On the page | In Neovim |
+| | |
 |---|---|
-| Heading 1–6 | `#` … `######` |
-| Bold, italic, strikethrough, code | `**b**`, `*i*`, `~~s~~`, `` `c` `` |
-| Underline | `<u>…</u>` |
-| Text colour | `<span style="color:#c00000">…</span>` |
-| The phone's yellow highlight / other highlights | `==…==` / `<mark style="background:#00ffff">…</mark>` |
-| Font, size | `<span style="font-family:X;font-size:14pt">…</span>` |
-| Link, maths | `[text](url)`, `$…$`, `$$…$$` |
-| Lists, check lists | `- `, `1. `, `- [ ] `, `- [x] `, two spaces per level |
-| Quote, callout, code block, rule, page break | `> `, `> [!NOTE]`, ```` ``` ````, `---`, `\pagebreak` |
-| Table | a GFM table; `<br>` between a cell's paragraphs |
+| Move | h j k l, w b e W B E, 0 ^ $, gg G, { }, f F t T ; , (with counts: 5j, 3w) |
+| Operators | d c y > < with a motion, doubled (dd cc yy >> <<) or with iw aw: 5jdd, d2w, ciw, yG |
+| Single keys | x X D C s S Y p P J r |
+| Write on | i a I A o O |
+| Undo | u, Ctrl+R |
+| Select | v, V, then a motion and d c y > < J p r, o for the other end |
 
-- Neovim's own keymaps from OneCoat:
-  - **Ctrl+C then 1 … 0** colours the visual selection (in normal mode: the word; in insert
-    mode: what you type next) in OneNote's pen colours: dark red, red, orange, yellow, light
-    green, green, light blue, blue, dark blue, purple.
-  - **Ctrl+H then 1 … 0** highlights it in OneNote's highlighter colours: yellow, green,
-    turquoise, pink, blue, red, dark blue, teal, dark green, violet.
-- Every key goes to Neovim, but F11 (full screen) and Ctrl+, (settings). Ctrl+Shift+V pastes
-  the clipboard. `:w` is not needed (OneCoat saves by itself); `:q` closes the panel.
-- Your own Neovim additions: `nvim.lua` beside settings.json, run after OneCoat's config.
-- Neovim comes with the Nix package. Elsewhere `nvim` must be on the PATH (or named by
-  `ONECOAT_NVIM`); without it, typing goes on as usual and the status bar says why.
+- **Vim keys on the page** (`vim_paging`): h and l scroll sideways, J and K go page by page, /
+  searches. On by default for everyone, as before.
+- Not there: the command line (`:`), windows, registers by name, macros, `.`. INTENTIONS 64.
 
 ## Everyone, in the "Neu hier" tab
 

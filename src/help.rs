@@ -14,7 +14,7 @@ pub const PAGES: &[Page] = &[
         title: "Getting around",
         paragraphs: &[
             "The left side lists the folders (sections) and notes of the vault; a note's pages show on the right. Scroll with the wheel or touchpad, pinch or Ctrl+wheel to zoom, Ctrl+0 to see the page whole.",
-            "J and K go page by page: the first press fits the page in view into the window, each further press shows the next (J) or previous (K) page whole.",
+            "J and K go page by page: the first press fits the page in view into the window, each further press shows the next (J) or previous (K) page whole. With h, l and /, these are vim's keys on the page; Settings, Text, \"Vim keys on the page\" turns them off.",
             "New here? The \"Neu hier\" tab sets OneCoat up for you: it makes a practice note and learns your shortcuts with you. It also prints all shortcuts and exports or imports your settings.",
             "Ctrl+F searches the open note, the magnifier in the left rail searches every note. Ctrl+, opens the settings, where every shortcut can be changed.",
         ],
@@ -33,6 +33,7 @@ pub const PAGES: &[Page] = &[
             "Select with Shift and the arrows, by dragging, a double click (a word) or a triple click (a line). Drag selected text to move it somewhere else; hold Ctrl as you let go to copy it.",
             "Ctrl+B, Ctrl+I and Ctrl+Shift+U make text bold, italic or underlined: the selection, or with nothing selected the part of the line around the caret, up to a tab or a wide space (Settings, Text, turns that off). Ctrl+1, Ctrl+2 and Ctrl+3 make the line a heading; the same again makes it body text. Ctrl+. and Ctrl+/ make bullet or numbered lists. All of these can be changed in the settings, or learnt in the \"Neu hier\" tab.",
             "Ctrl+U deletes back to the start of the line, Ctrl+K on to its end, Ctrl+Backspace (or Alt+Backspace) a word back. Tab and Shift+Tab indent. The right-click menu has every format: colours, sizes, fonts, lists, checkboxes, quotes and alignment. Escape stops typing.",
+            "Vim keys (Settings, Text, \"Vim keys while typing\"; on for the Developer): Escape goes to normal mode, where the caret is a block on its letter. There h j k l move, w b e go by words, 0 ^ $ gg G to lines, f and t find a letter; d, c, y and > < work with them (dw, ciw, 5jdd, yy), x, p, P, J, r and u (undo) as in vim, v and V select. i, a, o and the like write on; Escape again stops typing. A line is a paragraph of the flow, or a line of a text box.",
         ],
     },
     Page {

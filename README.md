@@ -216,21 +216,20 @@ of three profiles:
 - **Rentner**: a tutorial that learns your own shortcuts for headings, bold and lists from the
   keys you press, and reminds you of them later.
 - **Winlover**: OneNote's shortcuts.
-- **Developer**: a question about typing the text as Markdown in Neovim (see below).
+- **Developer**: vim keys while typing and on the page (see below).
 
 Every step has a back button. A tutorial you stop goes on later from the same tab. The tab also
 prints all shortcuts as a PDF and exports or imports settings.json. What each profile gets, and
 how to add one, is in [profile.md](profile.md).
 
-## Markdown in Neovim
+## Vim keys
 
-With **Settings → Text → Type the text as Markdown in Neovim** (or the Developer profile),
-clicking into a text box opens Neovim below the pages, holding the text box as Markdown. Every
-change shows on the pages at once; the note itself stays a normal .xnote. One line is one
-paragraph; lines you leave alone keep everything, also what Markdown cannot say. Colours are
-HTML tags: **Ctrl+C then 1 … 0** colours the selection, **Ctrl+H then 1 … 0** highlights it,
-in OneNote's colours. `:q` closes the panel; Ctrl+Shift+V pastes. Your own additions go into
-`nvim.lua` beside settings.json. The full mapping is in [profile.md](profile.md).
+**Settings → Text → Vim keys while typing** (on for the Developer profile): in the text and in
+text boxes, Escape goes to normal mode, where the caret is a block on its letter. Then
+`h j k l`, `w b e`, `0 ^ $`, `gg G`, `f t` move; `d c y > <` work with them (`dw`, `ciw`,
+`5jdd`, `yy`); `x p P J r`, `u` and Ctrl+R as in vim; `v` and `V` select; `i a o` and the like
+write on; Escape again stops typing. **Vim keys on the page** (h l, J K page by page, /) can be
+switched off beside it. Details in [profile.md](profile.md).
 
 ## Editing
 

@@ -57,6 +57,18 @@ fn the_welcome_leads_to_the_profiles() {
 }
 
 #[test]
+fn the_developer_gets_vim_keys_and_the_others_do_not() {
+    let mut s = Settings::default();
+    (profile("developer").unwrap().preset)(&mut s);
+    assert!(s.vim_editing && s.vim_paging, "both vim modes on for the developer");
+    for other in ["rentner", "winlover"] {
+        (profile(other).unwrap().preset)(&mut s);
+        assert!(!s.vim_editing, "{other}: no vim keys while typing (also after going back from the developer)");
+        assert!(s.vim_paging, "{other}: h j k l on the page as before");
+    }
+}
+
+#[test]
 fn the_winlover_gets_onenote_shortcuts() {
     let mut s = Settings::default();
     (profile("winlover").unwrap().preset)(&mut s);

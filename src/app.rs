@@ -26,7 +26,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod customize;
-mod vim;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
 const BASE: f32 = 96.0 / 150.0;
@@ -314,10 +313,11 @@ pub struct App {
     /// The flow being typed into with the Text tool, the note it belongs to, the session's
     /// version after its last change (typing on joins that undo step), and a drag selecting.
     flow_typing: Option<crate::flowtype::FlowTyping>,
-    /// The developer's Neovim on the flow as Markdown ([vim]), while typing with "Markdown and vim".
-    vim: Option<vim::VimPanel>,
-    /// Neovim could not start this time: typing goes on as usual, without asking again.
-    vim_failed: bool,
+    /// Vim keys while typing (INTENTIONS 64): the flow's mode and register, and a text box's
+    /// (with its own undo: vim's `u` takes back a whole command or a whole insert).
+    flow_vim: crate::vimkeys::Vim<crate::flowtype::FlowClip>,
+    box_vim: crate::vimkeys::Vim<String>,
+    box_undo: BoxUndo,
     flow_note: PathBuf,
     flow_version: Option<u64>,
     flow_drag: bool,
@@ -615,8 +615,9 @@ impl App {
             gpu: Default::default(),
             flow_faces: Default::default(),
             flow_typing: None,
-            vim: None,
-            vim_failed: false,
+            flow_vim: crate::vimkeys::Vim::new(),
+            box_vim: crate::vimkeys::Vim::new(),
+            box_undo: BoxUndo::default(),
             flow_note: PathBuf::new(),
             flow_version: None,
             flow_drag: false,
@@ -1310,7 +1311,6 @@ impl eframe::App for App {
         self.list_keys(ctx);
         self.flow_check();
         self.flow_keys(ctx);
-        self.vim_sync(ctx);
         self.shortcuts(ctx);
         if let Some(p) = self.pending_select.take() {
             self.select(ctx, p);
@@ -1335,7 +1335,6 @@ impl eframe::App for App {
         }
         self.sync_bar(ui);
         self.conflict_panel(ui);
-        self.vim_panel(ui);
         self.canvas(ui);
         self.heading_rename(ctx);
         self.typing_box(ctx);
@@ -2620,7 +2619,7 @@ impl App {
                         crate::flowdraw::draw_page(&page_painter, frame, pi, rect.min, s, paper.intersect(clip), zooming, crate::flowview::shared_fonts(), &mut self.flow_faces);
                         if let Some(t) = self.flow_typing.as_ref().filter(|_| self.flow_note == shown.path) {
                             let ink = color(frame.default_color);
-                            crate::flowdraw::draw_caret(&page_painter, frame, pi, rect.min, s, t.selection(), t.caret, t.caret_spot(frame), ink, ACCENT.gamma_multiply(0.25));
+                            crate::flowdraw::draw_caret(&page_painter, frame, pi, rect.min, s, t.selection(), t.caret, t.caret_spot(frame), ink, ACCENT.gamma_multiply(0.25), self.settings.vim_editing && self.flow_vim.block_caret());
                             if let Some((_, r)) = self.flow_drop.filter(|(pg, _)| *pg == pi) {
                                 // Where dragged text would land.
                                 let top = rect.min + egui::vec2(r.x as f32 * s, r.y as f32 * s);
@@ -3289,6 +3288,8 @@ impl App {
         self.typing = Some(t);
         self.typing_focus = true;
         self.sel = None;
+        self.box_vim.insert_mode();
+        self.box_undo = BoxUndo::default();
     }
 
     /// Put what was typed into the note.
@@ -3327,13 +3328,26 @@ impl App {
         let focus = std::mem::take(&mut self.typing_focus);
         let w = t.width as f32 * s;
         let clip = self.canvas_rect;
+        let edit_id = egui::Id::unique("onecoat-typing-edit");
+        let vim_on = self.settings.vim_editing;
+        if vim_on && !focus {
+            lost |= box_vim_keys(ctx, edit_id, &mut t.text, &mut self.box_vim, &mut self.box_undo);
+        }
+        let block = vim_on && self.box_vim.block_caret();
         egui::Area::new(egui::Id::unique("onecoat-typing")).fixed_pos(at).order(egui::Order::Foreground).default_width(w).constrain(false).show(ctx, |ui| {
             // Only over the note: a box scrolled up past the top does not cover the toolbar.
             ui.set_clip_rect(clip);
             // Exactly the box's width, so the text wraps where it will be drawn.
             ui.set_min_width(w);
             ui.set_max_width(w);
+            if block {
+                // Vim's normal mode: a block on the character instead of egui's line.
+                ui.visuals_mut().text_cursor.stroke.color = Color32::TRANSPARENT;
+            }
             let edit = egui::TextEdit::multiline(&mut t.text)
+                .id(edit_id)
+                // With vim keys Escape is vim's (normal mode), not "leave the box" (egui's).
+                .event_filter(egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape: vim_on })
                 .font(font)
                 .text_color(color(t.rgba))
                 .desired_width(w)
@@ -3341,7 +3355,19 @@ impl App {
                 .frame(egui::Frame::NONE)
                 .margin(egui::Margin::ZERO)
                 .background_color(Color32::TRANSPARENT);
-            let resp = ui.add(edit);
+            let out = edit.show(ui);
+            let resp = out.response.clone();
+            if block {
+                if let Some(r) = out.cursor_range {
+                    let at: usize = r.primary.index.into();
+                    let galley = &out.galley;
+                    let a = galley.pos_from_cursor(egui::text::CCursor::new(at));
+                    let b = galley.pos_from_cursor(egui::text::CCursor::new(at + 1));
+                    let wide = if (b.min.y - a.min.y).abs() < 0.5 && b.min.x > a.min.x { b.min.x - a.min.x } else { a.height() * 0.5 };
+                    let rect = egui::Rect::from_min_size(out.galley_pos + a.min.to_vec2(), Vec2::new(wide, a.height()));
+                    ui.painter().rect_filled(rect, 0.0, color(t.rgba).gamma_multiply(0.45));
+                }
+            }
             let frame = resp.rect.expand(3.0);
             ui.painter().add(Shape::dashed_line(&[frame.left_top(), frame.right_top(), frame.right_bottom(), frame.left_bottom(), frame.left_top()], Stroke::new(1.0, ACCENT), 4.0, 3.0));
             if focus {
@@ -4833,17 +4859,14 @@ impl App {
                     .checkbox(&mut self.settings.format_whole_part, "Formatting shortcuts take the part of the line")
                     .on_hover_text("Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.")
                     .changed();
-                let vim_was = self.settings.markdown_vim;
                 changed |= ui
-                    .checkbox(&mut self.settings.markdown_vim, "Type the text as Markdown in Neovim")
-                    .on_hover_text("Clicking into the text with the Text tool opens Neovim below the pages, holding the text as Markdown; every change shows on the pages at once. Ctrl+C or Ctrl+H, then 1 … 0, colour or highlight in OneNote's colours. :q closes it. Your own additions: nvim.lua beside settings.json.")
+                    .checkbox(&mut self.settings.vim_editing, "Vim keys while typing")
+                    .on_hover_text("In the text and in text boxes, Escape goes to normal mode: h j k l move the caret, commands like 5jdd, dw, ciw, yy and p work, v and V select; i, a or o write on, u undoes, Escape again stops typing.")
                     .changed();
-                if self.settings.markdown_vim != vim_was {
-                    self.vim_failed = false;
-                    if !self.settings.markdown_vim {
-                        self.vim_close();
-                    }
-                }
+                changed |= ui
+                    .checkbox(&mut self.settings.vim_paging, "Vim keys on the page")
+                    .on_hover_text("When not typing: h and l scroll sideways, J and K go page by page, / searches. Off: these keys do nothing.")
+                    .changed();
                 ui.add_space(8.0);
                 ui.heading("Debug");
                 changed |= ui.checkbox(&mut self.settings.debug, "Debug mode").on_hover_text("Log input and frame times on the terminal, and tune the smoothing below").changed();
@@ -5007,9 +5030,8 @@ impl App {
         self.flow_note = shown.path.clone();
         self.flow_version = None;
         self.sel = None;
-        if !self.vim_failed {
-            self.vim_open();
-        }
+        // Clicking in to write starts out typing; Escape goes to vim's normal mode.
+        self.flow_vim.insert_mode();
         true
     }
 
@@ -5040,7 +5062,6 @@ impl App {
             _ => {}
         }
         self.flow_changed();
-        self.vim_follow_caret();
     }
 
     /// Put the flow as typed into the note, when it changed.
@@ -5079,7 +5100,6 @@ impl App {
         t.anchor = crate::flowedit::clamp(&t.flow, t.anchor);
         t.take_changed();
         self.flow_version = None;
-        self.vim_reload();
     }
 
     /// Stop typing into the flow when its note or the tool is left.
@@ -5096,11 +5116,6 @@ impl App {
     /// and the like still reach the rest of the window.
     fn flow_keys(&mut self, ctx: &egui::Context) {
         if self.flow_typing.is_none() || ctx.memory(|m| m.focused().is_some()) {
-            return;
-        }
-        if self.vim.is_some() {
-            // Neovim has the keyboard.
-            self.vim_keys(ctx);
             return;
         }
         let Some(frame) = self.flow_frame() else { return };
@@ -5123,11 +5138,29 @@ impl App {
         for a in runs.iter().flatten() {
             self.record_use(*a);
         }
+        let vim_on = self.settings.vim_editing;
+        // Undo and redo vim asked for (`u`, Ctrl+R), run once the keys are through.
+        let mut vim_undo: Vec<(bool, usize)> = vec![];
         let Some(t) = self.flow_typing.as_mut() else { return };
         t.rules.format_whole_part = whole_part;
         use crate::flowtype::Key as K;
         use egui::Key;
         for (n, e) in events.iter().enumerate() {
+            if vim_on {
+                if let Some(ks) = vim_keys_of(e, self.flow_vim.mode == crate::vimkeys::Mode::Insert) {
+                    used[n] = true;
+                    for k in ks {
+                        match self.flow_vim.key(t, k) {
+                            crate::vimkeys::Outcome::Undo(n) => vim_undo.push((true, n)),
+                            crate::vimkeys::Outcome::Redo(n) => vim_undo.push((false, n)),
+                            crate::vimkeys::Outcome::Leave => leave = true,
+                            // Each command is an undo step of its own.
+                            _ => boundary = true,
+                        }
+                    }
+                    continue;
+                }
+            }
             match e {
                 egui::Event::Text(s) => {
                     t.type_text(s);
@@ -5195,6 +5228,11 @@ impl App {
         self.flow_changed();
         if boundary {
             self.flow_version = None;
+        }
+        for (back, n) in vim_undo {
+            for _ in 0..n.min(1000) {
+                self.undo_redo(back);
+            }
         }
         if leave {
             self.flow_typing = None;
@@ -5434,4 +5472,121 @@ mod wet_tests {
         assert!(w.settling(0, 5).is_some());
         assert!(w.settling(0, 4).is_none());
     }
+}
+
+/// The vim keys in input event [e] while typing with vim keys (INTENTIONS 64). None: not vim's,
+/// handled as usual; an empty list: taken, but nothing for vim (a letter's key press, whose
+/// character comes as text). In insert mode only Escape is vim's.
+fn vim_keys_of(e: &egui::Event, insert: bool) -> Option<Vec<crate::vimkeys::VKey>> {
+    use crate::vimkeys::VKey;
+    use egui::Key;
+    match e {
+        egui::Event::Key { key: Key::Escape, pressed: true, modifiers, .. } if !modifiers.command => Some(vec![VKey::Esc]),
+        _ if insert => None,
+        egui::Event::Text(s) => Some(s.chars().map(VKey::Char).collect()),
+        egui::Event::Key { key, pressed, modifiers, .. } => {
+            if modifiers.command {
+                // Ctrl+R is redo; other Ctrl keys (formatting, Ctrl+Z, copy …) work as always.
+                return (*key == Key::R && *pressed && !modifiers.shift).then(|| vec![VKey::Redo]);
+            }
+            if is_function_key(*key) {
+                return None;
+            }
+            if !*pressed {
+                return Some(vec![]);
+            }
+            Some(match key {
+                Key::Enter => vec![VKey::Enter],
+                Key::Backspace => vec![VKey::Backspace],
+                Key::Delete => vec![VKey::Delete],
+                Key::ArrowLeft => vec![VKey::Left],
+                Key::ArrowRight => vec![VKey::Right],
+                Key::ArrowUp => vec![VKey::Up],
+                Key::ArrowDown => vec![VKey::Down],
+                Key::Home => vec![VKey::Home],
+                Key::End => vec![VKey::End],
+                _ => vec![],
+            })
+        }
+        _ => None,
+    }
+}
+
+/// A text box's vim undo: its snapshots before each command and each insert.
+#[derive(Default)]
+struct BoxUndo {
+    undo: Vec<(String, usize)>,
+    redo: Vec<(String, usize)>,
+    /// The text when insert mode began: all typed in it is one undo step.
+    insert_from: Option<(String, usize)>,
+}
+
+/// Vim keys in the text box being typed into (INTENTIONS 64): its keys go to [vim] before the
+/// text field sees them. Returns whether Escape asked to stop typing.
+fn box_vim_keys(ctx: &egui::Context, id: egui::Id, text: &mut String, vim: &mut crate::vimkeys::Vim<String>, h: &mut BoxUndo) -> bool {
+    use crate::vimkeys::{Mode, Outcome, PlainText};
+    let events = ctx.input(|i| i.events.clone());
+    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+    let caret = state.cursor.char_range().map_or(text.chars().count(), |r| r.primary.index.into());
+    let mut t = PlainText::new(text, caret);
+    if vim.mode == Mode::Insert && h.insert_from.is_none() {
+        h.insert_from = Some((t.text.clone(), t.caret));
+    }
+    let step = |t: &mut PlainText, from: &mut Vec<(String, usize)>, to: &mut Vec<(String, usize)>, n: usize| {
+        for _ in 0..n {
+            let Some((s, c)) = from.pop() else { break };
+            to.push((std::mem::replace(&mut t.text, s), t.caret));
+            t.caret = c;
+            t.anchor = None;
+        }
+    };
+    let mut used = vec![false; events.len()];
+    let mut leave = false;
+    for (n, e) in events.iter().enumerate() {
+        let Some(ks) = vim_keys_of(e, vim.mode == Mode::Insert) else { continue };
+        used[n] = true;
+        for k in ks {
+            let was_insert = vim.mode == Mode::Insert;
+            let snap = (t.text.clone(), t.caret);
+            let out = vim.key(&mut t, k);
+            match out {
+                Outcome::Undo(n) => step(&mut t, &mut h.undo, &mut h.redo, n),
+                Outcome::Redo(n) => step(&mut t, &mut h.redo, &mut h.undo, n),
+                Outcome::Leave => leave = true,
+                _ => {}
+            }
+            if was_insert {
+                // Escape: the insert is one undo step, when it changed anything.
+                if let Some(b) = h.insert_from.take().filter(|b| b.0 != t.text) {
+                    h.undo.push(b);
+                    h.redo.clear();
+                }
+            } else if vim.mode == Mode::Insert {
+                // `cw`, `o`, `i` …: the command and what is typed after it make one step.
+                h.insert_from = Some(snap);
+            } else if t.text != snap.0 && !matches!(out, Outcome::Undo(_) | Outcome::Redo(_)) {
+                h.undo.push(snap);
+                h.redo.clear();
+            }
+        }
+    }
+    if used.iter().any(|u| *u) {
+        ctx.input_mut(|i| {
+            let mut k = 0;
+            i.events.retain(|_| {
+                let keep = !used.get(k).copied().unwrap_or(false);
+                k += 1;
+                keep
+            });
+        });
+        *text = t.text;
+        let head = egui::text::CCursor::new(t.caret);
+        let range = match t.anchor {
+            Some(a) => egui::text::CCursorRange::two(egui::text::CCursor::new(a), head),
+            None => egui::text::CCursorRange::one(head),
+        };
+        state.cursor.set_char_range(Some(range));
+        state.store(ctx, id);
+    }
+    leave
 }

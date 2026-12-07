@@ -149,13 +149,29 @@ fn the_profile_and_the_tutorial_place_are_kept() {
     assert_eq!(s.profile, None);
     s.profile = Some("rentner".into());
     s.tutorial = Some(("rentner".into(), 3));
-    s.markdown_vim = true;
     let back = Settings::from_json(&s.to_json());
     assert_eq!(back.profile.as_deref(), Some("rentner"));
     assert_eq!(back.tutorial, Some(("rentner".into(), 3)));
-    assert!(back.markdown_vim);
     let broken = Settings::from_json(&json!({"profile": 5, "tutorial": {"profile": "x"}}));
     assert_eq!((broken.profile, broken.tutorial), (None, None));
+}
+
+#[test]
+fn the_two_vim_switches_are_kept_and_page_keys_follow_theirs() {
+    let s = Settings::default();
+    assert!(!s.vim_editing, "vim keys while typing: off unless chosen");
+    assert!(s.vim_paging, "h j k l on the page: on, as before");
+    assert_eq!(s.action_for(Key::J, Modifiers::NONE), Some(Action::ScrollDown));
+    let mut s = s;
+    s.vim_editing = true;
+    s.vim_paging = false;
+    let back = Settings::from_json(&s.to_json());
+    assert!(back.vim_editing && !back.vim_paging);
+    for k in [Key::H, Key::J, Key::K, Key::L, Key::Slash] {
+        assert_eq!(back.action_for(k, Modifiers::NONE), None, "{k:?} does nothing with vim's page keys off");
+    }
+    assert_eq!(back.action_for(Key::F, Modifiers::CTRL), Some(Action::Search), "Ctrl+F still searches");
+    assert_eq!(back.action_for(Key::P, Modifiers::NONE), Some(Action::Pen), "the other one-key shortcuts stay");
 }
 
 mod learning {

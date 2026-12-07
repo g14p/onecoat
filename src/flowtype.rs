@@ -116,17 +116,6 @@ impl FlowTyping {
         self.pending = None;
     }
 
-    /// The flow as edited elsewhere (the Markdown editor): taken as a change; the caret and the
-    /// selection's other end stay inside it.
-    pub fn replace(&mut self, flow: TextFlow) {
-        self.flow = flow;
-        self.caret = ed::clamp(&self.flow, self.caret);
-        self.anchor = ed::clamp(&self.flow, self.anchor);
-        self.gap = None;
-        self.column = None;
-        self.changed = true;
-    }
-
     /// Put the caret at [pos] with nothing selected (after an undo or redo).
     pub fn set_caret(&mut self, pos: FlowPos) {
         self.place(pos, false);
@@ -859,3 +848,138 @@ fn caret_rect(at: f64, line: &PlacedLine) -> Rect {
     Rect::new(at, line.top, crate::flowlayout::CARET_WIDTH, line.height())
 }
 
+
+/// What vim's `y` and `d` keep of the flow: characters with their formatting, or whole
+/// paragraphs as they are (lists, headings and all).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FlowClip {
+    Chars(Vec<(String, Option<CharStyle>)>),
+    Lines(Vec<Paragraph>),
+}
+
+/// Vim keys on the flow (INTENTIONS 64): a line is a paragraph.
+impl crate::vimkeys::VimText for FlowTyping {
+    type Clip = FlowClip;
+
+    fn line_count(&self) -> usize {
+        self.flow.paragraphs.len().max(1)
+    }
+
+    fn line(&self, l: usize) -> Vec<char> {
+        self.flow.paragraphs.get(l).map(|p| p.plain_text().chars().collect()).unwrap_or_default()
+    }
+
+    fn line_len(&self, l: usize) -> usize {
+        self.flow.paragraphs.get(l).map_or(0, Paragraph::len)
+    }
+
+    fn cursor(&self) -> (usize, usize) {
+        let c = ed::clamp(&self.flow, self.caret);
+        (c.para, c.offset)
+    }
+
+    fn show(&mut self, head: (usize, usize), anchor: Option<(usize, usize)>) {
+        let head = ed::clamp(&self.flow, FlowPos::new(head.0, head.1));
+        self.gap = None;
+        self.column = None;
+        self.goal_x = None;
+        self.pending = None;
+        self.caret = head;
+        self.anchor = anchor.map_or(head, |a| ed::clamp(&self.flow, FlowPos::new(a.0, a.1)));
+    }
+
+    fn copy(&self, a: (usize, usize), b: (usize, usize), lines: bool) -> FlowClip {
+        if self.flow.paragraphs.is_empty() {
+            return if lines { FlowClip::Lines(vec![Paragraph::default()]) } else { FlowClip::Chars(vec![]) };
+        }
+        if lines {
+            let last = self.flow.paragraphs.len() - 1;
+            return FlowClip::Lines(self.flow.paragraphs[a.0.min(last)..=b.0.min(last)].to_vec());
+        }
+        let (a, b) = (self.vim_pos(a), self.vim_pos(b));
+        FlowClip::Chars(styled_pieces(&self.flow, a, b))
+    }
+
+    fn delete(&mut self, a: (usize, usize), b: (usize, usize), lines: bool) {
+        if self.flow.paragraphs.is_empty() {
+            return;
+        }
+        if lines {
+            let last = self.flow.paragraphs.len() - 1;
+            self.flow.paragraphs.drain(a.0.min(last)..=b.0.min(last));
+            self.caret = ed::clamp(&self.flow, FlowPos::new(a.0, 0));
+        } else {
+            let (a, b) = (self.vim_pos(a), self.vim_pos(b));
+            self.caret = ed::delete_range(&mut self.flow, a, b);
+        }
+        self.anchor = self.caret;
+        self.changed = true;
+    }
+
+    fn put(&mut self, at: (usize, usize), clip: &FlowClip, lines: bool) -> ((usize, usize), (usize, usize)) {
+        self.changed = true;
+        match clip {
+            FlowClip::Lines(ps) if lines => {
+                let i = at.0.min(self.flow.paragraphs.len());
+                self.flow.paragraphs.splice(i..i, ps.iter().cloned());
+                let end = i + ps.len().max(1) - 1;
+                ((i, 0), (end, self.line_len(end)))
+            }
+            _ => {
+                if self.flow.paragraphs.is_empty() {
+                    self.flow.paragraphs.push(Paragraph::default());
+                }
+                let start = self.vim_pos(at);
+                let mut pos = start;
+                match clip {
+                    FlowClip::Chars(pieces) => {
+                        for (text, style) in pieces {
+                            pos = ed::insert_text(&mut self.flow, pos, text, style.as_ref());
+                        }
+                    }
+                    FlowClip::Lines(ps) => {
+                        let text: Vec<String> = ps.iter().map(Paragraph::plain_text).collect();
+                        pos = ed::insert_text(&mut self.flow, pos, &text.join("\n"), None);
+                    }
+                }
+                ((start.para, start.offset), (pos.para, pos.offset))
+            }
+        }
+    }
+
+    fn insert(&mut self, at: (usize, usize), text: &str) -> (usize, usize) {
+        if self.flow.paragraphs.is_empty() {
+            self.flow.paragraphs.push(Paragraph::default());
+        }
+        let at = self.vim_pos(at);
+        let to = ed::insert_text(&mut self.flow, at, text, None);
+        self.changed = true;
+        (to.para, to.offset)
+    }
+
+    fn indent(&mut self, from: usize, to: usize, more: bool) {
+        if self.flow.paragraphs.is_empty() {
+            return;
+        }
+        let d = if more { 1 } else { -1 };
+        let last = self.flow.paragraphs.len() - 1;
+        for p in &mut self.flow.paragraphs[from.min(last)..=to.min(last)] {
+            let n = (p.indent + d).clamp(0, MAX_INDENT);
+            if n != p.indent {
+                p.indent = n;
+                self.changed = true;
+            }
+        }
+    }
+}
+
+impl FlowTyping {
+    /// A vim place in the flow; one past a paragraph's end is the next one's start.
+    fn vim_pos(&self, p: (usize, usize)) -> FlowPos {
+        let n = self.flow.paragraphs.len();
+        if p.0 >= n {
+            return ed::end_pos(&self.flow);
+        }
+        ed::clamp(&self.flow, FlowPos::new(p.0, p.1))
+    }
+}

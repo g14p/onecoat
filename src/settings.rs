@@ -255,6 +255,11 @@ impl Action {
         }
     }
 
+    /// Vim's keys on the page (h j k l, /), switched off together with "vim_paging".
+    pub fn is_vim(self) -> bool {
+        matches!(self, Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::SearchSlash)
+    }
+
     pub fn from_id(s: &str) -> Option<Action> {
         Action::ALL.into_iter().find(|a| a.id() == s)
     }
@@ -356,8 +361,11 @@ pub struct Settings {
     pub profile: Option<String>,
     /// A tutorial left before its end: the profile's id and the step to go on at.
     pub tutorial: Option<(String, usize)>,
-    /// The developer's choice: type the flow as Markdown, with vim motions.
-    pub markdown_vim: bool,
+    /// Vim keys while typing in the flow and in text boxes (INTENTIONS 64): Escape to normal
+    /// mode, then hjkl, 5jdd and the like. The Developer's preset turns it on.
+    pub vim_editing: bool,
+    /// Vim keys on the page, not typing: h j k l (J and K page by page) and / ([Action::is_vim]).
+    pub vim_paging: bool,
     keys: BTreeMap<Action, Binding>,
 }
 
@@ -376,7 +384,8 @@ impl Default for Settings {
             language: crate::when::Language::system(),
             profile: None,
             tutorial: None,
-            markdown_vim: false,
+            vim_editing: false,
+            vim_paging: true,
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
     }
@@ -413,8 +422,8 @@ impl Settings {
     /// The action [key] with [m] triggers, if any (flow formatting included; the window runs
     /// those only while typing into the flow).
     pub fn action_for(&self, key: Key, m: Modifiers) -> Option<Action> {
-        // A binding with more modifiers wins ("Shift+I" over "I").
-        let mut hits: Vec<(Action, Binding)> = Action::ALL.into_iter().map(|a| (a, self.binding(a))).filter(|(_, b)| b.matches(key, m)).collect();
+        // A binding with more modifiers wins ("Shift+I" over "I"). Vim's page keys only when on.
+        let mut hits: Vec<(Action, Binding)> = Action::ALL.into_iter().filter(|a| self.vim_paging || !a.is_vim()).map(|a| (a, self.binding(a))).filter(|(_, b)| b.matches(key, m)).collect();
         hits.sort_by_key(|(_, b)| std::cmp::Reverse(b.ctrl as u8 + b.shift as u8 + b.alt as u8));
         hits.first().map(|(a, _)| *a)
     }
@@ -442,7 +451,8 @@ impl Settings {
             "format_whole_part": self.format_whole_part,
             "profile": self.profile,
             "tutorial": self.tutorial.as_ref().map(|(p, n)| json!({"profile": p, "step": n})),
-            "markdown_vim": self.markdown_vim,
+            "vim_editing": self.vim_editing,
+            "vim_paging": self.vim_paging,
             "shortcuts": keys,
         })
     }
@@ -466,8 +476,11 @@ impl Settings {
         if let Some(b) = v.get("format_whole_part").and_then(Value::as_bool) {
             s.format_whole_part = b;
         }
-        if let Some(b) = v.get("markdown_vim").and_then(Value::as_bool) {
-            s.markdown_vim = b;
+        if let Some(b) = v.get("vim_editing").and_then(Value::as_bool) {
+            s.vim_editing = b;
+        }
+        if let Some(b) = v.get("vim_paging").and_then(Value::as_bool) {
+            s.vim_paging = b;
         }
         s.profile = v.get("profile").and_then(Value::as_str).map(str::to_string);
         s.tutorial = v.get("tutorial").and_then(|t| Some((t.get("profile")?.as_str()?.to_string(), t.get("step")?.as_u64()? as usize)));

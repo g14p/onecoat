@@ -231,22 +231,20 @@ static WINLOVER_STEPS: [Step; 1] = [Step::Say(t(
     "You – renegade Windows user, welcome to my app. You probably just want Windows behaviour plus a few ideas of your own.\n\nI set up the shortcuts to work very much like OneNote. In the settings (Ctrl + ,) you can change your own preferences.",
 ))];
 
-fn set_markdown(s: &mut Settings, on: bool) {
-    s.markdown_vim = on;
+static DEVELOPER_STEPS: [Step; 1] = [Step::Say(t(
+    "Du bist also schon mit Programmieren vertraut – dann tippst du hier mit Vim-Tasten.\n\nBeim Schreiben im Text und in Textfeldern führt Esc in den Normal-Modus: h j k l bewegen den Cursor, und Befehle wie 5jdd, ciw, yy und p gehen wie gewohnt; i, a oder o schreiben weiter, u macht rückgängig. Auf der Seite blättern J und K seitenweise, / sucht.\n\nBeides lässt sich in den Einstellungen (Strg + ,) ausschalten.",
+    "So you are at home with programming – then you type here with vim keys.\n\nWhile writing in the text and in text boxes, Escape goes to normal mode: h j k l move the caret, and commands such as 5jdd, ciw, yy and p work as you know them; i, a or o write on, u undoes. On the page, J and K go page by page, / searches.\n\nBoth can be switched off in the settings (Ctrl + ,).",
+))];
+
+/// Settings every preset starts from: the default keys, vim's typing keys off.
+fn base(s: &mut Settings) {
+    s.reset_keys();
+    s.vim_editing = false;
+    s.vim_paging = true;
 }
 
-static DEVELOPER_STEPS: [Step; 1] = [Step::Ask {
-    text: t(
-        "Du bist also schon mit Programmieren vertraut?\n\nBist du es gewohnt, getippten Text im Markdown-Format und mit Vim-Motions zu bearbeiten, anstatt normales Formatting zu nutzen? Einfärben von Text funktioniert dann mit Strg + C + 1, 2, …, Hervorheben mit Strg + H + 1, 2, … (in den Farben von OneNote).",
-        "So you are at home with programming?\n\nAre you used to editing typed text as Markdown with vim motions rather than with the usual formatting? Colouring text then works with Ctrl + C + 1, 2, …, highlighting with Ctrl + H + 1, 2, … (in OneNote's colours).",
-    ),
-    yes: t("Ja, Markdown und Vim", "Yes, Markdown and vim"),
-    no: t("Nein, normales Formatieren", "No, the usual formatting"),
-    set: set_markdown,
-}];
-
 fn rentner_preset(s: &mut Settings) {
-    s.reset_keys();
+    base(s);
 }
 
 fn bind(s: &mut Settings, a: Action, b: &str) {
@@ -257,7 +255,7 @@ fn bind(s: &mut Settings, a: Action, b: &str) {
 
 /// OneNote for Windows' shortcuts where OneCoat has the same thing.
 fn winlover_preset(s: &mut Settings) {
-    s.reset_keys();
+    base(s);
     bind(s, Action::Heading1, "Ctrl+Alt+1");
     bind(s, Action::Heading2, "Ctrl+Alt+2");
     bind(s, Action::Heading3, "Ctrl+Alt+3");
@@ -267,9 +265,11 @@ fn winlover_preset(s: &mut Settings) {
     bind(s, Action::FindNotes, "Ctrl+E");
 }
 
-/// The defaults already move like vim (h j k l, /); nothing more yet (see profile.md).
+/// Vim keys while typing, and on the page (h j k l, /), both on (see profile.md).
 fn developer_preset(s: &mut Settings) {
-    s.reset_keys();
+    base(s);
+    s.vim_editing = true;
+    s.vim_paging = true;
 }
 
 pub static PROFILES: [Profile; 3] = [
