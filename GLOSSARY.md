@@ -7,9 +7,11 @@ is updated.
 | Term | Means | Not to be confused with |
 |---|---|---|
 | **OneCoat** | This desktop app (`onecoat-viewer`): views and edits the xnotes app's files. | **xnotes**: the Android app that writes the same files. |
-| **OneCoat vault** / **vault** | **The folder opened in OneCoat** (File → Open vault), where all notes and folders are. OneNote: the *notebook*. Formerly called library / loaded folder. | A *folder* in the vault. |
-| **folder** | A folder **inside the vault**, shown in the **folders list** (left). OneNote: a *section*. The UI says "folder" ("+ Add folder"). | The *vault* itself. |
-| **section** / **subfolder** | Other words for a **folder** in the vault. "Subfolder" was used in the UI for a short while on Dec 4; the owner then chose *folder* for the UI and *vault* for the opened folder. | A *page* or a *note*. |
+| **OneCoat vault** / **vault** | **The folder opened in OneCoat** (File → Open vault): the Nextcloud-synced folder that all the xnotes files live in. OneNote: the *notebook*. Formerly called library / loaded folder. | A *folder* in the vault. |
+| **folder** | A folder **directly in the vault**, shown in the **folders list** (left) with an upright colour mark. OneNote: a *section*. The UI says "folder" ("+ Add folder"), and a new folder always goes directly into the vault. | The *vault* itself; a *subfolder*. |
+| **subfolder** | A folder **inside a folder** of the vault (Dec 7: the owner's word for it). OneCoat never makes one; other clients may. Shown indented, with its colour mark tilted 30° and in the colour of the folder above it (it cannot have a colour of its own). Until Dec 7 "subfolder" was another word for *folder*. | A *folder* (directly in the vault). |
+| **section** | Another word for a **folder** (OneNote's name for it). | A *page* or a *note*. |
+| **colour mark** | The coloured bar before a folder's name in the folders list: upright for a folder, tilted 30° and indented for a subfolder. | |
 | **Quick notes** | The top row of the folders list: the notes lying **directly in the vault**, outside every folder (as OneNote's *Quick Notes*). Shown when there are such notes, or no folders. | |
 | **folders list** | The left list: Quick notes and the folders. | |
 | **notes list** / **notes tab** | The middle list: the notes of the folder chosen. The owner calls it the *notes tab*. | The *pages* of a note. |

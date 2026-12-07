@@ -86,3 +86,38 @@ fn titles_with_umlauts_where_the_extension_would_be_do_not_break() {
     assert_eq!(title_of("ÜÜÜ"), "ÜÜÜ");
     assert_eq!(title_of("abÜxnote"), "abÜxnote");
 }
+
+mod rows {
+    use super::*;
+    use onecoat_viewer::library::{rows, Row};
+
+    fn folder(name: &str, color: Option<[u8; 4]>, children: Vec<Folder>) -> Folder {
+        Folder { name: name.into(), path: PathBuf::from("/v").join(name), color, notes: vec![], children }
+    }
+
+    #[test]
+    fn folders_of_the_vault_and_subfolders_below_them() {
+        let red = Some([200, 0, 0, 255]);
+        let blue = Some([0, 0, 200, 255]);
+        let vault = Folder {
+            name: "vault".into(),
+            path: "/v".into(),
+            color: None,
+            notes: vec![],
+            children: vec![folder("A", red, vec![folder("A1", blue, vec![folder("A1x", None, vec![])])]), folder("B", None, vec![folder("B1", blue, vec![])])],
+        };
+        let r: Vec<Row> = rows(&vault);
+        let short: Vec<(&str, usize, bool, Option<[u8; 4]>)> = r.iter().map(|x| (x.folder.name.as_str(), x.depth, x.sub, x.color)).collect();
+        assert_eq!(
+            short,
+            [
+                ("vault", 0, false, None),
+                ("A", 1, false, red),
+                ("A1", 2, true, red), // a subfolder takes its folder's colour, not its own
+                ("A1x", 3, true, red),
+                ("B", 1, false, None),
+                ("B1", 2, true, None), // the folder above has none: neither has the subfolder
+            ]
+        );
+    }
+}

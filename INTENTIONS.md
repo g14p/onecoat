@@ -1360,3 +1360,24 @@ the direction, not current work.
   - Pressing Ctrl+Alt+1 also sends Alt on its own. The settings window's "press the new
     shortcut" took that as the shortcut; it now waits for a key that is not Ctrl, Alt, Shift
     or Super.
+
+## 60. No subfolders: new folders go into the vault; others' subfolders are marked (Dec 7)
+
+- **Request** (Dec 7): "please fix the bug that where when i create a new folder in a vaults i
+  accidently create a subfolder of another folder there should not be such things as
+  subfolders. If they exist due to one of the other clients it should be displayed with a 30°
+  tilted colorsymbol instead of with an erect one and the colorsymbol of the folder (update
+  glossary) should be indented as well + plus a subfolder is not allowed to have another color
+  then the superfolder above it. (you see i now say folder for folders in a vault and subfolder
+  for folder is folders in a vault where a vault is the nextcloud synced folder that all my
+  xnotes files live in)"
+- **Change (awaiting the owner's test)**:
+  - "+ Ordner hinzufügen" and Ctrl+Shift+N always make the new folder directly in the vault,
+    whatever folder is chosen.
+  - A subfolder that another client made shows indented with its name. Its colour mark is
+    tilted 30° and has the colour of its top folder; a colour of its own in its sidecar is not
+    shown.
+  - A subfolder's right-click menu offers no colour ("Farbe: die des Ordners darüber").
+  - Notes can still be made in a subfolder that exists.
+  - The rows come from `library::rows` (tested).
+  - GLOSSARY: vault, folder, subfolder, colour mark.

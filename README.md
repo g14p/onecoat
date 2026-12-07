@@ -246,7 +246,7 @@ what works is in the bar; text is formatted with a right-click while typing (see
 | **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
 | **Delete page** (Shift+D) | Deletes the page in view; Undo brings it back. A note keeps at least one page |
 | **+ Add note** (Ctrl+N) | A new note with one empty **A4 landscape** page in the folder chosen, its name ready to be typed; pages added to it are landscape A4 too. Right-click it for an **A4 upright** note, a **canvas** (no typed text) or to **import a PDF** (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too. Where the desktop has no file dialog, a built-in one opens |
-| **+ Add folder** (Ctrl+Shift+N) | A new folder inside the one chosen, its name ready to be typed |
+| **+ Add folder** (Ctrl+Shift+N) | A new folder in the vault (never inside another folder), its name ready to be typed. Subfolders made by other apps show indented, their colour mark tilted 30° and in the colour of the folder above |
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch). The pointer shows resize arrows over a selected picture's corner, a move cross over the selection |
 | Right-click a picture (or a selection) | Copy picture (Ctrl+C), Cut picture (Ctrl+X), Delete. A copied picture goes to the system clipboard: Ctrl+V pastes it here or in other programs |

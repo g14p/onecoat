@@ -39,6 +39,34 @@ impl Folder {
     }
 }
 
+/// A row of the folder list. In a vault (the synced folder all notes live in) there are
+/// **folders**; a folder inside a folder is a **subfolder**: OneCoat never makes one (a new
+/// folder always goes into the vault), but other clients may. A subfolder shows its top folder's
+/// colour, whatever its own sidecar says (INTENTIONS 60).
+#[derive(Debug, Clone, Copy)]
+pub struct Row<'a> {
+    pub folder: &'a Folder,
+    /// 0: the vault itself, 1: a folder, 2 and more: a subfolder.
+    pub depth: usize,
+    pub sub: bool,
+    /// The colour shown: a folder's own, a subfolder's top folder's.
+    pub color: Option<[u8; 4]>,
+}
+
+/// The vault [root] and every folder below it, in order, as the folder list shows them.
+pub fn rows(root: &Folder) -> Vec<Row<'_>> {
+    fn walk<'a>(f: &'a Folder, depth: usize, top: Option<[u8; 4]>, out: &mut Vec<Row<'a>>) {
+        let color = if depth >= 2 { top } else { f.color };
+        out.push(Row { folder: f, depth, sub: depth >= 2, color });
+        for c in &f.children {
+            walk(c, depth + 1, if depth == 0 { c.color } else { top }, out);
+        }
+    }
+    let mut out = vec![];
+    walk(root, 0, None, &mut out);
+    out
+}
+
 /// The file kinds shown as notes: paged notes and infinite canvases.
 pub const NOTE_EXTS: [&str; 2] = ["xnote", "xcanvas"];
 

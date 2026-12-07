@@ -449,8 +449,8 @@ struct Find {
     found_for: Option<(String, usize)>,
 }
 
-/// A row of the folder list: depth, name, path, colour, its first note.
-type FolderRow = (usize, String, PathBuf, Option<[u8; 4]>, Option<PathBuf>);
+/// A row of the folder list: depth, name, path, colour shown, its first note, a subfolder.
+type FolderRow = (usize, String, PathBuf, Option<[u8; 4]>, Option<PathBuf>, bool);
 
 /// Colours offered for folders (like OneNote's section colours), with their names.
 const FOLDER_COLORS: [([u8; 4], &str, &str); 10] = [
@@ -1599,25 +1599,26 @@ impl App {
         egui::Panel::left("folders").default_size(230.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xe9, 0xe8, 0xe7))).show(root, |ui| {
             ui.add_space(6.0);
             let add = add_row(ui, self.tr("Add folder", "Ordner hinzufügen"));
-            if add.on_hover_text(format!("{} ({})", self.tr("A new folder inside the one chosen (OneNote: a section)", "Ein neuer Ordner in dem gewählten (OneNote: ein Abschnitt)"), self.settings.binding(Action::NewFolder).label())).clicked() {
+            if add.on_hover_text(format!("{} ({})", self.tr("A new folder in the vault (OneNote: a section)", "Ein neuer Ordner im Tresor (OneNote: ein Abschnitt)"), self.settings.binding(Action::NewFolder).label())).clicked() {
                 self.new_folder();
             }
             ui.add_space(4.0);
             self.list_rect = ui.max_rect();
             egui::ScrollArea::vertical().show(ui, |ui| {
-                let mut rows = Vec::new();
-                flatten(&self.lib, 0, &mut rows);
-                // The opened folder's own notes, outside every subfolder, show as "Quick notes" (as
-                // in OneNote); the row is left out while there are none and subfolders exist.
+                // The vault's own notes, outside every folder, show as "Quick notes" (as in
+                // OneNote); the row is left out while there are none and folders exist.
                 let quick = self.tr("Quick notes", "Schnellnotizen").to_string();
-                let rows: Vec<FolderRow> = rows
+                let rows: Vec<FolderRow> = crate::library::rows(&self.lib)
                     .into_iter()
-                    .filter(|(d, f)| *d > 0 || !f.notes.is_empty() || f.children.is_empty() || self.folder == f.path)
-                    .map(|(d, f)| (d, if d == 0 { quick.clone() } else { f.name.clone() }, f.path.clone(), f.color, f.notes.first().map(|n| n.path.clone())))
+                    .filter(|r| r.depth > 0 || !r.folder.notes.is_empty() || r.folder.children.is_empty() || self.folder == r.folder.path)
+                    .map(|r| {
+                        let f = r.folder;
+                        (r.depth, if r.depth == 0 { quick.clone() } else { f.name.clone() }, f.path.clone(), r.color, f.notes.first().map(|n| n.path.clone()), r.sub)
+                    })
                     .collect();
                 let clip = self.clipboard_notes();
                 let mut picked: Option<(PathBuf, Option<PathBuf>)> = None;
-                for (depth, name, path, col, first) in rows {
+                for (depth, name, path, col, first, sub) in rows {
                     let sel = path == self.folder;
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
                     if sel {
@@ -1626,8 +1627,14 @@ impl App {
                         ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
                     }
                     let bar = col.map(color).unwrap_or(Color32::from_gray(180));
-                    ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 6.0), Vec2::new(4.0, 20.0)), 2.0, bar);
                     let indent = 14.0 + 14.0 * depth.saturating_sub(1) as f32;
+                    if sub {
+                        // A subfolder (made by another client): its colour mark tilted 30° and
+                        // indented with its name (INTENTIONS 60).
+                        ui.painter().add(folder_mark(Pos2::new(rect.min.x + indent - 9.0, rect.center().y), bar, 30f32.to_radians()));
+                    } else {
+                        ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 6.0), Vec2::new(4.0, 20.0)), 2.0, bar);
+                    }
                     if self.renaming.as_ref().is_some_and(|r| r.path == path) {
                         self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(indent - 4.0, 3.0), rect.max - Vec2::new(8.0, 3.0)), 14.0);
                         continue;
@@ -1652,6 +1659,10 @@ impl App {
                                 self.start_rename(path.clone(), true, &name);
                                 ui.close();
                             }
+                            if sub {
+                                ui.add_enabled(false, egui::Button::new(self.tr("Colour: the folder's above", "Farbe: die des Ordners darüber")))
+                                    .on_disabled_hover_text(self.tr("A subfolder has the colour of the folder it is in", "Ein Unterordner hat die Farbe des Ordners, in dem er liegt"));
+                            } else {
                             ui.menu_button(self.tr("Colour", "Farbe"), |ui| {
                                 for (c, en, de) in FOLDER_COLORS {
                                     if swatch_row(ui, color(c), self.tr(en, de), col == Some(c)).clicked() {
@@ -1665,6 +1676,7 @@ impl App {
                                     ui.close();
                                 }
                             });
+                            }
                             if !clip.0.is_empty() && ui.button(self.paste_label(clip.0.len())).clicked() {
                                 self.paste_notes(ctx, &clip.0, clip.1, &path);
                                 ui.close();
@@ -2937,12 +2949,13 @@ fn rail_button(ui: &mut egui::Ui, icon: RailIcon, active: bool) -> egui::Respons
     resp
 }
 
-fn flatten<'a>(f: &'a Folder, depth: usize, out: &mut Vec<(usize, &'a Folder)>) {
-    out.push((depth, f));
-    for c in &f.children {
-        flatten(c, depth + 1, out);
-    }
+/// A folder's colour mark: a rounded bar 4 × 20 points about [c], turned by [angle] (radians).
+fn folder_mark(c: Pos2, fill: Color32, angle: f32) -> Shape {
+    let rot = egui::emath::Rot2::from_angle(angle);
+    let corners = [Vec2::new(-2.0, -10.0), Vec2::new(2.0, -10.0), Vec2::new(2.0, 10.0), Vec2::new(-2.0, 10.0)];
+    Shape::convex_polygon(corners.iter().map(|v| c + rot * *v).collect(), fill, Stroke::NONE)
 }
+
 
 /// The page ruling, only where it is visible.
 fn ruling(p: &egui::Painter, page: Rect, s: f32, style: &crate::note::Style, clip: Rect) {
@@ -4431,9 +4444,10 @@ impl App {
         }
     }
 
-    /// "+ Add folder": an empty folder in the one chosen, its name ready to be typed.
+    /// "+ Add folder": an empty folder in the vault, its name ready to be typed. Never inside
+    /// another folder: OneCoat makes no subfolders (INTENTIONS 60).
     fn new_folder(&mut self) {
-        match crate::create::new_folder(&self.target_folder(), self.tr("New folder", "Neuer Ordner")) {
+        match crate::create::new_folder(&self.root, self.tr("New folder", "Neuer Ordner")) {
             Ok(p) => {
                 self.lib = scan(&self.root);
                 self.find = None;
