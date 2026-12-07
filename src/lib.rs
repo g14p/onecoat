@@ -45,6 +45,7 @@ pub mod pagefit;
 pub mod profile;
 pub mod usage;
 pub mod shortcutpdf;
+pub mod markdown;
 pub mod mascot;
 pub mod zoomtext;
 pub mod smooth;
