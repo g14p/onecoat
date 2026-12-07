@@ -1274,3 +1274,18 @@ the direction, not current work.
 - **Change (awaiting the owner's test)**: the folder list shows only the names (Quick notes too).
   The built-in folder browser (File → Browse folders) still says how many notes a folder holds:
   there the notes are not shown, and the count tells which folder is a vault.
+
+## 57. J and K go page by page (Dec 7)
+
+- **Request** (Dec 7): "also currently jk scrolls a few lines down every press. instead i want it
+  to zoom in / out centering the whole page in few on the first press and on the 2nd it scroll
+  move one page per keypress".
+- **Change (awaiting the owner's test)**: J or K first fits the page nearest the window's middle
+  into the window: whole, centred, with 12 points of room on each side. It zooms in or out to
+  do it, in one smooth move. Once a page is shown so, J goes to the next page and K to the
+  previous one, each fitted the same way. At the first or last page it stays.
+  The view remembers nothing: whether a page is already fitted is read from where the view
+  rests. So after any wheel, drag or pinch, the next press fits again first, and quick presses
+  in a row count from where the move under way will end. The logic is in `src/pagefit.rs`
+  and `View::fly_to`. The shortcuts keep their ids (`scroll_down`, `scroll_up`), so changed
+  bindings stay; Settings calls them "Fit page, then next page" / "… previous page".

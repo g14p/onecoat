@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! J / K: page by page through a note. The first press fits the page in view into the window,
+//! whole and centred (zooming in or out as needed); once a page is shown so, each press goes on to
+//! the next (J) or previous (K) page, fitted the same way.
+//!
+//! Stateless: whether the view already shows a page fitted is read from where it rests, so it
+//! works whatever was done before (a wheel scroll, a pinch) and with quick repeated presses.
+//! Pure, so it is testable without a window.
+
+use crate::view::{MAX_ZOOM, MIN_ZOOM};
+
+/// Room left around a fitted page, in screen points, on each side.
+pub const PAD: f32 = 12.0;
+
+/// The pages as laid out at zoom 1, in points from the content's top left: [x0, y0, x1, y1] each.
+/// Everything scales with the zoom.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    pub pages: Vec<[f32; 4]>,
+    /// The whole content's size at zoom 1.
+    pub content: [f32; 2],
+    /// Content narrower than the window is centred in it (a paged note; not a canvas).
+    pub center_x: bool,
+}
+
+/// The view (zoom, offset) that shows page [i] whole and centred in [viewport], kept within how
+/// far the view can scroll at that zoom.
+pub fn fit(l: &Layout, i: usize, viewport: [f32; 2]) -> (f32, [f32; 2]) {
+    let Some(r) = l.pages.get(i.min(l.pages.len().saturating_sub(1))) else { return (1.0, [0.0; 2]) };
+    let (w, h) = ((r[2] - r[0]).max(1.0), (r[3] - r[1]).max(1.0));
+    let z = ((viewport[0] - 2.0 * PAD) / w).min((viewport[1] - 2.0 * PAD) / h);
+    let z = if z.is_finite() { z.clamp(MIN_ZOOM, MAX_ZOOM) } else { 1.0 };
+    let mut o = [(r[0] + r[2]) / 2.0 * z - viewport[0] / 2.0, (r[1] + r[3]) / 2.0 * z - viewport[1] / 2.0];
+    for (a, oa) in o.iter_mut().enumerate() {
+        let room = viewport[a] - l.content[a] * z;
+        let (lo, hi) = if room <= 0.0 { (0.0, -room) } else if a == 0 && l.center_x { (-room, 0.0) } else { (0.0, 0.0) };
+        *oa = oa.clamp(lo, hi);
+    }
+    (z, o)
+}
+
+/// The page nearest the middle of the window for the view at [rest] (zoom, offset).
+pub fn current(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2]) -> Option<usize> {
+    let (z, o) = rest;
+    let y = (o[1] + viewport[1] / 2.0) / z.max(1e-6);
+    let d = |r: &[f32; 4]| if y < r[1] { r[1] - y } else if y > r[3] { y - r[3] } else { 0.0 };
+    l.pages.iter().enumerate().min_by(|(_, a), (_, b)| d(a).total_cmp(&d(b))).map(|(i, _)| i)
+}
+
+/// Whether the view at [rest] shows page [i] fitted.
+pub fn fitted(l: &Layout, i: usize, rest: (f32, [f32; 2]), viewport: [f32; 2]) -> bool {
+    let (z, o) = fit(l, i, viewport);
+    (rest.0 / z - 1.0).abs() < 0.01 && (rest.1[0] - o[0]).abs() < 2.0 && (rest.1[1] - o[1]).abs() < 2.0
+}
+
+/// Where a press of J ([dir] 1) or K ([dir] −1) takes the view resting at [rest]: the page in
+/// view fitted, or, when it is already, the next or previous page fitted. None without pages.
+pub fn step(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2], dir: i32) -> Option<(f32, [f32; 2])> {
+    let cur = current(l, rest, viewport)?;
+    let to = if fitted(l, cur, rest, viewport) { (cur as i64 + dir as i64).clamp(0, l.pages.len() as i64 - 1) as usize } else { cur };
+    Some(fit(l, to, viewport))
+}

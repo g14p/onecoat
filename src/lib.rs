@@ -41,6 +41,7 @@ pub mod recent;
 pub mod icons;
 pub mod select;
 pub mod view;
+pub mod pagefit;
 pub mod zoomtext;
 pub mod smooth;
 pub mod settings;

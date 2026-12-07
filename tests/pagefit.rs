@@ -1,0 +1,117 @@
+use onecoat_viewer::pagefit::{fit, step, Layout};
+use onecoat_viewer::view::View;
+
+/// Three A4-ish pages of 400×560 points at zoom 1, stacked like the app does.
+fn three() -> Layout {
+    Layout { pages: vec![[40.0, 96.0, 440.0, 656.0], [40.0, 684.0, 440.0, 1244.0], [40.0, 1272.0, 440.0, 1832.0]], content: [480.0, 1872.0], center_x: true }
+}
+
+const VP: [f32; 2] = [1000.0, 700.0];
+
+#[test]
+fn fit_shows_the_whole_page_centred() {
+    let l = three();
+    let (z, o) = fit(&l, 1, VP);
+    // Height limits: (700 - 2·pad) / 560.
+    let r = [40.0 * z - o[0], 684.0 * z - o[1], 440.0 * z - o[0], 1244.0 * z - o[1]];
+    assert!(r[1] >= 0.0 && r[3] <= VP[1], "{r:?}");
+    assert!(((r[1] + r[3]) / 2.0 - VP[1] / 2.0).abs() < 0.5, "centred vertically {r:?}");
+    assert!(((r[0] + r[2]) / 2.0 - VP[0] / 2.0).abs() < 0.5, "centred horizontally {r:?}");
+    assert!(r[3] - r[1] > VP[1] * 0.9, "fills most of the height");
+}
+
+#[test]
+fn a_wide_window_is_limited_by_the_width() {
+    let l = three();
+    let (z, o) = fit(&l, 0, [300.0, 2000.0]);
+    let w = 400.0 * z;
+    assert!(w <= 300.0 && w > 270.0, "{w}");
+    assert!(((40.0 * z - o[0]) + w / 2.0 - 150.0).abs() < 0.5);
+}
+
+#[test]
+fn first_press_fits_the_page_in_view_second_moves_on() {
+    let l = three();
+    // At zoom 1, scrolled so page 1 is mostly in view.
+    let (z, o) = step(&l, (1.0, [0.0, 700.0]), VP, 1).unwrap();
+    assert_eq!((z, o), fit(&l, 1, VP), "the page in view is fitted first");
+    let (z2, o2) = step(&l, (z, o), VP, 1).unwrap();
+    assert_eq!((z2, o2), fit(&l, 2, VP), "then the next page");
+    let (z3, o3) = step(&l, (z2, o2), VP, -1).unwrap();
+    assert_eq!((z3, o3), fit(&l, 1, VP), "k goes back a page");
+}
+
+#[test]
+fn first_press_zooms_out_when_zoomed_in() {
+    let l = three();
+    let (z, _) = step(&l, (3.0, [200.0, 2000.0]), VP, 1).unwrap();
+    assert!(z < 3.0);
+}
+
+#[test]
+fn at_the_ends_it_stays() {
+    let l = three();
+    let last = fit(&l, 2, VP);
+    assert_eq!(step(&l, last, VP, 1), Some(last));
+    let first = fit(&l, 0, VP);
+    assert_eq!(step(&l, first, VP, -1), Some(first));
+}
+
+#[test]
+fn no_pages_no_move() {
+    let l = Layout { pages: vec![], content: [0.0, 0.0], center_x: true };
+    assert_eq!(step(&l, (1.0, [0.0; 2]), VP, 1), None);
+}
+
+#[test]
+fn a_tiny_window_stays_within_the_zoom_limits() {
+    let l = three();
+    let (z, _) = fit(&l, 0, [10.0, 10.0]);
+    assert!(z >= onecoat_viewer::view::MIN_ZOOM);
+    let (z, _) = fit(&Layout { pages: vec![[40.0, 96.0, 41.0, 97.0]], content: [81.0, 137.0], center_x: true }, 0, VP);
+    assert!(z <= onecoat_viewer::view::MAX_ZOOM);
+}
+
+#[test]
+fn the_view_flies_to_a_fit() {
+    let l = three();
+    let mut v = View::new();
+    let content = |z: f32| [l.content[0] * z, l.content[1] * z];
+    let mut t = 0.0;
+    v.step(t, content(1.0), VP);
+    let (z, o) = fit(&l, 1, VP);
+    v.fly_to(z, o);
+    assert!((v.rest().0 - z).abs() < 1e-3 && (v.rest().1[1] - o[1]).abs() < 0.5, "rest {:?} vs {:?}", v.rest(), (z, o));
+    for _ in 0..200 {
+        t += 1.0 / 60.0;
+        let zz = v.zoom;
+        v.step(t, content(zz), VP);
+    }
+    assert!((v.zoom - z).abs() < 1e-3, "zoom {} vs {z}", v.zoom);
+    assert!((v.offset[0] - o[0]).abs() < 1.0 && (v.offset[1] - o[1]).abs() < 1.0, "offset {:?} vs {o:?}", v.offset);
+    // A second fly while the first is under way: rest() already knows the destination.
+    let (z2, o2) = fit(&l, 2, VP);
+    v.fly_to(z2, o2);
+    for _ in 0..200 {
+        t += 1.0 / 60.0;
+        let zz = v.zoom;
+        v.step(t, content(zz), VP);
+    }
+    assert!((v.offset[1] - o2[1]).abs() < 1.0, "{:?} vs {o2:?}", v.offset);
+}
+
+#[test]
+fn flying_at_the_same_zoom_just_scrolls() {
+    let l = three();
+    let mut v = View::new();
+    let (z, o) = fit(&l, 0, VP);
+    let mut t = 0.0;
+    v.step(t, [l.content[0], l.content[1]], VP);
+    v.fly_to(1.0, [o[0] / z, 900.0]);
+    for _ in 0..200 {
+        t += 1.0 / 60.0;
+        v.step(t, [l.content[0], l.content[1]], VP);
+    }
+    assert!((v.offset[1] - 900.0).abs() < 1.0, "{:?}", v.offset);
+    assert_eq!(v.zoom, 1.0);
+}

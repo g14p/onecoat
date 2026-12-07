@@ -3046,6 +3046,31 @@ impl App {
         Some((i, [((pos.x - r.min.x) / s) as f64, ((pos.y - r.min.y) / s) as f64]))
     }
 
+    /// The open note's pages as laid out at zoom 1 (as the canvas draws them: header, margin, gap).
+    fn page_layout(&self) -> Option<crate::pagefit::Layout> {
+        let shown = self.open.as_ref()?;
+        let (mut y, mut pages, mut w) = (96.0f32, Vec::new(), 0.0f32);
+        for p in &shown.note.pages {
+            let (pw, ph) = ((p.width + p.insets[0] + p.insets[2]) as f32 * BASE, (p.height + p.insets[1] + p.insets[3]) as f32 * BASE);
+            pages.push([40.0, y, 40.0 + pw, y + ph]);
+            y += ph + PAGE_GAP;
+            w = w.max(pw);
+        }
+        Some(crate::pagefit::Layout { pages, content: [w + 80.0, y + 40.0], center_x: !shown.note.canvas })
+    }
+
+    /// J / K: fit the page in view into the window, or, when it is already, go on a page ([dir]).
+    fn page_step(&mut self, dir: i32) {
+        let Some(l) = self.page_layout() else { return };
+        let vp = [self.canvas_rect.width(), self.canvas_rect.height()];
+        if vp[0] <= 0.0 || vp[1] <= 0.0 {
+            return;
+        }
+        if let Some((z, o)) = crate::pagefit::step(&l, self.view.rest(), vp, dir) {
+            self.view.fly_to(z, o);
+        }
+    }
+
     /// Where something inserted without a place goes: the middle of the view.
     fn insert_point(&self, at: Option<Pos2>) -> Option<(usize, [f64; 2])> {
         let at = at.filter(|p| self.canvas_rect.contains(*p)).unwrap_or(self.canvas_rect.center());
@@ -4209,8 +4234,8 @@ impl App {
             Action::ToggleSidebar => self.toggle_sidebar(),
             Action::FindNotes => self.open_find(),
             Action::ScrollLeft => self.view.scroll_lines([-0.5, 0.0]),
-            Action::ScrollDown => self.view.scroll_lines([0.0, 0.5]),
-            Action::ScrollUp => self.view.scroll_lines([0.0, -0.5]),
+            Action::ScrollDown => self.page_step(1),
+            Action::ScrollUp => self.page_step(-1),
             Action::ScrollRight => self.view.scroll_lines([0.5, 0.0]),
             Action::Search | Action::SearchSlash => self.open_search(ctx),
             Action::Undo => self.undo_redo(true),

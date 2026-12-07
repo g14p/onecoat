@@ -74,6 +74,8 @@ pub struct View {
     zoom_goal: f64,
     zoom_filter: Lowpass,
     zoom_anchor: [f32; 2],
+    /// [fly_to]'s destination offset, made exact once its zoom has arrived.
+    fly: Option<[f32; 2]>,
 }
 
 impl Default for View {
@@ -108,6 +110,7 @@ impl View {
             zoom_goal: 0.0,
             zoom_filter: Lowpass::new(ZOOM_TAU, STAGES, 0.0),
             zoom_anchor: [0.0; 2],
+            fly: None,
         }
     }
 
@@ -143,6 +146,7 @@ impl View {
     /// Where the page is put on purpose (a test, a note opened at a place): at rest there.
     #[allow(clippy::needless_range_loop)] // both axes alike
     pub fn set_offset(&mut self, o: [f32; 2]) {
+        self.fly = None;
         self.recenter = [false; 2];
         self.centred = [false; 2];
         self.offset = o;
@@ -190,6 +194,7 @@ impl View {
 
     /// Mouse wheel notches (or arrow keys); positive scrolls down / right. They glide and add up.
     pub fn scroll_lines(&mut self, lines: [f32; 2]) {
+        self.fly = None;
         self.adopt_offset();
         self.vel = [0.0; 2];
         self.head(EASE, 1);
@@ -215,6 +220,7 @@ impl View {
         if !(d[0].is_finite() && d[1].is_finite()) {
             return;
         }
+        self.fly = None;
         self.adopt_offset();
         self.vel = [0.0; 2];
         self.gliding = false;
@@ -227,6 +233,7 @@ impl View {
 
     /// A drag by the pointer moving [d] points: the page moves with it, exactly.
     pub fn drag(&mut self, d: [f32; 2], now: f64) {
+        self.fly = None;
         self.adopt_offset();
         self.vel = [0.0; 2];
         self.gliding = false;
@@ -250,6 +257,7 @@ impl View {
 
     /// Zoom by [factor] around [anchor] (a point in the window) at once: that point stays where it is.
     pub fn zoom_at(&mut self, factor: f32, anchor: [f32; 2]) {
+        self.fly = None;
         self.scale_about(factor, anchor);
         self.zoom_goal = (self.zoom as f64).ln();
         self.zoom_filter.reset(self.zoom_goal);
@@ -258,6 +266,7 @@ impl View {
     /// Zoom by [factor] around [anchor], smoothly (touchpad pinch, Ctrl+wheel, zoom keys): the
     /// factors add up, and the zoom follows them through the low-pass filter.
     pub fn zoom_by(&mut self, factor: f32, anchor: [f32; 2]) {
+        self.fly = None;
         if !(factor.is_finite() && factor > 0.0) {
             return;
         }
@@ -316,6 +325,7 @@ impl View {
     /// Stop where it is now: no glide, no coasting (a pinch begins; scrolling before it must not
     /// carry on under the fingers).
     pub fn hold(&mut self) {
+        self.fly = None;
         self.adopt_offset();
         self.vel = [0.0; 2];
         self.touch_last = None;
@@ -329,6 +339,7 @@ impl View {
 
     /// Page Down / Up: most of a screen.
     pub fn page(&mut self, pages: f32) {
+        self.fly = None;
         self.adopt_offset();
         self.vel = [0.0; 2];
         self.head(EASE, 1);
@@ -337,6 +348,7 @@ impl View {
     }
 
     pub fn to_start(&mut self) {
+        self.fly = None;
         self.adopt_offset();
         self.vel = [0.0; 2];
         self.head(EASE, 1);
@@ -345,6 +357,7 @@ impl View {
     }
 
     pub fn to_end(&mut self) {
+        self.fly = None;
         self.adopt_offset();
         self.vel = [0.0; 2];
         self.head(EASE, 1);
@@ -355,6 +368,7 @@ impl View {
     /// Scroll so that the content rectangle [r] (points, relative to the content's top left at the
     /// current zoom) is in view, with some room around it (a search hit).
     pub fn reveal(&mut self, r: [f32; 4]) {
+        self.fly = None;
         self.adopt_offset();
         self.vel = [0.0; 2];
         self.head(EASE, 1);
@@ -367,6 +381,46 @@ impl View {
                 self.goal[i] = (lo + hi) / 2.0 - view / 2.0;
             }
         }
+    }
+
+    /// Glide to [zoom] with the view at [offset] (both where it should rest), zoom and scroll
+    /// together: it zooms about the one point that the move keeps in place (J / K fitting a page).
+    pub fn fly_to(&mut self, zoom: f32, offset: [f32; 2]) {
+        if !(zoom.is_finite() && zoom > 0.0 && offset[0].is_finite() && offset[1].is_finite()) {
+            return;
+        }
+        self.hold();
+        let z1 = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        let r = z1 / self.zoom;
+        if (r - 1.0).abs() < 0.01 {
+            // Hardly a zoom: take it at once (no one sees it) and scroll there.
+            self.zoom_at(r, [0.0; 2]);
+            self.head(EASE, 1);
+            self.gliding = true;
+            self.goal = offset;
+            return;
+        }
+        // The fixed point a of the move: (o0 + a)·r − a = o1.
+        let o0 = self.offset;
+        let anchor = [(offset[0] - o0[0] * r) / (r - 1.0), (offset[1] - o0[1] * r) / (r - 1.0)];
+        self.zoom_filter.reset((self.zoom as f64).ln());
+        self.zoom_goal = (z1 as f64).ln();
+        self.zoom_anchor = anchor;
+        self.fly = Some(offset);
+    }
+
+    /// Where the view will rest when what is under way has arrived: the zoom and offset.
+    pub fn rest(&self) -> (f32, [f32; 2]) {
+        let z = self.zoom_target();
+        if let Some(o) = self.fly {
+            return (z, o);
+        }
+        if self.zoom_settling() {
+            let r = z / self.zoom;
+            let a = self.zoom_anchor;
+            return (z, [(self.goal[0] + a[0]) * r - a[0], (self.goal[1] + a[1]) * r - a[1]]);
+        }
+        (self.zoom, self.goal)
     }
 
     /// Advance to [now] for [content] shown in [viewport] (both in points); true while moving.
@@ -390,6 +444,14 @@ impl View {
             if (self.zoom_goal - (self.zoom as f64).ln()).abs() <= 1e-4 {
                 self.zoom = self.zoom_goal.exp() as f32;
                 self.zoom_filter.reset(self.zoom_goal);
+            }
+        }
+        if !self.zoom_settling() {
+            if let Some(o) = self.fly.take() {
+                // The zoom of a fly has arrived: make its offset exact (a limit may have pushed it).
+                self.head(EASE, 1);
+                self.gliding = true;
+                self.goal = o;
             }
         }
         let k = self.zoom / zoom_before;

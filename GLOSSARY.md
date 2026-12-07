@@ -73,3 +73,4 @@ is updated.
 | **editing rules** | The rules of typing into the flow (writing anywhere, Enter keeping the column, parts of a line, line keys, dragging text), kept together in `src/flowrules.rs`, each changeable; some are settings. | |
 | **help** | The window F1 opens: short pages on using OneCoat (`src/help.rs`). | The README, for whoever builds or runs it. |
 | **sample** (of a stroke) | One pointer position the stroke was drawn through. Every one is kept; between samples far apart the stroke is curved. | A **point** of the saved stroke, which also holds the curve's points between samples. |
+| **fitted page** | A page shown whole and centred in the window, as J / K show it (zoomed to fit, 12 points of room). | Ctrl+0, which only sets the zoom back to 100 %. |

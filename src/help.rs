@@ -14,6 +14,7 @@ pub const PAGES: &[Page] = &[
         title: "Getting around",
         paragraphs: &[
             "The left side lists the folders (sections) and notes of the vault; a note's pages show on the right. Scroll with the wheel or touchpad, pinch or Ctrl+wheel to zoom, Ctrl+0 to see the page whole.",
+            "J and K go page by page: the first press fits the page in view into the window, each further press shows the next (J) or previous (K) page whole.",
             "Ctrl+F searches the open note, the magnifier in the left rail searches every note. Ctrl+, opens the settings, where every shortcut can be changed.",
         ],
     },

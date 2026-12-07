@@ -194,7 +194,10 @@ Moving around works like in the xnotes app:
   through the compositor's pointer-gestures protocol (GNOME, KDE, Sway, Hyprland), and on X11
   through XInput 2.4 (X.Org 21.1 or newer). If neither is there, it says so on the terminal,
   and Ctrl+scroll still zooms.
-* **Keys:** Page Up/Down, Space, Home/End, the arrow keys, and h j k l.
+* **Keys:** Page Up/Down, Space, Home/End, the arrow keys, and h and l.
+* **Page by page (J / K):** the first press fits the page in view into the window, whole and
+  centred (zooming in or out). Each further press goes to the next page (J) or the previous
+  one (K), fitted the same way. After any other scrolling or zooming, the next press fits again first.
 * **Smoothing:** touchpads report movement in uneven bursts and pinches jitter, so scrolling and
   zooming follow your fingers through a low-pass filter (two 12 ms stages for scrolling, 30 ms for
   zooming). The speed is set in the settings, the filter in debug mode there.
