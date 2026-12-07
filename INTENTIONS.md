@@ -1152,6 +1152,8 @@ the direction, not current work.
 
 - **Request** (Dec 6): "make it so that Ctrl + backspace or Ctrl + u deletes everything in a flow
   line backwards from caret while Ctrl + K deletes everything in a line from cursor onward".
+- **Changed again** (Dec 7, entry 58): Ctrl+Backspace deletes a word back again; only Ctrl+U
+  deletes back to the line's start.
 - **Change (awaiting the owner's test)**: in the flow, Ctrl+Backspace and Ctrl+U delete from the
   caret back to the start of the line shown (a wrapped paragraph loses only that line's part);
   Ctrl+K deletes on to its end. At that edge already, they act as Backspace or Delete (join with
@@ -1289,3 +1291,12 @@ the direction, not current work.
   in a row count from where the move under way will end. The logic is in `src/pagefit.rs`
   and `View::fly_to`. The shortcuts keep their ids (`scroll_down`, `scroll_up`), so changed
   bindings stay; Settings calls them "Fit page, then next page" / "… previous page".
+
+## 58. Ctrl+Backspace deletes a word, Ctrl+U the line back (Dec 7)
+
+- **Request** (Dec 7): "ctrl backspace only should delete last word when editing text but ctrl u
+  like always deletes the line backwards from caret."
+- **Change (awaiting the owner's test)**: in the flow, Ctrl+Backspace deletes the word before
+  the caret (as Alt+Backspace does, which stays). Ctrl+U still deletes from the caret back to
+  the start of the line shown, and Ctrl+K on to its end (entry 46). The keys of the flow are
+  mapped in one tested place, `focuskeys::flow_key`.

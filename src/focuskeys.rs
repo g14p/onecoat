@@ -73,3 +73,26 @@ pub fn is_other_input(e: &Event) -> bool {
     }
     matches!(e, Event::Text(_) | Event::PointerButton { .. } | Event::MouseWheel { .. } | Event::Copy | Event::Cut | Event::Paste(_))
 }
+
+/// The flow's edit and caret keys: which [crate::flowtype::Key] a key with [m] held asks for.
+/// Ctrl+Backspace and Alt+Backspace delete a word back, Ctrl+U back to the line's start, Ctrl+K
+/// on to its end (INTENTIONS 46, 58). None: not one of these (typed, or a shortcut).
+pub fn flow_key(key: Key, m: eframe::egui::Modifiers) -> Option<crate::flowtype::Key> {
+    use crate::flowtype::Key as K;
+    let cmd = m.command;
+    Some(match key {
+        Key::ArrowLeft => if cmd { K::WordLeft } else { K::Left },
+        Key::ArrowRight => if cmd { K::WordRight } else { K::Right },
+        Key::ArrowUp => K::Up,
+        Key::ArrowDown => K::Down,
+        Key::Home => if cmd { K::Top } else { K::Home },
+        Key::End => if cmd { K::Bottom } else { K::End },
+        Key::Backspace => if cmd || m.alt { K::WordBackspace } else { K::Backspace },
+        Key::U if cmd && !m.shift => K::LineBackspace,
+        Key::K if cmd => K::LineDelete,
+        Key::Delete => if cmd { K::WordDelete } else { K::Delete },
+        Key::Enter => K::Enter,
+        Key::Tab => if m.shift { K::Outdent } else { K::Indent },
+        _ => return None,
+    })
+}

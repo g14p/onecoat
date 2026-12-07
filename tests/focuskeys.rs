@@ -65,3 +65,34 @@ fn the_alt_key_event_itself_does_not_spoil_the_tap() {
     assert!(a.feed_events(&[key(Key::AltLeft, true), alt(true), key(Key::AltLeft, false), alt(false)]));
     assert!(!is_other_input(&key(Key::ShiftLeft, true)));
 }
+
+mod flow_keys {
+    use eframe::egui::{Key, Modifiers as M};
+    use onecoat_viewer::flowtype::Key as K;
+    use onecoat_viewer::focuskeys::flow_key;
+
+    #[test]
+    fn ctrl_backspace_deletes_a_word_back() {
+        assert_eq!(flow_key(Key::Backspace, M::COMMAND), Some(K::WordBackspace));
+        assert_eq!(flow_key(Key::Backspace, M::ALT), Some(K::WordBackspace));
+        assert_eq!(flow_key(Key::Backspace, M::NONE), Some(K::Backspace));
+    }
+
+    #[test]
+    fn ctrl_u_deletes_to_the_line_start_and_ctrl_k_to_its_end() {
+        assert_eq!(flow_key(Key::U, M::COMMAND), Some(K::LineBackspace));
+        assert_eq!(flow_key(Key::K, M::COMMAND), Some(K::LineDelete));
+        assert_eq!(flow_key(Key::U, M::COMMAND | M::SHIFT), None, "Ctrl+Shift+U underlines");
+        assert_eq!(flow_key(Key::U, M::NONE), None, "a plain u is typed");
+    }
+
+    #[test]
+    fn moving_and_the_rest() {
+        assert_eq!(flow_key(Key::ArrowLeft, M::COMMAND), Some(K::WordLeft));
+        assert_eq!(flow_key(Key::Delete, M::COMMAND), Some(K::WordDelete));
+        assert_eq!(flow_key(Key::Home, M::COMMAND), Some(K::Top));
+        assert_eq!(flow_key(Key::Tab, M::SHIFT), Some(K::Outdent));
+        assert_eq!(flow_key(Key::Enter, M::NONE), Some(K::Enter));
+        assert_eq!(flow_key(Key::A, M::NONE), None);
+    }
+}

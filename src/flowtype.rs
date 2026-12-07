@@ -27,7 +27,7 @@ pub enum Key {
     Delete,
     WordBackspace,
     WordDelete,
-    /// Ctrl+Backspace / Ctrl+U and Ctrl+K: delete back to the start, or on to the end, of the
+    /// Ctrl+U and Ctrl+K: delete back to the start, or on to the end, of the
     /// line shown; at that edge already, a Backspace or Delete.
     LineBackspace,
     LineDelete,

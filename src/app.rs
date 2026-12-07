@@ -5020,7 +5020,7 @@ impl App {
     }
 
     /// The keyboard while typing into the flow: text, Enter, Backspace and Delete, the arrows
-    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I and Ctrl+Shift+U (the selection, else the part of the line around the caret), Ctrl+1/2/3 (headings), Ctrl+Backspace/U and Ctrl+K (delete to the line's start or end), copy, cut and
+    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I and Ctrl+Shift+U (the selection, else the part of the line around the caret), Ctrl+1/2/3 (headings), Ctrl+Backspace / Alt+Backspace (a word back), Ctrl+U and Ctrl+K (delete to the line's start or end), copy, cut and
     /// paste. Keys it uses are taken, so single-letter tool shortcuts type instead; Ctrl+Z, Ctrl+F
     /// and the like still reach the rest of the window.
     fn flow_keys(&mut self, ctx: &egui::Context) {
@@ -5065,21 +5065,7 @@ impl App {
                 }
                 egui::Event::Key { key, pressed, modifiers, .. } => {
                     let cmd = modifiers.command;
-                    let k = match key {
-                        Key::ArrowLeft => Some(if cmd { K::WordLeft } else { K::Left }),
-                        Key::ArrowRight => Some(if cmd { K::WordRight } else { K::Right }),
-                        Key::ArrowUp => Some(K::Up),
-                        Key::ArrowDown => Some(K::Down),
-                        Key::Home => Some(if cmd { K::Top } else { K::Home }),
-                        Key::End => Some(if cmd { K::Bottom } else { K::End }),
-                        Key::Backspace => Some(if cmd { K::LineBackspace } else if modifiers.alt { K::WordBackspace } else { K::Backspace }),
-                        Key::U if cmd && !modifiers.shift => Some(K::LineBackspace),
-                        Key::K if cmd => Some(K::LineDelete),
-                        Key::Delete => Some(if cmd { K::WordDelete } else { K::Delete }),
-                        Key::Enter => Some(K::Enter),
-                        Key::Tab => Some(if modifiers.shift { K::Outdent } else { K::Indent }),
-                        _ => None,
-                    };
+                    let k = crate::focuskeys::flow_key(*key, *modifiers);
                     if !*pressed {
                         used[n] = !cmd;
                         continue;

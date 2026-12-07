@@ -31,7 +31,7 @@ pub const PAGES: &[Page] = &[
             "With the Text tool, click anywhere on the page and type: past a line's end, into an empty line or below the text, OneCoat adds the spaces, indent and empty lines it takes, as if writing into a text box there. Enter goes on in the same column.",
             "Select with Shift and the arrows, by dragging, a double click (a word) or a triple click (a line). Drag selected text to move it somewhere else; hold Ctrl as you let go to copy it.",
             "Ctrl+B, Ctrl+I and Ctrl+Shift+U make text bold, italic or underlined: the selection, or with nothing selected the part of the line around the caret, up to a tab or a wide space (Settings, Text, turns that off). Ctrl+1, Ctrl+2 and Ctrl+3 make the line a heading; the same again makes it body text.",
-            "Ctrl+Backspace or Ctrl+U deletes back to the start of the line, Ctrl+K on to its end, Alt+Backspace a word back. Tab and Shift+Tab indent. The right-click menu has every format: colours, sizes, fonts, lists, checkboxes, quotes and alignment. Escape stops typing.",
+            "Ctrl+U deletes back to the start of the line, Ctrl+K on to its end, Ctrl+Backspace (or Alt+Backspace) a word back. Tab and Shift+Tab indent. The right-click menu has every format: colours, sizes, fonts, lists, checkboxes, quotes and alignment. Escape stops typing.",
         ],
     },
     Page {
