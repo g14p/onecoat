@@ -46,7 +46,9 @@
           # watcher) run during the build.
           craneLib.buildPackage (withProfile // {
             inherit cargoArtifacts;
-            nativeBuildInputs = [ pkgs.makeWrapper ];
+            # Neovim: the Markdown mode's editor (INTENTIONS 62); its tests run with it.
+            nativeBuildInputs = [ pkgs.makeWrapper pkgs.neovim ];
+            ONECOAT_NVIM = "${pkgs.neovim}/bin/nvim";
             postInstall = ''
               install -Dm644 LICENSE $out/share/doc/onecoat-viewer/LICENSE
               mkdir -p $out/share/onecoat-viewer && cp -r fonts $out/share/onecoat-viewer/fonts
@@ -57,7 +59,8 @@
             '';
             postFixup = ''
               wrapProgram $out/bin/onecoat-viewer \
-                --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)}
+                --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)} \
+                --set-default ONECOAT_NVIM ${pkgs.neovim}/bin/nvim
             '';
             meta = {
               description = "Native viewer for xnotes .xnote files";

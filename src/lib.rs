@@ -33,6 +33,7 @@ pub mod gpupencil;
 pub mod layering;
 pub mod draw;
 pub mod notepick;
+pub mod nvim;
 pub mod pinch;
 pub mod watch;
 pub mod app;

@@ -707,3 +707,13 @@ fn a_list_shortcut_makes_the_selected_lines_items_and_again_plain_lines() {
     assert_eq!(kinds(&t), [ListKind::None, ListKind::None, ListKind::None], "the same again: plain lines");
     assert_eq!(text(&t), "a\nb\nc");
 }
+
+#[test]
+fn a_flow_put_in_from_elsewhere_is_taken_as_changed_and_keeps_the_caret_inside() {
+    let mut t = FlowTyping::new(TextFlow { paragraphs: vec![Paragraph { runs: vec![Run { text: "long line".into(), style: CharStyle::default() }], ..Default::default() }], ..Default::default() });
+    t.set_caret(FlowPos::new(0, 9));
+    t.take_changed();
+    t.replace(TextFlow { paragraphs: vec![Paragraph { runs: vec![Run { text: "ab".into(), style: CharStyle::default() }], ..Default::default() }], ..Default::default() });
+    assert!(t.take_changed());
+    assert_eq!(t.caret, FlowPos::new(0, 2));
+}

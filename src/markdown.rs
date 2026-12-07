@@ -987,6 +987,36 @@ fn run_of(text: &str) -> Vec<Run> {
 // Merging
 // ---------------------------------------------------------------------------------------------
 
+/// Where byte [col] of Markdown [line] falls in the text of the paragraph it stands for: the
+/// characters before it (what a line cut off there reads as).
+pub fn offset_in_line(line: &str, col: usize) -> usize {
+    const SPOT: char = '\u{E001}';
+    let mut col = col.min(line.len());
+    while !line.is_char_boundary(col) {
+        col -= 1;
+    }
+    let b = line.as_bytes();
+    // Inside an HTML tag or a run of markers: the spot moves to its start.
+    if let Some(lt) = line[..col].rfind('<') {
+        if !line[lt..col].contains('>') && line[col..].contains('>') {
+            col = lt;
+        }
+    }
+    while col > 0 && matches!(b[col - 1], b'*' | b'_' | b'~' | b'=' | b'`') && b.get(col).is_some_and(|c| *c == b[col - 1]) {
+        col -= 1;
+    }
+    while col > 0 && col < b.len() && matches!(b[col], b'*' | b'_' | b'~' | b'=' | b'`') && b[col - 1] == b[col] {
+        col -= 1;
+    }
+    let marked = format!("{}{SPOT}{}", &line[..col], &line[col..]);
+    let read = Reader::read(&marked, 1);
+    if let Some(p) = read.out.iter().map(|f| f.para.plain_text()).find(|t| t.contains(SPOT)) {
+        return p[..p.find(SPOT).unwrap()].chars().count();
+    }
+    // The spot fell in the markers before the text (or nowhere): the text before it.
+    Reader::read(&line[..col], 1).out.first().map_or(0, |f| f.para.len())
+}
+
 /// What [from_markdown] gives: the new flow, and the paragraph each Markdown line stands for.
 #[derive(Debug, Clone)]
 pub struct Read {

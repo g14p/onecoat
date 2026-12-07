@@ -1390,3 +1390,44 @@ the direction, not current work.
     is `"nextcloud_sync"`, set to the link above.
   - It is built into OneCoat, so a changed link needs a rebuild (`nix run .` does that).
   - A missing or empty link: the step says the video follows soon.
+
+## 62. The Developer types the text as Markdown in Neovim (Dec 7)
+
+- **Request** (Dec 7): "then build the developers markdown/vim editing". Asked whether the
+  phone stores Markdown: "yeah so just to be sure the phone app uses markdown only as editing
+  behavior . it does nowhere store embedded md right?" (it does not: flow.xml holds styled
+  runs). The plan (a Rust port of the phone's Markdown rules; a writer from the flow to
+  Markdown with colours as HTML tags; one line = one paragraph; untouched lines keep
+  everything) was approved: "yes. that is good."
+- **Change (awaiting the owner's test)**:
+  - Settings → Text: "Type the text as Markdown in Neovim" (`markdown_vim`; the Developer
+    profile's yes sets it). Clicking into a text box with the Text tool opens a Neovim panel
+    below the pages (38 % of the window, resizable).
+  - Neovim runs headless (`nvim --embed`, its own config, no swap or shada file). OneCoat
+    draws its screen. Every change goes into the flow at once and is saved as usual; the
+    .xnote never holds Markdown.
+  - Lines are matched old ↔ new; an unchanged line keeps its paragraph whole. A changed line
+    keeps its alignment, page break target and whole-paragraph font of the line it replaced.
+    A changed table keeps its style, width and (same column count) column widths.
+  - Colours: Ctrl+C then 1 … 0 (OneNote's pen colours), Ctrl+H then 1 … 0 (OneNote's
+    highlighter colours) wrap the visual selection, the word, or (insert mode) what is typed
+    next in `<span style="color:…">` / `<mark style="background:…">`. The phone's yellow is
+    `==…==`. OneCoat holds Ctrl+C back until the next key (at most 800 ms), since Neovim takes
+    a lone Ctrl+C as "interrupt".
+  - Every key goes to Neovim but F11 and Ctrl+,. Ctrl+Shift+V pastes the clipboard. `:w` says
+    OneCoat saves by itself; `:q` closes the panel and keeps the edits. A prompt in Neovim
+    never holds OneCoat up.
+  - Clicking on the page moves Neovim's cursor; Neovim's cursor moves the page's caret. Undo
+    in Neovim stops at the text as it was opened.
+  - The owner's own Neovim additions: `nvim.lua` beside settings.json.
+  - Neovim comes with the Nix package (`ONECOAT_NVIM`). Without Neovim the status bar says so
+    and typing goes on as usual.
+  - The mapping is in profile.md (Developer).
+
+## 63. Printing the shortcuts is offered only to the Rentner (Dec 7)
+
+- **Request** (Dec 7): "Btw printing the tastenkuerzel should be only actively offered for the
+  Rentner profile"
+- **Change (awaiting the owner's test)**: the customize mode's last step shows "Shortcuts
+  ausdrucken" and mentions printing only for the Rentner (`offers_print` in the profile). The
+  "Neu hier" tab keeps the button for everyone.

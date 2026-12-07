@@ -80,7 +80,9 @@ is updated.
 | **profile** | Who uses OneCoat, as the customize mode found out: Rentner, Winlover or Developer (more can be added, see `profile.md`). Stored as `profile` in settings.json. | |
 | **Rentner** | The profile for someone who avoids computers ("Ich vermeide Computer"). Mascot: a farmer. Learns shortcuts from the keys they press in a tutorial, gets them printed and is reminded of them. The name is only used in the docs. | |
 | **Winlover** | The profile for someone at home in Windows software. Mascot: a knight with a shield in the Windows colours. Gets OneNote's shortcuts. | |
-| **Developer** | The profile for someone who programs and likes Linux. Mascot: a knight with a green and blue "N" on his shield, riding a penguin. Asked whether to edit the flow as Markdown with vim. | |
+| **Developer** | The profile for someone who programs and likes Linux. Mascot: a knight with a green and blue "N" on his shield, riding a penguin. Asked whether to type the text as Markdown in Neovim (Markdown mode). | |
+| **Markdown mode** | Typing a text box as Markdown in Neovim (setting `markdown_vim`). The note still stores the flow, never Markdown; one Markdown line is one paragraph. `src/markdown.rs` writes and reads it. | The phone's Markdown, which is only typing shortcuts and "Paste as Markdown". |
+| **Neovim panel** | The panel below the pages in Markdown mode, showing a headless Neovim (`nvim --embed`, `src/nvim.rs`) holding the text box. `:q` closes it. | |
 | **mascot** | The picture a profile is shown with in the customize mode (`src/mascot.rs`). | |
 | **practice note** | "OneCoat Übung": the note the customize mode makes. Four pages, the third empty, headings, lists and a bold word still to be formatted, two pictures. | |
 | **learnt shortcut** | A shortcut the Rentner tutorial took from the combination pressed: Ctrl or Alt with a key, or a function key, not one needed for writing or one everyone expects (copy, undo …). | A default shortcut. |

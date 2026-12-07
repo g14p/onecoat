@@ -102,6 +102,9 @@ pub struct Profile {
     pub steps: &'static [Step],
     /// Learnt shortcuts not used for a while are recalled ([crate::usage]).
     pub reminders: bool,
+    /// The set-up offers to print the shortcuts (its last page). Everyone still finds
+    /// "Shortcuts ausdrucken" in the "Neu hier" tab.
+    pub offers_print: bool,
 }
 
 /// The video links, by name: `video_urls.json` next to Cargo.toml, built into OneCoat. Change a
@@ -270,9 +273,9 @@ fn developer_preset(s: &mut Settings) {
 }
 
 pub static PROFILES: [Profile; 3] = [
-    Profile { id: "rentner", name: "Rentner", mascot: Mascot::Farmer, preset: rentner_preset, steps: &RENTNER_STEPS, reminders: true },
-    Profile { id: "winlover", name: "Winlover", mascot: Mascot::WindowsKnight, preset: winlover_preset, steps: &WINLOVER_STEPS, reminders: false },
-    Profile { id: "developer", name: "Developer", mascot: Mascot::PenguinKnight, preset: developer_preset, steps: &DEVELOPER_STEPS, reminders: false },
+    Profile { id: "rentner", name: "Rentner", mascot: Mascot::Farmer, preset: rentner_preset, steps: &RENTNER_STEPS, reminders: true, offers_print: true },
+    Profile { id: "winlover", name: "Winlover", mascot: Mascot::WindowsKnight, preset: winlover_preset, steps: &WINLOVER_STEPS, reminders: false, offers_print: false },
+    Profile { id: "developer", name: "Developer", mascot: Mascot::PenguinKnight, preset: developer_preset, steps: &DEVELOPER_STEPS, reminders: false, offers_print: false },
 ];
 
 pub fn profile(id: &str) -> Option<&'static Profile> {

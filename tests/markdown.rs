@@ -236,3 +236,15 @@ fn broken_or_odd_markdown_never_fails() {
         assert!(b.flow.paragraphs.len() >= base.paragraphs.len(), "{md:?}");
     }
 }
+
+#[test]
+fn the_cursor_in_a_line_is_found_in_its_paragraph() {
+    use onecoat_viewer::markdown::offset_in_line;
+    // Byte column in the Markdown line -> characters of the paragraph's text before it.
+    assert_eq!(offset_in_line("# Title", 2), 0, "right after the heading marks");
+    assert_eq!(offset_in_line("# Title", 4), 2);
+    assert_eq!(offset_in_line("- **bold** text", 9), 4, "inside the markers: the text before");
+    assert_eq!(offset_in_line("Grüße", 3), 2, "bytes are not characters");
+    assert_eq!(offset_in_line("Grüße", 99), 5, "past the end: the end");
+    assert_eq!(offset_in_line("", 0), 0);
+}

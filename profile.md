@@ -42,7 +42,7 @@ Anyone who already has a settings.json can import it right there and skip the re
 | Shortcuts learnt from the keys pressed | yes | no (they bring their habits as a preset) | no (the vim mode is its own keymap) |
 | Reminders of shortcuts not used for a while | yes | no | no |
 | Printed shortcut sheet | offered in the tutorial | in the "Neu hier" tab | in the "Neu hier" tab |
-| Markdown + vim editing of the flow | no | no | if answered yes (phase 2, below) |
+| Markdown + Neovim editing of the flow | no | no | if answered yes (below) |
 
 ### Why
 
@@ -95,23 +95,51 @@ done: a learnt key, a default key, or the right-click menu. Until then the butto
 | Find notes | Ctrl+E |
 | Bold, italic, undo, redo, new note | Ctrl+B, Ctrl+I, Ctrl+Z, Ctrl+Y, Ctrl+N (as OneCoat already has) |
 
-### Developer: Markdown and vim (phase 2, not built yet)
+### Developer: Markdown and Neovim
 
-Answering yes sets `markdown_vim` in settings.json. What it will do:
+Answering yes sets `markdown_vim` in settings.json (also a checkbox in Settings → Text: "Type
+the text as Markdown in Neovim"). Then clicking into a text box with the Text tool opens a
+Neovim panel below the pages:
 
-- A headless Neovim (`nvim --embed`) edits the flow as Markdown text. A Markdown renderer shows
-  it as the flow.
-- Neovim gets its own config with macros:
-  - Ctrl+C then 1, 2, 3, … wraps the selection in an HTML colour tag, in OneNote's standard
-    pen colours.
-  - Ctrl+H then 1, 2, 3, … wraps it in a highlight tag, in OneNote's highlighter colours.
-- Until then, the answer is only stored.
+- A headless Neovim (`nvim --embed`) holds the text box as Markdown. Every change shows on the
+  pages at once and is saved as usual: the note keeps its flow (flow.xml), never Markdown.
+- One line is one paragraph. Lines you did not touch keep everything they had, even what
+  Markdown cannot say (alignment, a page break's target page, a table's widths).
+- Neovim's cursor and the caret on the page follow each other; clicking on the page moves
+  Neovim's cursor.
+- What is written how:
+
+| On the page | In Neovim |
+|---|---|
+| Heading 1–6 | `#` … `######` |
+| Bold, italic, strikethrough, code | `**b**`, `*i*`, `~~s~~`, `` `c` `` |
+| Underline | `<u>…</u>` |
+| Text colour | `<span style="color:#c00000">…</span>` |
+| The phone's yellow highlight / other highlights | `==…==` / `<mark style="background:#00ffff">…</mark>` |
+| Font, size | `<span style="font-family:X;font-size:14pt">…</span>` |
+| Link, maths | `[text](url)`, `$…$`, `$$…$$` |
+| Lists, check lists | `- `, `1. `, `- [ ] `, `- [x] `, two spaces per level |
+| Quote, callout, code block, rule, page break | `> `, `> [!NOTE]`, ```` ``` ````, `---`, `\pagebreak` |
+| Table | a GFM table; `<br>` between a cell's paragraphs |
+
+- Neovim's own keymaps from OneCoat:
+  - **Ctrl+C then 1 … 0** colours the visual selection (in normal mode: the word; in insert
+    mode: what you type next) in OneNote's pen colours: dark red, red, orange, yellow, light
+    green, green, light blue, blue, dark blue, purple.
+  - **Ctrl+H then 1 … 0** highlights it in OneNote's highlighter colours: yellow, green,
+    turquoise, pink, blue, red, dark blue, teal, dark green, violet.
+- Every key goes to Neovim, but F11 (full screen) and Ctrl+, (settings). Ctrl+Shift+V pastes
+  the clipboard. `:w` is not needed (OneCoat saves by itself); `:q` closes the panel.
+- Your own Neovim additions: `nvim.lua` beside settings.json, run after OneCoat's config.
+- Neovim comes with the Nix package. Elsewhere `nvim` must be on the PATH (or named by
+  `ONECOAT_NVIM`); without it, typing goes on as usual and the status bar says why.
 
 ## Everyone, in the "Neu hier" tab
 
 - **Einrichten…** starts the customize mode again, with a new practice note.
 - **Tutorial fortsetzen** appears only while a tutorial was stopped half-way.
-- **Shortcuts ausdrucken** writes all shortcuts as a PDF (`Tastenkuerzel.pdf` beside
+- **Shortcuts ausdrucken** (for everyone; only the Rentner is offered it in the customize mode)
+  writes all shortcuts as a PDF (`Tastenkuerzel.pdf` beside
   settings.json) and opens it to print. It is large and plain, with "Strg" for Ctrl in German.
 - **Einstellungen exportieren… / importieren…** saves settings.json elsewhere, or takes one in
   (for a second computer). Broken entries in an imported file keep their defaults.

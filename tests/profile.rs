@@ -180,3 +180,18 @@ mod videos {
         assert_eq!(video_url("no_such_video"), None);
     }
 }
+
+#[test]
+fn only_the_rentner_is_offered_to_print_the_shortcuts() {
+    let offers: Vec<(&str, bool)> = PROFILES.iter().map(|p| (p.id, p.offers_print)).collect();
+    assert_eq!(offers, [("rentner", true), ("winlover", false), ("developer", false)]);
+    // Nor do the others' steps mention it.
+    for p in PROFILES.iter().filter(|p| !p.offers_print) {
+        for s in p.steps {
+            let text = match s {
+                Step::Say(t) | Step::Learn { text: t, .. } | Step::Ask { text: t, .. } | Step::Video { text: t, .. } => t,
+            };
+            assert!(!text.de.contains("ausdrucken") && !text.en.contains("print"), "{}", p.id);
+        }
+    }
+}

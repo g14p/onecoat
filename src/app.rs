@@ -26,6 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod customize;
+mod vim;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
 const BASE: f32 = 96.0 / 150.0;
@@ -313,6 +314,10 @@ pub struct App {
     /// The flow being typed into with the Text tool, the note it belongs to, the session's
     /// version after its last change (typing on joins that undo step), and a drag selecting.
     flow_typing: Option<crate::flowtype::FlowTyping>,
+    /// The developer's Neovim on the flow as Markdown ([vim]), while typing with "Markdown and vim".
+    vim: Option<vim::VimPanel>,
+    /// Neovim could not start this time: typing goes on as usual, without asking again.
+    vim_failed: bool,
     flow_note: PathBuf,
     flow_version: Option<u64>,
     flow_drag: bool,
@@ -610,6 +615,8 @@ impl App {
             gpu: Default::default(),
             flow_faces: Default::default(),
             flow_typing: None,
+            vim: None,
+            vim_failed: false,
             flow_note: PathBuf::new(),
             flow_version: None,
             flow_drag: false,
@@ -1303,6 +1310,7 @@ impl eframe::App for App {
         self.list_keys(ctx);
         self.flow_check();
         self.flow_keys(ctx);
+        self.vim_sync(ctx);
         self.shortcuts(ctx);
         if let Some(p) = self.pending_select.take() {
             self.select(ctx, p);
@@ -1327,6 +1335,7 @@ impl eframe::App for App {
         }
         self.sync_bar(ui);
         self.conflict_panel(ui);
+        self.vim_panel(ui);
         self.canvas(ui);
         self.heading_rename(ctx);
         self.typing_box(ctx);
@@ -4824,6 +4833,17 @@ impl App {
                     .checkbox(&mut self.settings.format_whole_part, "Formatting shortcuts take the part of the line")
                     .on_hover_text("Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.")
                     .changed();
+                let vim_was = self.settings.markdown_vim;
+                changed |= ui
+                    .checkbox(&mut self.settings.markdown_vim, "Type the text as Markdown in Neovim")
+                    .on_hover_text("Clicking into the text with the Text tool opens Neovim below the pages, holding the text as Markdown; every change shows on the pages at once. Ctrl+C or Ctrl+H, then 1 … 0, colour or highlight in OneNote's colours. :q closes it. Your own additions: nvim.lua beside settings.json.")
+                    .changed();
+                if self.settings.markdown_vim != vim_was {
+                    self.vim_failed = false;
+                    if !self.settings.markdown_vim {
+                        self.vim_close();
+                    }
+                }
                 ui.add_space(8.0);
                 ui.heading("Debug");
                 changed |= ui.checkbox(&mut self.settings.debug, "Debug mode").on_hover_text("Log input and frame times on the terminal, and tune the smoothing below").changed();
@@ -4987,6 +5007,9 @@ impl App {
         self.flow_note = shown.path.clone();
         self.flow_version = None;
         self.sel = None;
+        if !self.vim_failed {
+            self.vim_open();
+        }
         true
     }
 
@@ -5017,6 +5040,7 @@ impl App {
             _ => {}
         }
         self.flow_changed();
+        self.vim_follow_caret();
     }
 
     /// Put the flow as typed into the note, when it changed.
@@ -5055,6 +5079,7 @@ impl App {
         t.anchor = crate::flowedit::clamp(&t.flow, t.anchor);
         t.take_changed();
         self.flow_version = None;
+        self.vim_reload();
     }
 
     /// Stop typing into the flow when its note or the tool is left.
@@ -5071,6 +5096,11 @@ impl App {
     /// and the like still reach the rest of the window.
     fn flow_keys(&mut self, ctx: &egui::Context) {
         if self.flow_typing.is_none() || ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+        if self.vim.is_some() {
+            // Neovim has the keyboard.
+            self.vim_keys(ctx);
             return;
         }
         let Some(frame) = self.flow_frame() else { return };

@@ -156,6 +156,7 @@ impl App {
     pub(super) fn customize_window(&mut self, ctx: &egui::Context) {
         let Some(c) = self.customize.as_ref() else { return };
         let de = self.de();
+        let offers_print = self.settings.profile.as_deref().and_then(crate::profile::profile).is_some_and(|p| p.offers_print);
         let stage = c.wizard.stage;
         let said = c.said.clone();
         let can_back = c.wizard.can_back();
@@ -286,13 +287,21 @@ impl App {
                         }
                     }
                     Stage::Done => {
+                        // Printing is offered only where the profile asks for it (the Rentner).
+                        let print = offers_print;
                         ui.add(egui::Label::new(egui::RichText::new(if de { "Fertig! Deine Einstellungen sind gespeichert (settings.json)." } else { "Done! Your settings are saved (settings.json)." }).size(15.0).strong()).wrap());
-                        ui.add(egui::Label::new(if de { "Du kannst sie exportieren, um sie auf einem anderen Computer zu importieren, und deine Tastenkürzel ausdrucken. Alles findest du später im Reiter „Neu hier“." } else { "You can export them to import them on another computer, and print your shortcuts. All of it is in the \"New here\" tab later." }).wrap());
+                        let more = match (de, print) {
+                            (true, true) => "Du kannst sie exportieren, um sie auf einem anderen Computer zu importieren, und deine Tastenkürzel ausdrucken. Alles findest du später im Reiter „Neu hier“.",
+                            (true, false) => "Du kannst sie exportieren, um sie auf einem anderen Computer zu importieren. Das findest du später auch im Reiter „Neu hier“.",
+                            (false, true) => "You can export them to import them on another computer, and print your shortcuts. All of it is in the \"New here\" tab later.",
+                            (false, false) => "You can export them to import them on another computer. That is in the \"New here\" tab later too.",
+                        };
+                        ui.add(egui::Label::new(more).wrap());
                         ui.horizontal(|ui| {
                             if ui.button(if de { "Einstellungen exportieren…" } else { "Export settings…" }).clicked() {
                                 todo = Some(Do::Export);
                             }
-                            if ui.button(if de { "Shortcuts ausdrucken" } else { "Print shortcuts" }).clicked() {
+                            if print && ui.button(if de { "Shortcuts ausdrucken" } else { "Print shortcuts" }).clicked() {
                                 todo = Some(Do::Print);
                             }
                         });

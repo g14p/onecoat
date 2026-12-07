@@ -116,6 +116,17 @@ impl FlowTyping {
         self.pending = None;
     }
 
+    /// The flow as edited elsewhere (the Markdown editor): taken as a change; the caret and the
+    /// selection's other end stay inside it.
+    pub fn replace(&mut self, flow: TextFlow) {
+        self.flow = flow;
+        self.caret = ed::clamp(&self.flow, self.caret);
+        self.anchor = ed::clamp(&self.flow, self.anchor);
+        self.gap = None;
+        self.column = None;
+        self.changed = true;
+    }
+
     /// Put the caret at [pos] with nothing selected (after an undo or redo).
     pub fn set_caret(&mut self, pos: FlowPos) {
         self.place(pos, false);
