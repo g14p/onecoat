@@ -25,6 +25,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod customize;
+
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
 const BASE: f32 = 96.0 / 150.0;
 /// Memory kept for rendered PDF pages, of every note (see pagepool.rs).
@@ -344,6 +346,14 @@ pub struct App {
     /// Settings (Ctrl+,), the settings window while it is open, and the action waiting for its
     /// new shortcut there.
     settings: Settings,
+    /// The customize mode ("Neu hier") while open.
+    customize: Option<customize::Customize>,
+    /// The log of shortcuts used (reminders).
+    usage: crate::usage::Usage,
+    reminder_shown: Option<Action>,
+    reminder_checked: Option<Instant>,
+    settings_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
+    export_dialog: Option<Receiver<Option<Result<PathBuf, String>>>>,
     settings_open: bool,
     /// The help window (F1).
     help_open: bool,
@@ -483,6 +493,8 @@ enum Pick {
     Pdf,
     /// A picture to put on the page.
     Picture,
+    /// A settings.json to import.
+    Settings,
 }
 
 impl Pick {
@@ -491,6 +503,7 @@ impl Pick {
             Pick::Library => &[],
             Pick::Pdf => &["pdf"],
             Pick::Picture => &["png", "jpg", "jpeg", "webp"],
+            Pick::Settings => &["json"],
         }
     }
 }
@@ -608,7 +621,8 @@ impl App {
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
             },
             tool: Tool::Hand,
-            ribbon: Ribbon::Draw,
+            // The very first start shows the "New here" tab, where the customize mode starts.
+            ribbon: if Settings::default_file().is_some_and(|f| !f.exists()) { Ribbon::NewHere } else { Ribbon::Draw },
             icon_tex: HashMap::new(),
             brushes: [Kind::Pen.default_brush(), Kind::Pencil.default_brush(), Kind::Highlighter.default_brush()],
             sel: None,
@@ -618,6 +632,12 @@ impl App {
             save_at: None,
             hot_conflict: None,
             settings: Settings::default_file().map(|f| Settings::load(&f)).unwrap_or_default(),
+            customize: None,
+            usage: crate::usage::Usage::default_file().map(|f| crate::usage::Usage::load(&f)).unwrap_or_default(),
+            reminder_shown: None,
+            reminder_checked: None,
+            settings_dialog: None,
+            export_dialog: None,
             settings_open: false,
             help_open: false,
             tabs: Vec::new(),
@@ -1221,6 +1241,7 @@ impl eframe::App for App {
                 Some(None) => {}
             }
         }
+        self.settings_dialogs(ctx);
         if let Some((rx, note)) = &self.dialog {
             let note = *note;
             match rx.try_recv() {
@@ -1312,6 +1333,8 @@ impl eframe::App for App {
         self.browser_window(ctx);
         self.settings_window(ctx);
         self.help_window(ctx);
+        self.customize_window(ctx);
+        self.reminder(ctx);
         self.pending_dialog(ctx);
         self.screenshot(ctx);
         if debug() {
@@ -1386,7 +1409,7 @@ impl App {
                 });
                 self.file_menu_id = Some(file_menu.response.id);
                 ui.add_space(4.0);
-                for (r, en, de) in [(Ribbon::Draw, "Draw", "Zeichnen"), (Ribbon::Insert, "Insert", "Einfügen"), (Ribbon::View, "View", "Ansicht")] {
+                for (r, en, de) in [(Ribbon::Draw, "Draw", "Zeichnen"), (Ribbon::Insert, "Insert", "Einfügen"), (Ribbon::View, "View", "Ansicht"), (Ribbon::NewHere, "New here", "Neu hier")] {
                     if ribbon_tab(ui, self.tr(en, de), self.ribbon == r).clicked() {
                         self.ribbon = r;
                     }
@@ -1520,6 +1543,7 @@ impl App {
                             self.toggle_sidebar();
                         }
                     }
+                    Ribbon::NewHere => self.new_here_ribbon(ui, ctx),
                 }
             });
         });
@@ -2753,6 +2777,7 @@ impl App {
                 Pick::Library => "Open a vault or a note",
                 Pick::Pdf => "Import PDF",
                 Pick::Picture => "Insert picture",
+                Pick::Settings => "Import settings",
             });
             ui.horizontal_wrapped(|ui| {
                 for (label, path) in &places {
@@ -2822,6 +2847,7 @@ impl App {
                 Pick::Library => self.open_note(ctx, n),
                 Pick::Pdf => self.import_pdf(ctx, &n),
                 Pick::Picture => self.insert_picture_file(&n, None),
+                Pick::Settings => self.import_settings(&n),
             }
         }
     }
@@ -3626,6 +3652,7 @@ enum Ribbon {
     Draw,
     Insert,
     View,
+    NewHere,
 }
 
 /// A tab in the tab row: its name, underlined in the accent colour while chosen.
@@ -4172,7 +4199,8 @@ impl App {
             ctx.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)), _ => None }).collect());
         // The settings window waits for a new shortcut: the next key is it.
         if let Some(a) = self.rebinding {
-            if let Some(&(k, m)) = presses.first() {
+            // Ctrl, Alt or Shift on the way to a combination is not the key yet.
+            if let Some(&(k, m)) = presses.iter().find(|(k, _)| !crate::settings::is_modifier(*k)) {
                 self.rebinding = None;
                 if k != egui::Key::Escape {
                     let b = crate::settings::Binding::from_press(k, m);
@@ -4189,6 +4217,9 @@ impl App {
         let mut actions = vec![];
         for (k, m) in presses {
             let Some(a) = self.settings.action_for(k, m) else { continue };
+            if a.in_flow() {
+                continue; // only while typing into the flow (flow_keys)
+            }
             if typing && (!self.settings.binding(a).ctrl || matches!(a, Action::Undo | Action::Redo)) {
                 continue; // the text field's own key
             }
@@ -4207,6 +4238,7 @@ impl App {
             }
         });
         for (a, _, _) in actions {
+            self.record_use(a);
             self.run(a, ctx);
         }
     }
@@ -5020,7 +5052,7 @@ impl App {
     }
 
     /// The keyboard while typing into the flow: text, Enter, Backspace and Delete, the arrows
-    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, Ctrl+B/I and Ctrl+Shift+U (the selection, else the part of the line around the caret), Ctrl+1/2/3 (headings), Ctrl+Backspace / Alt+Backspace (a word back), Ctrl+U and Ctrl+K (delete to the line's start or end), copy, cut and
+    /// (Ctrl: by words; Shift: selecting), Home and End, Tab, Ctrl+A, the formatting shortcuts of the settings (Ctrl+B/I, Ctrl+Shift+U: the selection, else the part of the line around the caret; Ctrl+1/2/3 headings; Ctrl+. and Ctrl+/ lists), the shortcut being learnt in the tutorial, Ctrl+Backspace / Alt+Backspace (a word back), Ctrl+U and Ctrl+K (delete to the line's start or end), copy, cut and
     /// paste. Keys it uses are taken, so single-letter tool shortcuts type instead; Ctrl+Z, Ctrl+F
     /// and the like still reach the rest of the window.
     fn flow_keys(&mut self, ctx: &egui::Context) {
@@ -5036,6 +5068,17 @@ impl App {
         // A word typed (a space after it) or a line ended closes the undo step.
         let mut boundary = false;
         let whole_part = self.settings.format_whole_part;
+        // During the tutorial a combination pressed becomes the shortcut being learnt; otherwise
+        // the flow's formatting shortcuts (settings) come before its built-in edit keys.
+        let mut runs: Vec<Option<Action>> = vec![None; events.len()];
+        for (n, e) in events.iter().enumerate() {
+            if let egui::Event::Key { key, pressed: true, modifiers, .. } = e {
+                runs[n] = self.learn_key(*key, *modifiers).or_else(|| self.settings.flow_action_for(*key, *modifiers));
+            }
+        }
+        for a in runs.iter().flatten() {
+            self.record_use(*a);
+        }
         let Some(t) = self.flow_typing.as_mut() else { return };
         t.rules.format_whole_part = whole_part;
         use crate::flowtype::Key as K;
@@ -5070,7 +5113,10 @@ impl App {
                         used[n] = !cmd;
                         continue;
                     }
-                    if let Some(k) = k {
+                    if let Some(a) = runs[n] {
+                        customize::apply_flow_action(t, &frame, a);
+                        used[n] = true;
+                    } else if let Some(k) = k {
                         t.key(&frame, k, modifiers.shift);
                         boundary |= matches!(k, K::Enter | K::LineBackspace | K::LineDelete);
                         used[n] = true;
@@ -5081,12 +5127,6 @@ impl App {
                         used[n] = true;
                         match key {
                             Key::A => t.select_all(),
-                            Key::B => t.format_shortcut(&frame, |s| s.bold, |s, on| crate::flow::CharStyle { bold: on, ..s.clone() }),
-                            Key::I => t.format_shortcut(&frame, |s| s.italic, |s, on| crate::flow::CharStyle { italic: on, ..s.clone() }),
-                            Key::U => t.format_shortcut(&frame, |s| s.underline, |s, on| crate::flow::CharStyle { underline: on, ..s.clone() }), // Ctrl+Shift+U
-                            Key::Num1 => t.toggle_heading(1),
-                            Key::Num2 => t.toggle_heading(2),
-                            Key::Num3 => t.toggle_heading(3),
                             Key::C | Key::X | Key::V => {} // as Copy, Cut and Paste
                             _ => used[n] = false,
                         }

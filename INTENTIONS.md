@@ -1300,3 +1300,63 @@ the direction, not current work.
   the caret (as Alt+Backspace does, which stays). Ctrl+U still deletes from the caret back to
   the start of the line shown, and Ctrl+K on to its end (entry 46). The keys of the flow are
   mapped in one tested place, `focuskeys::flow_key`.
+
+## 59. The customize mode ("Neu hier") and the profiles (Dec 7)
+
+- **Request** (Dec 7): "develop a customize mode für Shortcuts: Onecoat fragt dich ob du diesen
+  Paragraph abtippen kannst und diese Tools aktivieren kannst und legt dementsprechend die
+  Shortcuts fest und generiert die settings.json. Im selben Schritt muss es möglich sein die
+  settings.json zu exportieren und zu importieren. Der customize mode hat einen Button im
+  Reiter 'Neu hier'." Then, in detail:
+  - A practice note with headings, text and pictures, nothing formatted yet, four pages, the
+    third empty.
+  - "Willkommen in OneCoat! Eine Notizenapp. Bitte sag mir wie IT affin du bist!", with the
+    answers "Ich vermeide Computer" / "Ich nutze Computer gerne". The second leads to "ich
+    kenne mich standard mit windows software aus" / "ich habe schon öfter mal selber etwas
+    programmiert und mag linux".
+  - Three profiles, named for short in the glossary: Rentner, Winlover, Developer.
+  - Each has a mascot: a farmer; a knight with a shield in Windows colours; a knight with a
+    Neovim-logo shield riding a penguin.
+  - Profiles must be easy to add later, and how to do it must be documented.
+  - Decide in `profile.md` which features, shortcuts and tutorial parts suit which profile.
+  - The Developer is asked about Markdown and vim motions, colouring with Ctrl+C+1,2,… and
+    highlighting with Ctrl+H+1,2,… in OneNote's colours, through an embedded headless nvim
+    with a Markdown renderer.
+  - The Rentner gets the given texts: learning the keys for headings 1–3, bold ("Ich führe
+    übrigens Buch …"), a bullet list and a numbered list; "Shortcuts ausdrucken" as a PDF;
+    cancelling and carrying on later in "Neu hier"; then the YouTube video on syncing with
+    Nextcloud.
+  - The Winlover gets the given text and OneNote-like shortcuts.
+  - Every step has a back button.
+- **Change (awaiting the owner's test)**: as decided in `profile.md`.
+  - A "Neu hier" tab after Ansicht. It is shown first at the very first start. Its buttons:
+    - Einrichten… (the customize mode, with a new practice note)
+    - Tutorial fortsetzen (only while a tutorial was stopped)
+    - Shortcuts ausdrucken
+    - Einstellungen exportieren…
+    - Einstellungen importieren…
+  - The customize mode's window sits at the bottom right. It shows a mascot, the text, and
+    Zurück / Weiter (Überspringen while a step is not done) / Abbrechen. Its last page offers
+    export and print.
+  - Formatting the flow now has shortcuts of its own in the settings:
+    - Heading 1–3: Ctrl+1/2/3
+    - Bold: Ctrl+B
+    - Italic: Ctrl+I
+    - Underline: Ctrl+Shift+U
+    - Bullet list (new): Ctrl+.
+    - Numbered list (new): Ctrl+/
+  - These act only while typing into the flow, and they come before the flow's built-in edit
+    keys.
+  - Learning a shortcut follows the rules in `profile.md`. The shortcut log (`usage.json`)
+    reminds the Rentner of learnt shortcuts not used for a while.
+  - The shortcut sheet is a hand-written PDF (Helvetica, WinAnsi encoding, so umlauts print).
+  - The Developer's Markdown/vim mode is phase 2 (backlog). For now the answer is stored as
+    `markdown_vim`.
+  - Open: the URL of the sync video (`SYNC_VIDEO_URL` is empty; the step says the video
+    follows soon).
+- **Found on the way, and fixed**:
+  - A note title with an umlaut where ".xnote" would start (e.g. "OneCoat Übung") crashed
+    OneCoat (`library::title_of` sliced inside the character). There is a test now.
+  - Pressing Ctrl+Alt+1 also sends Alt on its own. The settings window's "press the new
+    shortcut" took that as the shortcut; it now waits for a key that is not Ctrl, Alt, Shift
+    or Super.

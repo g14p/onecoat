@@ -52,7 +52,7 @@ pub fn title_of(file_name: &str) -> String {
         let n = file_name.len();
         if n > ext.len() + 1 && file_name.is_char_boundary(n - ext.len() - 1) {
             let (stem, tail) = file_name.split_at(n - ext.len() - 1);
-            if tail[1..].eq_ignore_ascii_case(ext) && tail.starts_with('.') {
+            if tail.strip_prefix('.').is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
                 return stem.to_string();
             }
         }

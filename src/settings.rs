@@ -37,10 +37,19 @@ pub enum Action {
     Highlighter,
     Eraser,
     Help,
+    // Formatting while typing into the flow ([Action::in_flow]).
+    Heading1,
+    Heading2,
+    Heading3,
+    Bold,
+    Italic,
+    Underline,
+    BulletList,
+    NumberedList,
 }
 
 impl Action {
-    pub const ALL: [Action; 26] = [
+    pub const ALL: [Action; 34] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -67,7 +76,23 @@ impl Action {
         Action::Highlighter,
         Action::Eraser,
         Action::Help,
+        Action::Heading1,
+        Action::Heading2,
+        Action::Heading3,
+        Action::Bold,
+        Action::Italic,
+        Action::Underline,
+        Action::BulletList,
+        Action::NumberedList,
     ];
+
+    /// Formatting the flow: these act only while typing into it (they never type themselves).
+    pub fn in_flow(self) -> bool {
+        matches!(
+            self,
+            Action::Heading1 | Action::Heading2 | Action::Heading3 | Action::Bold | Action::Italic | Action::Underline | Action::BulletList | Action::NumberedList
+        )
+    }
 
     /// Its name in settings.json.
     pub fn id(self) -> &'static str {
@@ -98,6 +123,14 @@ impl Action {
             Action::Highlighter => "highlighter",
             Action::Eraser => "eraser",
             Action::Help => "help",
+            Action::Heading1 => "heading_1",
+            Action::Heading2 => "heading_2",
+            Action::Heading3 => "heading_3",
+            Action::Bold => "bold",
+            Action::Italic => "italic",
+            Action::Underline => "underline",
+            Action::BulletList => "bullet_list",
+            Action::NumberedList => "numbered_list",
         }
     }
 
@@ -130,6 +163,54 @@ impl Action {
             Action::Highlighter => "Highlighter",
             Action::Eraser => "Stroke eraser",
             Action::Help => "Help",
+            Action::Heading1 => "Heading 1 (text)",
+            Action::Heading2 => "Heading 2 (text)",
+            Action::Heading3 => "Heading 3 (text)",
+            Action::Bold => "Bold (text)",
+            Action::Italic => "Italic (text)",
+            Action::Underline => "Underline (text)",
+            Action::BulletList => "Bullet list (text)",
+            Action::NumberedList => "Numbered list (text)",
+        }
+    }
+
+    /// Its name in German (the tutorial, the printed sheet).
+    pub fn label_de(self) -> &'static str {
+        match self {
+            Action::Hand => "Hand",
+            Action::Lasso => "Lasso",
+            Action::Text => "Text schreiben",
+            Action::InsertPicture => "Bild einfügen",
+            Action::InsertPage => "Leere Seite einfügen",
+            Action::ScrollLeft => "Nach links",
+            Action::ScrollDown => "Seite einpassen, dann nächste Seite",
+            Action::ScrollUp => "Seite einpassen, dann vorige Seite",
+            Action::ScrollRight => "Nach rechts",
+            Action::Search => "Suchen",
+            Action::SearchSlash => "Suchen (zweite Taste)",
+            Action::Undo => "Rückgängig",
+            Action::Redo => "Wiederholen",
+            Action::Save => "Speichern (von Hand)",
+            Action::Settings => "Einstellungen",
+            Action::Fullscreen => "Vollbild",
+            Action::DeletePage => "Seite löschen",
+            Action::NewNote => "Notiz hinzufügen",
+            Action::NewFolder => "Neuer Ordner",
+            Action::ToggleSidebar => "Ordner- und Notizliste ein/aus",
+            Action::FindNotes => "Notizen finden",
+            Action::Pen => "Stift",
+            Action::Pencil => "Bleistift",
+            Action::Highlighter => "Textmarker",
+            Action::Eraser => "Radierer",
+            Action::Help => "Hilfe",
+            Action::Heading1 => "Überschrift 1",
+            Action::Heading2 => "Überschrift 2",
+            Action::Heading3 => "Überschrift 3",
+            Action::Bold => "Fett",
+            Action::Italic => "Kursiv",
+            Action::Underline => "Unterstrichen",
+            Action::BulletList => "Aufzählung (Punkte)",
+            Action::NumberedList => "Nummerierte Liste",
         }
     }
 
@@ -163,10 +244,18 @@ impl Action {
             Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false },
             Action::Eraser => k(Key::E),
             Action::Help => k(Key::F1),
+            Action::Heading1 => ctrl(Key::Num1),
+            Action::Heading2 => ctrl(Key::Num2),
+            Action::Heading3 => ctrl(Key::Num3),
+            Action::Bold => ctrl(Key::B),
+            Action::Italic => ctrl(Key::I),
+            Action::Underline => Binding { key: Key::U, ctrl: true, shift: true, alt: false },
+            Action::BulletList => ctrl(Key::Period),
+            Action::NumberedList => ctrl(Key::Slash),
         }
     }
 
-    fn from_id(s: &str) -> Option<Action> {
+    pub fn from_id(s: &str) -> Option<Action> {
         Action::ALL.into_iter().find(|a| a.id() == s)
     }
 }
@@ -263,6 +352,12 @@ pub struct Settings {
     pub format_whole_part: bool,
     /// The language dates are written in; the system's until chosen.
     pub language: crate::when::Language,
+    /// The profile chosen in the customize mode ("Neu hier"): an id of [crate::profile::PROFILES].
+    pub profile: Option<String>,
+    /// A tutorial left before its end: the profile's id and the step to go on at.
+    pub tutorial: Option<(String, usize)>,
+    /// The developer's choice: type the flow as Markdown, with vim motions.
+    pub markdown_vim: bool,
     keys: BTreeMap<Action, Binding>,
 }
 
@@ -279,6 +374,9 @@ impl Default for Settings {
             gpu_strokes: false,
             format_whole_part: true,
             language: crate::when::Language::system(),
+            profile: None,
+            tutorial: None,
+            markdown_vim: false,
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
     }
@@ -312,10 +410,18 @@ impl Settings {
         self.keys = Action::ALL.iter().map(|a| (*a, a.default_binding())).collect();
     }
 
-    /// The action [key] with [m] triggers, if any.
+    /// The action [key] with [m] triggers, if any (flow formatting included; the window runs
+    /// those only while typing into the flow).
     pub fn action_for(&self, key: Key, m: Modifiers) -> Option<Action> {
         // A binding with more modifiers wins ("Shift+I" over "I").
         let mut hits: Vec<(Action, Binding)> = Action::ALL.into_iter().map(|a| (a, self.binding(a))).filter(|(_, b)| b.matches(key, m)).collect();
+        hits.sort_by_key(|(_, b)| std::cmp::Reverse(b.ctrl as u8 + b.shift as u8 + b.alt as u8));
+        hits.first().map(|(a, _)| *a)
+    }
+
+    /// The flow formatting [key] with [m] asks for, if any ([Action::in_flow]).
+    pub fn flow_action_for(&self, key: Key, m: Modifiers) -> Option<Action> {
+        let mut hits: Vec<(Action, Binding)> = Action::ALL.into_iter().filter(|a| a.in_flow()).map(|a| (a, self.binding(a))).filter(|(_, b)| b.matches(key, m)).collect();
         hits.sort_by_key(|(_, b)| std::cmp::Reverse(b.ctrl as u8 + b.shift as u8 + b.alt as u8));
         hits.first().map(|(a, _)| *a)
     }
@@ -334,6 +440,9 @@ impl Settings {
             "ignore_scroll_while_pinching": self.ignore_scroll_while_pinching,
             "gpu_strokes": self.gpu_strokes,
             "format_whole_part": self.format_whole_part,
+            "profile": self.profile,
+            "tutorial": self.tutorial.as_ref().map(|(p, n)| json!({"profile": p, "step": n})),
+            "markdown_vim": self.markdown_vim,
             "shortcuts": keys,
         })
     }
@@ -357,6 +466,11 @@ impl Settings {
         if let Some(b) = v.get("format_whole_part").and_then(Value::as_bool) {
             s.format_whole_part = b;
         }
+        if let Some(b) = v.get("markdown_vim").and_then(Value::as_bool) {
+            s.markdown_vim = b;
+        }
+        s.profile = v.get("profile").and_then(Value::as_str).map(str::to_string);
+        s.tutorial = v.get("tutorial").and_then(|t| Some((t.get("profile")?.as_str()?.to_string(), t.get("step")?.as_u64()? as usize)));
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());
         }
@@ -394,4 +508,66 @@ impl Settings {
         std::fs::write(&tmp, serde_json::to_vec_pretty(&self.to_json()).unwrap_or_default())?;
         std::fs::rename(tmp, path)
     }
+}
+
+/// Why a key pressed in the tutorial cannot become a shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unlearnable {
+    /// It types a letter (no Ctrl or Alt held).
+    Types,
+    /// It edits or moves the caret (Backspace, Enter, the arrows, ...).
+    Editing,
+    /// Taken by something everyone expects: copy, paste, undo, save, find, quit, help, full screen.
+    Reserved,
+    /// Ctrl, Alt, Shift or Super pressed on its own (on the way to a combination).
+    Modifier,
+}
+
+impl Unlearnable {
+    /// What the tutorial says about it.
+    pub fn explain(self, de: bool) -> &'static str {
+        match (self, de) {
+            (Unlearnable::Types, true) => "Diese Taste schreibt Text. Halte Strg (Ctrl) oder Alt dazu.",
+            (Unlearnable::Types, false) => "This key types text. Hold Ctrl or Alt with it.",
+            (Unlearnable::Editing, true) => "Diese Taste braucht man beim Schreiben. Nimm bitte eine andere.",
+            (Unlearnable::Editing, false) => "This key is needed for writing. Please take another one.",
+            (Unlearnable::Reserved, true) => "Diese Kombination ist schon vergeben (z. B. Kopieren oder Rückgängig). Nimm bitte eine andere.",
+            (Unlearnable::Reserved, false) => "This combination is taken (e.g. copy or undo). Please take another one.",
+            (Unlearnable::Modifier, true) => "Halte die Taste und tippe noch eine dazu.",
+            (Unlearnable::Modifier, false) => "Hold that key and press another one with it.",
+        }
+    }
+}
+
+/// The shortcut a key pressed in the tutorial would become: a key with Ctrl or Alt held, or a
+/// function key; not one that types, edits, or that everyone expects to do something else.
+pub fn learnable(key: Key, m: Modifiers) -> Result<Binding, Unlearnable> {
+    if is_modifier(key) {
+        return Err(Unlearnable::Modifier);
+    }
+    let b = Binding::from_press(key, m);
+    let function = matches!(
+        key,
+        Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::F5 | Key::F6 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11 | Key::F12
+    );
+    let editing = matches!(
+        key,
+        Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown | Key::Backspace | Key::Delete | Key::Enter | Key::Tab | Key::Escape | Key::Home | Key::End | Key::PageUp | Key::PageDown | Key::Space | Key::Insert
+    );
+    if editing {
+        return Err(Unlearnable::Editing);
+    }
+    if matches!(key, Key::F1 | Key::F11) || (b.ctrl && !b.alt && matches!(key, Key::C | Key::X | Key::V | Key::A | Key::Z | Key::Y | Key::S | Key::F | Key::Q | Key::O)) {
+        return Err(Unlearnable::Reserved);
+    }
+    if !(b.ctrl || b.alt || function) {
+        return Err(Unlearnable::Types);
+    }
+    Ok(b)
+}
+
+/// Ctrl, Alt, Shift or Super: egui sends them as keys of their own when pressed. They are never a
+/// shortcut's key, only held with one.
+pub fn is_modifier(key: Key) -> bool {
+    matches!(key, Key::AltLeft | Key::AltRight | Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::SuperLeft | Key::SuperRight)
 }

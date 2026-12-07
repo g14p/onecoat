@@ -691,3 +691,19 @@ fn a_word_dragged_into_the_empty_space_of_its_own_line_lands_at_the_marker() {
     let landed = l2.xs[t.anchor.offset - l2.start_char];
     assert!((landed - marker.x).abs() <= 12.0, "landed at {landed}, marker at {}", marker.x);
 }
+
+#[test]
+fn a_list_shortcut_makes_the_selected_lines_items_and_again_plain_lines() {
+    use onecoat_viewer::flow::ListKind;
+    let mut t = typing(vec![plain("a"), plain("b"), plain("c")]);
+    t.set_caret(FlowPos::new(0, 0));
+    t.key(&frame(&t), Key::Down, true); // select into the second line
+    t.toggle_list(ListKind::Bullet);
+    let kinds = |t: &FlowTyping| t.flow.paragraphs.iter().map(|p| p.list).collect::<Vec<_>>();
+    assert_eq!(kinds(&t), [ListKind::Bullet, ListKind::Bullet, ListKind::None]);
+    t.toggle_list(ListKind::Ordered);
+    assert_eq!(kinds(&t), [ListKind::Ordered, ListKind::Ordered, ListKind::None], "another kind switches to it");
+    t.toggle_list(ListKind::Ordered);
+    assert_eq!(kinds(&t), [ListKind::None, ListKind::None, ListKind::None], "the same again: plain lines");
+    assert_eq!(text(&t), "a\nb\nc");
+}

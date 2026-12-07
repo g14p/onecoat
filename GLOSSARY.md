@@ -74,3 +74,13 @@ is updated.
 | **help** | The window F1 opens: short pages on using OneCoat (`src/help.rs`). | The README, for whoever builds or runs it. |
 | **sample** (of a stroke) | One pointer position the stroke was drawn through. Every one is kept; between samples far apart the stroke is curved. | A **point** of the saved stroke, which also holds the curve's points between samples. |
 | **fitted page** | A page shown whole and centred in the window, as J / K show it (zoomed to fit, 12 points of room). | Ctrl+0, which only sets the zoom back to 100 %. |
+| **customize mode** | "Neu hier" tab → Einrichten…: OneCoat makes a practice note, asks who you are, sets the shortcuts for that profile and walks through its steps (with Zurück on every step). Decided in `profile.md`. | The settings window (Ctrl+,), where each shortcut is set by hand. |
+| **profile** | Who uses OneCoat, as the customize mode found out: Rentner, Winlover or Developer (more can be added, see `profile.md`). Stored as `profile` in settings.json. | |
+| **Rentner** | The profile for someone who avoids computers ("Ich vermeide Computer"). Mascot: a farmer. Learns shortcuts from the keys they press in a tutorial, gets them printed and is reminded of them. The name is only used in the docs. | |
+| **Winlover** | The profile for someone at home in Windows software. Mascot: a knight with a shield in the Windows colours. Gets OneNote's shortcuts. | |
+| **Developer** | The profile for someone who programs and likes Linux. Mascot: a knight with a green and blue "N" on his shield, riding a penguin. Asked whether to edit the flow as Markdown with vim. | |
+| **mascot** | The picture a profile is shown with in the customize mode (`src/mascot.rs`). | |
+| **practice note** | "OneCoat Übung": the note the customize mode makes. Four pages, the third empty, headings, lists and a bold word still to be formatted, two pictures. | |
+| **learnt shortcut** | A shortcut the Rentner tutorial took from the combination pressed: Ctrl or Alt with a key, or a function key, not one needed for writing or one everyone expects (copy, undo …). | A default shortcut. |
+| **shortcut log** | `usage.json` beside settings.json: how often and when each shortcut was used, and when it was learnt. A learnt shortcut not used for a while is recalled (after 1 day, then 2, 4 … up to 32 days the more it is used). | |
+| **shortcut sheet** | The PDF "Shortcuts ausdrucken" writes and opens to print. | |

@@ -76,3 +76,13 @@ fn fingerprint_changes_when_a_note_changes_and_only_then() {
     touch(&r.join("NB/notes.txt"));
     assert_eq!(c, fingerprint(&r), "other files do not count");
 }
+
+#[test]
+fn titles_with_umlauts_where_the_extension_would_be_do_not_break() {
+    use onecoat_viewer::library::title_of;
+    assert_eq!(title_of("OneCoat Übung"), "OneCoat Übung", "no extension, an Ü where '.xnote' would start");
+    assert_eq!(title_of("OneCoat Übung.xnote"), "OneCoat Übung");
+    assert_eq!(title_of("Ärger.XCANVAS"), "Ärger");
+    assert_eq!(title_of("ÜÜÜ"), "ÜÜÜ");
+    assert_eq!(title_of("abÜxnote"), "abÜxnote");
+}

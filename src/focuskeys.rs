@@ -69,7 +69,7 @@ impl AltTap {
 /// The modifier keys themselves (egui sends them as keys too) are not.
 pub fn is_other_input(e: &Event) -> bool {
     if let Event::Key { key, .. } = e {
-        return !matches!(key, Key::AltLeft | Key::AltRight | Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::SuperLeft | Key::SuperRight);
+        return !crate::settings::is_modifier(*key);
     }
     matches!(e, Event::Text(_) | Event::PointerButton { .. } | Event::MouseWheel { .. } | Event::Copy | Event::Cut | Event::Paste(_))
 }

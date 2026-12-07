@@ -755,6 +755,18 @@ impl FlowTyping {
         self.format_lines(move |p| set_heading(p, n));
     }
 
+    /// The list shortcuts: the lines of the selection (or the caret's) become items of [kind];
+    /// when they all are that already, plain lines again.
+    pub fn toggle_list(&mut self, kind: crate::flow::ListKind) {
+        let (a, b) = ordered(self.anchor, self.caret);
+        let all = !self.flow.paragraphs.is_empty() && (a.para..=b.para.min(self.flow.paragraphs.len() - 1)).all(|i| self.flow.paragraphs[i].list == kind);
+        let k = if all { crate::flow::ListKind::None } else { kind };
+        self.format_lines(move |p| {
+            p.list = k;
+            p.checked &= k == crate::flow::ListKind::Check;
+        });
+    }
+
     /// The style the format menu shows as set: the selection's first character's, else what the
     /// caret would type with.
     pub fn style_here(&self) -> CharStyle {

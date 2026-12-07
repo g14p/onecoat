@@ -129,3 +129,67 @@ fn formatting_shortcuts_take_the_part_of_the_line_by_default_and_the_choice_is_k
 fn f1_opens_the_help() {
     assert_eq!(Settings::default().binding(Action::Help), Binding { key: Key::F1, ctrl: false, shift: false, alt: false });
 }
+
+#[test]
+fn formatting_in_the_flow_has_shortcuts_of_its_own() {
+    let s = Settings::default();
+    let b = |a| s.binding(a).label();
+    assert_eq!([b(Action::Heading1), b(Action::Heading2), b(Action::Heading3)], ["Ctrl+1", "Ctrl+2", "Ctrl+3"]);
+    assert_eq!([b(Action::Bold), b(Action::Italic), b(Action::Underline)], ["Ctrl+B", "Ctrl+I", "Ctrl+Shift+U"]);
+    assert_eq!([b(Action::BulletList), b(Action::NumberedList)], ["Ctrl+.", "Ctrl+/"]);
+    assert!(Action::Bold.in_flow() && Action::Heading1.in_flow() && !Action::Pen.in_flow());
+    // Only flow actions are looked up as such.
+    assert_eq!(s.flow_action_for(Key::B, Modifiers::CTRL), Some(Action::Bold));
+    assert_eq!(s.flow_action_for(Key::F, Modifiers::CTRL), None, "Ctrl+F is not a flow action");
+}
+
+#[test]
+fn the_profile_and_the_tutorial_place_are_kept() {
+    let mut s = Settings::default();
+    assert_eq!(s.profile, None);
+    s.profile = Some("rentner".into());
+    s.tutorial = Some(("rentner".into(), 3));
+    s.markdown_vim = true;
+    let back = Settings::from_json(&s.to_json());
+    assert_eq!(back.profile.as_deref(), Some("rentner"));
+    assert_eq!(back.tutorial, Some(("rentner".into(), 3)));
+    assert!(back.markdown_vim);
+    let broken = Settings::from_json(&json!({"profile": 5, "tutorial": {"profile": "x"}}));
+    assert_eq!((broken.profile, broken.tutorial), (None, None));
+}
+
+mod learning {
+    use eframe::egui::{Key, Modifiers as M};
+    use onecoat_viewer::settings::{learnable, Binding, Unlearnable};
+
+    #[test]
+    fn a_combination_with_ctrl_or_alt_is_learnt() {
+        assert_eq!(learnable(Key::Num1, M::CTRL), Ok(Binding::parse("Ctrl+1").unwrap()));
+        assert_eq!(learnable(Key::H, M::CTRL | M::ALT), Ok(Binding::parse("Ctrl+Alt+H").unwrap()));
+        assert_eq!(learnable(Key::B, M::ALT), Ok(Binding::parse("Alt+B").unwrap()));
+        assert_eq!(learnable(Key::F5, M::NONE), Ok(Binding::parse("F5").unwrap()), "a function key alone is fine");
+    }
+
+    #[test]
+    fn keys_that_type_or_are_taken_are_not() {
+        assert_eq!(learnable(Key::H, M::NONE), Err(Unlearnable::Types));
+        assert_eq!(learnable(Key::H, M::SHIFT), Err(Unlearnable::Types));
+        for k in [Key::C, Key::X, Key::V, Key::A, Key::Z, Key::Y, Key::S, Key::F, Key::Q, Key::O] {
+            assert_eq!(learnable(k, M::CTRL), Err(Unlearnable::Reserved), "{k:?}");
+        }
+        assert_eq!(learnable(Key::Z, M::CTRL | M::SHIFT), Err(Unlearnable::Reserved), "redo");
+        for k in [Key::ArrowLeft, Key::Backspace, Key::Enter, Key::Tab, Key::Escape, Key::Home] {
+            assert_eq!(learnable(k, M::CTRL), Err(Unlearnable::Editing), "{k:?}");
+        }
+        assert_eq!(learnable(Key::F1, M::NONE), Err(Unlearnable::Reserved), "help");
+        assert_eq!(learnable(Key::F11, M::NONE), Err(Unlearnable::Reserved), "full screen");
+    }
+
+    #[test]
+    fn a_modifier_key_on_its_own_is_never_learnt() {
+        // Ctrl+Alt+1 arrives as Ctrl, then Alt (with Ctrl held), then 1: only the 1 counts.
+        for k in [Key::AltLeft, Key::AltRight, Key::ControlLeft, Key::ControlRight, Key::ShiftLeft, Key::ShiftRight, Key::SuperLeft, Key::SuperRight] {
+            assert_eq!(learnable(k, M::CTRL), Err(Unlearnable::Modifier), "{k:?}");
+        }
+    }
+}
