@@ -27,7 +27,7 @@
             # change leaves this the same, so `nix run .` reuses the finished build.
             src = pkgs.lib.fileset.toSource {
               root = ./.;
-              fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./tests ./assets ./LICENSE ./THIRD-PARTY-NOTICES.txt ./fonts ];
+              fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./tests ./assets ./LICENSE ./THIRD-PARTY-NOTICES.txt ./fonts ./video_urls.json ];
             };
             strictDeps = true;
           };

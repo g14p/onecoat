@@ -84,8 +84,9 @@ pub enum Step {
     Learn { action: Action, text: Text, check: Check },
     /// A yes/no question; the answer goes into the settings.
     Ask { text: Text, yes: Text, no: Text, set: fn(&mut Settings, bool) },
-    /// A video to watch, with a button that opens it.
-    Video { text: Text, url: &'static str },
+    /// A video to watch, with a button that opens it. [video] names its entry in
+    /// `video_urls.json` ([video_url]).
+    Video { text: Text, video: &'static str },
 }
 
 /// Who uses OneCoat, and how it is set up for them. See `profile.md`.
@@ -103,9 +104,25 @@ pub struct Profile {
     pub reminders: bool,
 }
 
-/// The video on syncing OneCoat between computer, tablet and phone with Nextcloud. Empty until it
-/// is published: the step then says it follows soon.
-pub const SYNC_VIDEO_URL: &str = "";
+/// The video links, by name: `video_urls.json` next to Cargo.toml, built into OneCoat. Change a
+/// link there (and rebuild) without touching the code. An empty or missing link: the video step
+/// says the video follows soon.
+const VIDEO_URLS: &str = include_str!("../video_urls.json");
+
+/// The links in a `video_urls.json`: entries that are non-empty strings; anything else is left out.
+pub fn parse_video_urls(json: &str) -> std::collections::HashMap<String, String> {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    v.as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| v.as_str().filter(|u| !u.trim().is_empty()).map(|u| (k.clone(), u.trim().to_string())))
+        .collect()
+}
+
+/// The link of video [name], if there is one yet.
+pub fn video_url(name: &str) -> Option<String> {
+    parse_video_urls(VIDEO_URLS).remove(name)
+}
 
 pub static WELCOME: Choice = Choice {
     question: Text {
@@ -202,7 +219,7 @@ static RENTNER_STEPS: [Step; 8] = [
             "Es würde mich freuen, dir in diesem YouTube-Video persönlich zu zeigen, wie du OneCoat von Computer zu Tablet und Handy mit Nextcloud synchronisieren kannst. Wenn du Fragen hast, schreib sie gerne unter das Video.",
             "I would be glad to show you in person, in this YouTube video, how to sync OneCoat between computer, tablet and phone with Nextcloud. If you have questions, just write them under the video.",
         ),
-        url: SYNC_VIDEO_URL,
+        video: "nextcloud_sync",
     },
 ];
 

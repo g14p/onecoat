@@ -170,7 +170,7 @@ impl App {
             Import,
             Export,
             Print,
-            Video(&'static str),
+            Video(String),
         }
         let mut todo = None;
         let title = if de { "Neu hier" } else { "New here" };
@@ -273,11 +273,13 @@ impl App {
                                     }
                                 });
                             }
-                            Step::Video { url, .. } => {
-                                if url.is_empty() {
+                            Step::Video { video, .. } => {
+                                if let Some(url) = crate::profile::video_url(video) {
+                                    if ui.button(if de { "Video öffnen" } else { "Open the video" }).clicked() {
+                                        todo = Some(Do::Video(url));
+                                    }
+                                } else {
                                     ui.label(egui::RichText::new(if de { "Das Video folgt bald." } else { "The video follows soon." }).italics());
-                                } else if ui.button(if de { "Video öffnen" } else { "Open the video" }).clicked() {
-                                    todo = Some(Do::Video(url));
                                 }
                             }
                             Step::Say(_) => {}

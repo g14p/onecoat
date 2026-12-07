@@ -1352,8 +1352,7 @@ the direction, not current work.
   - The shortcut sheet is a hand-written PDF (Helvetica, WinAnsi encoding, so umlauts print).
   - The Developer's Markdown/vim mode is phase 2 (backlog). For now the answer is stored as
     `markdown_vim`.
-  - Open: the URL of the sync video (`SYNC_VIDEO_URL` is empty; the step says the video
-    follows soon).
+  - The sync video's link: see 61.
 - **Found on the way, and fixed**:
   - A note title with an umlaut where ".xnote" would start (e.g. "OneCoat Übung") crashed
     OneCoat (`library::title_of` sliced inside the character). There is a test now.
@@ -1381,3 +1380,13 @@ the direction, not current work.
   - Notes can still be made in a subfolder that exists.
   - The rows come from `library::rows` (tested).
   - GLOSSARY: vault, folder, subfolder, colour mark.
+
+## 61. Video links come from video_urls.json (Dec 7)
+
+- **Request** (Dec 7): "regarding the video: make a video_urls.json where the link is parsed
+  from. for now use this https://www.youtube.com/watch?v=m98eVsopmI4"
+- **Change (awaiting the owner's test)**:
+  - `onecoat-viewer/video_urls.json` names each video and its link; the Nextcloud sync video
+    is `"nextcloud_sync"`, set to the link above.
+  - It is built into OneCoat, so a changed link needs a rebuild (`nix run .` does that).
+  - A missing or empty link: the step says the video follows soon.

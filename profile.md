@@ -67,8 +67,8 @@ Anyone who already has a settings.json can import it right there and skip the re
 5. Bold on the word "wichtig" (Ctrl+B), and a word on the shortcut log and its reminders.
 6. Bullet list on "Äpfel / Brot / Milch" (Ctrl+.).
 7. Numbered list on "Aufstehen / Kaffee kochen / Zeitung lesen" (Ctrl+/).
-8. A YouTube video on syncing with Nextcloud (link in `SYNC_VIDEO_URL`; empty until the
-   video is published, and the step then says it follows soon).
+8. A YouTube video on syncing with Nextcloud. Its link is the entry `nextcloud_sync` in
+   `video_urls.json`; with no link, the step says the video follows soon.
 
 In a learning step, the key combination pressed while typing into the practice note becomes
 the shortcut and acts at once. Rules (`settings::learnable`):
@@ -127,7 +127,7 @@ choosing again applies the other profile's preset; presets always start from the
    - `mascot`
    - `preset`: a function that calls `s.reset_keys()` and then binds what differs.
    - `steps`: `Step::Say`, `Step::Learn { action, text, check }`, `Step::Ask { text, yes, no,
-     set }` or `Step::Video { text, url }`, every text in German and English.
+     set }` or `Step::Video { text, video }` (`video` names an entry in `video_urls.json`), every text in German and English.
    - `reminders`
 2. Make it reachable: give an option of `WELCOME` (or of a question under it, a `Choice`)
    `to: Goto::Profile("<id>")`. A new question is a `static Choice` with its options.

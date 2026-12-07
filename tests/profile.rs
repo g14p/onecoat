@@ -159,3 +159,24 @@ fn the_rentner_checks_are_unmet_on_the_practice_note_and_met_when_formatted() {
         assert!(c.met(&flow), "{c:?}");
     }
 }
+
+mod videos {
+    use onecoat_viewer::profile::{parse_video_urls, profile, video_url, Step};
+
+    #[test]
+    fn the_sync_video_link_comes_from_video_urls_json() {
+        assert_eq!(video_url("nextcloud_sync").as_deref(), Some("https://www.youtube.com/watch?v=m98eVsopmI4"));
+        // The Rentner's video step names that entry.
+        let steps = profile("rentner").unwrap().steps;
+        assert!(steps.iter().any(|s| matches!(s, Step::Video { video: "nextcloud_sync", .. })));
+    }
+
+    #[test]
+    fn a_missing_empty_or_broken_entry_means_no_video_yet() {
+        let m = parse_video_urls(r#"{"a": "https://x.example/v", "b": "", "c": 5}"#);
+        assert_eq!(m.get("a").map(String::as_str), Some("https://x.example/v"));
+        assert!(!m.contains_key("b") && !m.contains_key("c"));
+        assert!(parse_video_urls("{ not json").is_empty());
+        assert_eq!(video_url("no_such_video"), None);
+    }
+}
