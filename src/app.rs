@@ -439,8 +439,8 @@ struct Find {
     found_for: Option<(String, usize)>,
 }
 
-/// A row of the folder list: depth, name, path, colour, notes in it and below, its first note.
-type FolderRow = (usize, String, PathBuf, Option<[u8; 4]>, usize, Option<PathBuf>);
+/// A row of the folder list: depth, name, path, colour, its first note.
+type FolderRow = (usize, String, PathBuf, Option<[u8; 4]>, Option<PathBuf>);
 
 /// Colours offered for folders (like OneNote's section colours), with their names.
 const FOLDER_COLORS: [([u8; 4], &str, &str); 10] = [
@@ -1589,11 +1589,11 @@ impl App {
                 let rows: Vec<FolderRow> = rows
                     .into_iter()
                     .filter(|(d, f)| *d > 0 || !f.notes.is_empty() || f.children.is_empty() || self.folder == f.path)
-                    .map(|(d, f)| (d, if d == 0 { quick.clone() } else { f.name.clone() }, f.path.clone(), f.color, if d == 0 { f.notes.len() } else { f.count() }, f.notes.first().map(|n| n.path.clone())))
+                    .map(|(d, f)| (d, if d == 0 { quick.clone() } else { f.name.clone() }, f.path.clone(), f.color, f.notes.first().map(|n| n.path.clone())))
                     .collect();
                 let clip = self.clipboard_notes();
                 let mut picked: Option<(PathBuf, Option<PathBuf>)> = None;
-                for (depth, name, path, col, count, first) in rows {
+                for (depth, name, path, col, first) in rows {
                     let sel = path == self.folder;
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
                     if sel {
@@ -1608,8 +1608,8 @@ impl App {
                         self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(indent - 4.0, 3.0), rect.max - Vec2::new(8.0, 3.0)), 14.0);
                         continue;
                     }
-                    let label = format!("{name}  ({count})");
-                    ui.painter().text(rect.left_center() + Vec2::new(indent, 0.0), egui::Align2::LEFT_CENTER, label, FontId::proportional(14.0), if sel { Color32::BLACK } else { Color32::from_gray(50) });
+                    // Only the name: the notes it holds show in the list beside it (INTENTIONS 56).
+                    ui.painter().text(rect.left_center() + Vec2::new(indent, 0.0), egui::Align2::LEFT_CENTER, &name, FontId::proportional(14.0), if sel { Color32::BLACK } else { Color32::from_gray(50) });
                     if depth == 0 && !clip.0.is_empty() {
                         resp.context_menu(|ui| {
                             if ui.button(self.paste_label(clip.0.len())).clicked() {

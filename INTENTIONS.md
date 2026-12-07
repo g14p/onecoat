@@ -1265,3 +1265,12 @@ the direction, not current work.
   debug build only): a crash still names the file and line, the build needs about a third of the
   disk, and linking is faster. The release build is unchanged. `cargo test` by hand is unchanged
   too; with little disk, the same setting can be passed there as an environment variable.
+
+## 56. No note count after folder names (Dec 7)
+
+- **Request** (Dec 7): "Currently in onecoat behind each folders name there is a (N) indicating
+  the number of contained notes. Remove that. It is redundant information as i can already see
+  the notes contained".
+- **Change (awaiting the owner's test)**: the folder list shows only the names (Quick notes too).
+  The built-in folder browser (File → Browse folders) still says how many notes a folder holds:
+  there the notes are not shown, and the count tells which folder is a vault.
