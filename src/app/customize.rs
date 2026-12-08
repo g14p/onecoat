@@ -166,21 +166,21 @@ impl App {
     pub(super) fn new_here_ribbon(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let big = |s: &str| egui::Button::new(egui::RichText::new(s).size(13.5)).min_size(Vec2::new(0.0, 30.0));
         let open = self.customize.is_some();
-        if ui.add_enabled(!open, big(self.tr("Customize…", "Einrichten…"))).on_hover_text(self.tr("Tell OneCoat who you are; it sets the shortcuts with you on a practice note", "Sag OneCoat, wer du bist; es legt mit dir auf einer Übungsnotiz die Tastenkürzel fest")).clicked() {
+        if super::helpui::mark("newhere.customize", ui.add_enabled(!open, big(self.tr("Customize…", "Einrichten…")))).on_hover_text(self.tr("Tell OneCoat who you are; it sets the shortcuts with you on a practice note", "Sag OneCoat, wer du bist; es legt mit dir auf einer Übungsnotiz die Tastenkürzel fest")).clicked() {
             self.start_customize(ctx, false);
         }
         if self.settings.tutorial.is_some() && ui.add_enabled(!open, big(self.tr("Continue the tutorial", "Tutorial fortsetzen"))).clicked() {
             self.start_customize(ctx, true);
         }
         ui.add_space(8.0);
-        if ui.add(big(self.tr("Print shortcuts", "Shortcuts ausdrucken"))).on_hover_text(self.tr("All shortcuts as a PDF, opened to print", "Alle Tastenkürzel als PDF, zum Ausdrucken geöffnet")).clicked() {
+        if super::helpui::mark("newhere.print", ui.add(big(self.tr("Print shortcuts", "Shortcuts ausdrucken")))).on_hover_text(self.tr("All shortcuts as a PDF, opened to print", "Alle Tastenkürzel als PDF, zum Ausdrucken geöffnet")).clicked() {
             self.print_shortcuts(ctx);
         }
         ui.add_space(8.0);
-        if ui.add(big(self.tr("Export settings…", "Einstellungen exportieren…"))).on_hover_text("settings.json").clicked() {
+        if super::helpui::mark("newhere.export", ui.add(big(self.tr("Export settings…", "Einstellungen exportieren…")))).on_hover_text("settings.json").clicked() {
             self.export_settings();
         }
-        if ui.add(big(self.tr("Import settings…", "Einstellungen importieren…"))).on_hover_text("settings.json").clicked() {
+        if super::helpui::mark("newhere.import", ui.add(big(self.tr("Import settings…", "Einstellungen importieren…")))).on_hover_text("settings.json").clicked() {
             self.ask_import_settings();
         }
     }
@@ -556,6 +556,6 @@ impl App {
 }
 
 /// A shortcut as German keyboards label it: "Strg" for Ctrl.
-fn german_keys(b: &Binding) -> String {
+pub(super) fn german_keys(b: &Binding) -> String {
     b.label().replace("Ctrl+", "Strg + ").replace("Alt+", "Alt + ").replace("Shift+", "Umschalt + ")
 }

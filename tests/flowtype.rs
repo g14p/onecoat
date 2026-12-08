@@ -707,3 +707,28 @@ fn a_list_shortcut_makes_the_selected_lines_items_and_again_plain_lines() {
     assert_eq!(kinds(&t), [ListKind::None, ListKind::None, ListKind::None], "the same again: plain lines");
     assert_eq!(text(&t), "a\nb\nc");
 }
+
+/// A click into an empty note (no text at all) gives a caret spot where it was clicked, so the
+/// caret shows there before anything is typed.
+#[test]
+fn a_click_into_an_empty_note_shows_the_caret_where_clicked() {
+    let mut t = FlowTyping::new(TextFlow::default());
+    let f = frame(&t);
+    let c = f.pages[0].content_rect;
+    let (x, y) = (c.x + 300.0, c.y + 400.0);
+    t.click(&f, &fonts(), 0, x, y, false);
+    let (pg, r) = t.caret_spot(&f).or_else(|| f.caret_rect(t.caret.para, t.caret.offset)).expect("a caret to draw");
+    assert_eq!(pg, 0);
+    assert!((r.x - x).abs() < 40.0, "near the click: {} vs {x}", r.x);
+    assert!(r.y <= y && y <= r.y + r.h + 40.0, "on the clicked line: {} vs {y}", r.y);
+}
+
+/// The caret blinks: shown for half a second after it moved or text was typed, then off and on
+/// every 0.53 s.
+#[test]
+fn the_caret_blinks_and_shows_right_after_moving() {
+    use onecoat_viewer::flowtype::caret_shown;
+    assert!(caret_shown(0.0) && caret_shown(0.5));
+    assert!(!caret_shown(0.6) && !caret_shown(1.0));
+    assert!(caret_shown(1.1) && !caret_shown(1.7));
+}

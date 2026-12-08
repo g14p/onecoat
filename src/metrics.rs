@@ -120,6 +120,8 @@ const OTHER_EVENTS: &[(&str, &str, &str)] = &[
     ("zoom_reset", "Zoom back to 100 %", "Zurück auf 100 %"),
     ("copy_picture", "Copy a picture", "Bild kopieren"),
     ("cut_picture", "Cut a picture", "Bild ausschneiden"),
+    ("help_answer", "Show the way to a help answer", "Den Weg zu einer Hilfe-Antwort zeigen"),
+    ("help_pages", "Read the help pages", "Hilfeseiten lesen"),
     ("open_recent", "Open a recent vault", "Zuletzt geöffneten Tresor öffnen"),
     ("show_note", "Show a note", "Notiz anzeigen"),
     ("show_folder", "Show a folder", "Ordner anzeigen"),

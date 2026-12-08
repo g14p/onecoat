@@ -104,6 +104,16 @@ pub enum Item {
 }
 
 impl Item {
+    /// A name for [self] that stays when the wording changes: "shortcut.bold",
+    /// "setting.SmartSync". The settings window marks each row with it, so the help can point at it.
+    pub fn key(self) -> String {
+        match self {
+            Item::Shortcut(a) => format!("shortcut.{}", a.id()),
+            Item::Toggle(t) => format!("setting.{t:?}"),
+            other => format!("setting.{other:?}"),
+        }
+    }
+
     /// Every item, topic after topic: in each, the settings, then the shortcuts.
     pub fn all() -> Vec<Item> {
         use Action as A;

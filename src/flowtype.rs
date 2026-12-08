@@ -201,6 +201,11 @@ impl FlowTyping {
 
     /// Where the caret shows: at a spot clicked in empty space, else None (then it is where
     /// [caret] is in the frame).
+    /// The spot clicked in empty space, if the caret is at one (page, rect).
+    pub fn spot(&self) -> Option<(usize, Rect)> {
+        self.gap.as_ref().map(|g| (g.page, g.rect))
+    }
+
     pub fn caret_spot(&self, _frame: &FlowFrame) -> Option<(usize, Rect)> {
         self.gap.as_ref().map(|g| (g.page, g.rect))
     }
@@ -983,3 +988,13 @@ impl FlowTyping {
         ed::clamp(&self.flow, FlowPos::new(p.0, p.1))
     }
 }
+
+/// Seconds the caret is on, and then off, while it blinks.
+pub const BLINK: f64 = 0.53;
+
+/// Whether the caret shows [since] seconds after it last moved or text was typed: right away,
+/// then blinking.
+pub fn caret_shown(since: f64) -> bool {
+    (since / BLINK) as u64 % 2 == 0
+}
+

@@ -1638,11 +1638,40 @@ the direction, not current work.
   highlighting the last button for 1 second in yellow and then closing again what it has
   opened. Is that feasible? Especially what about the possibility of writing a question in the
   search bar and getting actual results without having a big llm in there?"
-- **Backlog** (proposed, not built yet): a catalogue of how-tos (English and German, with
-  synonyms and what is not possible), matched without an LLM (filler words dropped, synonyms,
-  typos forgiven); each how-to names the buttons on its way, which a painted pointer clicks
-  through in OneCoat's own window (never the real mouse); the last button is only shown, never
-  pressed.
 - **Request** (Dec 8): "instead of a left click right click label can you draw a left right
   clicking mouse icon?" → beside the painted pointer, a small drawn mouse whose left or right
   button lights up (and dips) on each click, instead of a text label.
+- **Request** (Dec 8): "okay then just do it but make sure that the help pages are well
+  maintainable (especially as you said that they can be generated from shortcuts that sounds
+  promising because then they might automatically change when the shortcuts change)"
+- **Change (awaiting the owner's test)**:
+  - **F1** (and File → Help: ask a question…) opens "Type your question:" in the middle of the
+    window, a third of its width and height, the answers below (arrows, Enter or a click; Escape
+    or a click elsewhere closes it). Each answer: its title, then what is not possible and its
+    shortcut ("Shortcut: Ctrl+B", read from the settings when shown) or "No shortcut".
+  - **Answers** (`src/howto.rs`): about 40 written by hand for buttons and menus, plus one
+    **generated** for every setting and every shortcut from `src/settingslist.rs` (the way to it:
+    File → Settings…, its name typed into the search, its row lit). A shortcut's keys are never
+    written into the answers. A shortcut's own answer ranks below a written one saying the same.
+  - **Matching without a language model**: lower case, umlauts plain, filler words dropped (how,
+    to, wie, ich …), endings cut, words of the same meaning joined (insert = import = add =
+    einfügen …), one typo forgiven (two in long words), rare words count more. 30 example
+    questions in `tests/howto.rs` must find their answer first.
+  - **The walk**: the clicks are made-up egui input (menus really open); a drawn pointer moves
+    0.4 s and clicks, 0.6 s a click; a drawn mouse beside it lights its left or right button
+    while clicking; the last button is lit yellow for 1 s, not pressed; then the menus close,
+    the ribbon tab and the settings window go back to how they were. The real mouse is never
+    moved and is ignored meanwhile; Escape stops. A button that is not there (e.g. no folder to
+    show it on) ends the walk after 2 s with a notice.
+  - **Maintenance**: every button a how-to names is in `TARGETS` and marked where it is drawn
+    (`helpui::mark`); a test checks both. README: "Adding a how-to".
+  - The old help pages stay, under File → Help pages.
+
+## 72. The caret shows and blinks where clicked, also in an empty note (Dec 8)
+
+- **Request** (Dec 8): "also fix that when i click into an empty note the cursor doesnt show.
+  not even blink. it should show and blink where i clicked when i am in text mode"
+- **Change (awaiting the owner's test)**: a note without any text yet had no laid-out text, so
+  no caret was drawn (typing worked). Now it is drawn from a layout of the empty text. The
+  caret of the flow blinks: on right after a click, a move or typing, then off and on every
+  0.53 s (`flowtype::caret_shown`, tested). A selection does not blink.

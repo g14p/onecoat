@@ -327,8 +327,26 @@ Space opens it, the arrows move through it.
 
 ## Help
 
-**F1** opens the help (also OneCoat menu → Help): short pages on getting around, the tools,
-writing in the flow, and saving. Longer help pages are planned.
+**F1** (File → Help: ask a question…) opens a small field in the middle of the window: "Type
+your question:". Ask in your own words, in English or German ("How to insert a PDF", "Seite
+löschen", "fulscreen" with a typo); the answers below say what is not possible and which
+shortcut does it, or that none does. Pick one (click or Enter) and OneCoat shows the way: a
+drawn pointer moves to each button and clicks it, 0.6 s a click, a drawn mouse beside it
+lighting the left or right button it presses; the last button is lit yellow for a second and
+not pressed, and what was opened closes again. Your mouse is not moved; Escape stops it.
+File → Help pages has the short pages on getting around, the tools, writing and saving.
+
+No language model is involved: `src/howto.rs` holds the answers. Every setting and every
+shortcut is an answer of its own, made from the settings list (`src/settingslist.rs`), so a
+new setting is answered at once and a changed shortcut shows its new keys. Things done through
+buttons and menus are written there by hand.
+
+**Adding a how-to:** add a line to `WRITTEN` in `src/howto.rs`: its id, the title in English
+and German, more words people may use, what is not possible (English, German), the shortcut
+action if one does it, and the clicks, e.g. `"R notes.add > L add.import_pdf"` (`L` left,
+`R` right click; the last one is only shown). A new button name goes into `TARGETS` and is
+marked where the button is drawn: `helpui::mark("name", ui.button(…))`. Then add the question
+someone would ask to `tests/howto.rs`. The tests check that every name is known and marked.
 
 ## Editing rules of the flow
 

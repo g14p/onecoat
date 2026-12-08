@@ -163,7 +163,7 @@ impl App {
             Item::Toggle(t) => {
                 let mut s = self.settings.clone();
                 let mut on = *toggle_mut(&mut s, t);
-                if ui.checkbox(&mut on, &label).on_hover_text(item.help()).changed() {
+                if super::helpui::mark(item.key(), ui.checkbox(&mut on, &label)).on_hover_text(item.help()).changed() {
                     self.set_toggle(t, on);
                 }
                 let note = match t {
@@ -181,17 +181,18 @@ impl App {
                 }
             }
             Item::Language => {
-                ui.horizontal(|ui| {
+                let row = ui.horizontal(|ui| {
                     ui.label(&label).on_hover_text(item.help());
                     for l in crate::when::Language::ALL {
                         changed |= ui.radio_value(&mut self.settings.language, l, l.label()).changed();
                     }
                 });
+                super::helpui::mark(item.key(), row.response);
             }
-            Item::ScrollSpeed => changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text(label).suffix("×").fixed_decimals(2)).on_hover_text(item.help()).changed(),
-            Item::ScrollSmoothing => changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms")).on_hover_text(item.help()).changed(),
-            Item::ZoomSmoothing => changed |= ui.add(egui::Slider::new(&mut self.settings.zoom_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms")).on_hover_text(item.help()).changed(),
-            Item::SmoothingStages => changed |= ui.add(egui::Slider::new(&mut self.settings.smoothing_stages, 1..=4).text(label)).on_hover_text(item.help()).changed(),
+            Item::ScrollSpeed => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text(label).suffix("×").fixed_decimals(2))).on_hover_text(item.help()).changed(),
+            Item::ScrollSmoothing => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms"))).on_hover_text(item.help()).changed(),
+            Item::ZoomSmoothing => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.zoom_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms"))).on_hover_text(item.help()).changed(),
+            Item::SmoothingStages => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.smoothing_stages, 1..=4).text(label))).on_hover_text(item.help()).changed(),
             Item::Shortcut(_) => {}
         }
         changed
@@ -214,7 +215,7 @@ impl App {
                 ui.label(egui::RichText::new(format!("OneCoat {}", env!("CARGO_PKG_VERSION"))).strong().color(ACCENT)).on_hover_text("The version of this OneCoat build");
             });
             let hint = format!("{}  ({})", self.tr("Search settings and shortcuts…", "Einstellungen und Tastenkürzel suchen…"), self.settings.binding(Action::Palette).label());
-            let r = ui.add(egui::TextEdit::singleline(&mut self.settings_query).hint_text(hint).font(FontId::proportional(15.0)).desired_width(f32::INFINITY));
+            let r = super::helpui::mark("settings.search", ui.add(egui::TextEdit::singleline(&mut self.settings_query).hint_text(hint).font(FontId::proportional(15.0)).desired_width(f32::INFINITY)));
             if std::mem::take(&mut self.settings_focus) {
                 r.request_focus();
             }
@@ -241,7 +242,7 @@ impl App {
                     if !keys.is_empty() {
                         egui::Grid::new(("shortcuts", topic.title(false))).striped(true).num_columns(2).min_col_width(260.0).show(ui, |ui| {
                             for a in keys {
-                                ui.label(if de { a.label_de() } else { a.label() }).on_hover_text(Item::Shortcut(a).help());
+                                super::helpui::mark(Item::Shortcut(a).key(), ui.label(if de { a.label_de() } else { a.label() })).on_hover_text(Item::Shortcut(a).help());
                                 let text = if self.rebinding == Some(a) { self.tr("Press the keys…", "Tasten drücken…").to_string() } else { self.settings.binding(a).label() };
                                 if ui.selectable_label(self.rebinding == Some(a), text).clicked() {
                                     self.rebinding = if self.rebinding == Some(a) { None } else { Some(a) };

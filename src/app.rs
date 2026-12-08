@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 mod customize;
 mod settingsui;
 mod metricsui;
+mod helpui;
 use metricsui::MetricsChart;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
@@ -366,6 +367,14 @@ pub struct App {
     metrics: crate::metrics::Metrics,
     /// The usage metrics chart window is open (debug mode).
     metrics_chart: Option<MetricsChart>,
+    /// The help's question window (F1).
+    ask: Option<helpui::Ask>,
+    /// The help showing the way to an answer, click by click.
+    walk: Option<helpui::Walk>,
+    /// A walk just ended: its pointer leaves in the next pass.
+    walk_over: bool,
+    /// The flow's caret as last seen, and since when: it shows steadily after a change, then blinks.
+    caret_seen: (String, Instant),
     reminder_shown: Option<Action>,
     reminder_checked: Option<Instant>,
     settings_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
@@ -674,6 +683,10 @@ impl App {
             usage: crate::usage::Usage::default_file().map(|f| crate::usage::Usage::load(&f)).unwrap_or_default(),
             metrics: crate::metrics::Metrics::default_file().map(|f| crate::metrics::Metrics::load(&f)).unwrap_or_default(),
             metrics_chart: None,
+            ask: None,
+            walk: None,
+            walk_over: false,
+            caret_seen: (String::new(), Instant::now()),
             reminder_shown: None,
             reminder_checked: None,
             settings_dialog: None,
@@ -1277,6 +1290,7 @@ impl eframe::App for App {
     /// Before egui reads the input: Tab moves the focus only in a text field; Alt tapped alone
     /// focuses the File menu (INTENTIONS 53).
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.walk_input(ctx, raw_input);
         let focused = ctx.memory(|m| m.focused().is_some());
         self.tabs = crate::focuskeys::take_tabs(&mut raw_input.events, focused);
         let mut events = raw_input.events.clone();
@@ -1423,6 +1437,8 @@ impl eframe::App for App {
         self.help_window(ctx);
         self.notice_box(ctx);
         self.palette_ui(ctx);
+        self.ask_ui(ctx);
+        self.walk_ui(ctx);
         self.customize_window(ctx);
         self.reminder(ctx);
         self.pending_dialog(ctx);
@@ -1461,12 +1477,12 @@ impl App {
                 w.hovered.bg_stroke = Stroke::NONE;
                 ui.spacing_mut().button_padding = Vec2::new(11.0, 5.0);
                 let file_menu = ui.menu_button(file, |ui| {
-                    if ui.button("Open vault…    Ctrl+O").clicked() {
+                    if helpui::mark("file.open_vault", ui.button("Open vault…    Ctrl+O")).clicked() {
                         self.count("open_vault", false);
                         ui.close();
                         self.ask(false);
                     }
-                    if ui.button("Open note…    Ctrl+Shift+O").clicked() {
+                    if helpui::mark("file.open_note", ui.button("Open note…    Ctrl+Shift+O")).clicked() {
                         self.count("open_note", false);
                         ui.close();
                         self.ask(true);
@@ -1488,18 +1504,23 @@ impl App {
                             }
                         });
                     });
-                    if ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label())).clicked() {
+                    if helpui::mark("file.settings", ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label()))).clicked() {
                         self.count("settings", false);
                         ui.close();
                         self.open_settings(None);
                     }
-                    if ui.button(format!("Search settings…    {}", self.settings.binding(Action::Palette).label())).clicked() {
+                    if helpui::mark("file.palette", ui.button(format!("Search settings…    {}", self.settings.binding(Action::Palette).label()))).clicked() {
                         self.count("palette", false);
                         ui.close();
                         self.toggle_palette();
                     }
-                    if ui.button(format!("Help    {}", self.settings.binding(Action::Help).label())).clicked() {
+                    if ui.button(format!("{}    {}", self.tr("Help: ask a question…", "Hilfe: eine Frage stellen…"), self.settings.binding(Action::Help).label())).clicked() {
                         self.count("help", false);
+                        ui.close();
+                        self.toggle_ask();
+                    }
+                    if helpui::mark("file.help_pages", ui.button(self.tr("Help pages", "Hilfeseiten"))).clicked() {
+                        self.count("help_pages", false);
                         ui.close();
                         self.help_open = true;
                     }
@@ -1509,9 +1530,16 @@ impl App {
                     }
                 });
                 self.file_menu_id = Some(file_menu.response.id);
+                helpui::mark("top.file", file_menu.response);
                 ui.add_space(4.0);
                 for (r, en, de) in [(Ribbon::Draw, "Draw", "Zeichnen"), (Ribbon::Insert, "Insert", "Einfügen"), (Ribbon::View, "View", "Ansicht"), (Ribbon::NewHere, "New here", "Neu hier")] {
-                    if ribbon_tab(ui, self.tr(en, de), self.ribbon == r).clicked() {
+                    let name = match r {
+                        Ribbon::Draw => "tab.draw",
+                        Ribbon::Insert => "tab.insert",
+                        Ribbon::View => "tab.view",
+                        Ribbon::NewHere => "tab.newhere",
+                    };
+                    if helpui::mark(name, ribbon_tab(ui, self.tr(en, de), self.ribbon == r)).clicked() {
                         self.ribbon = r;
                     }
                 }
@@ -1523,9 +1551,10 @@ impl App {
                             let r = ui
                                 .add(egui::Label::new(egui::RichText::new(format!("{live} · updated {}{how}", self.refreshed)).color(Color32::from_rgb(16, 124, 16))).sense(Sense::click()))
                                 .on_hover_text(format!("{}\nRight-click: sync settings", self.root.display()));
+                            let r = helpui::mark("top.live", r);
                             r.context_menu(|ui| {
                                 let mut smart = self.settings.smart_sync;
-                                if ui.checkbox(&mut smart, "Smart sync").on_hover_text("Save on its own and merge what other devices change. Off: save with Ctrl+S, over what the file holds").changed() {
+                                if helpui::mark("live.smart", ui.checkbox(&mut smart, "Smart sync")).on_hover_text("Save on its own and merge what other devices change. Off: save with Ctrl+S, over what the file holds").changed() {
                                     self.set_smart(smart);
                                     ui.close();
                                 }
@@ -1578,7 +1607,7 @@ impl App {
                         ];
                         for (t, icon, tip, key) in tools {
                             let tip = format!("{tip} ({})", self.settings.binding(key).label());
-                            if self.icon_button(ui, icon, self.tool == t, has_note, None, tip).clicked() {
+                            if helpui::mark(format!("draw.{}", key.id()), self.icon_button(ui, icon, self.tool == t, has_note, None, tip)).clicked() {
                                 self.count(key.id(), false);
                                 self.commit_typing();
                                 self.tool = t;
@@ -1593,7 +1622,7 @@ impl App {
                         for (k, icon, tip, key) in pens {
                             let b = self.brushes[k as usize];
                             let tip = format!("{tip} ({})", self.settings.binding(key).label());
-                            if self.icon_button(ui, icon, self.tool == Tool::Draw(k), has_note, Some(swatch_color(k, [b.rgba[0], b.rgba[1], b.rgba[2]])), tip).clicked() {
+                            if helpui::mark(format!("draw.{}", key.id()), self.icon_button(ui, icon, self.tool == Tool::Draw(k), has_note, Some(swatch_color(k, [b.rgba[0], b.rgba[1], b.rgba[2]])), tip)).clicked() {
                                 self.count(key.id(), false);
                                 self.commit_typing();
                                 self.tool = Tool::Draw(k);
@@ -1613,7 +1642,7 @@ impl App {
                     }
                     Ribbon::Insert => {
                         let tip = format!("Insert a picture from a file ({}). You can also paste one (Ctrl+V) or drop a file onto the page", self.settings.binding(Action::InsertPicture).label());
-                        if self.labelled_button(ui, Icon::Picture, self.tr("Picture", "Bild"), has_note, tip).clicked() {
+                        if helpui::mark("insert.picture", self.labelled_button(ui, Icon::Picture, self.tr("Picture", "Bild"), has_note, tip)).clicked() {
                             self.count("insert_picture", false);
                             self.ask_picture();
                         }
@@ -1621,12 +1650,12 @@ impl App {
                         if paged {
                             ribbon_gap(ui);
                             let tip = format!("Insert an empty page after the one in view ({})", self.settings.binding(Action::InsertPage).label());
-                            if self.labelled_button(ui, Icon::NewPage, self.tr("New page", "Neue Seite"), true, tip).clicked() {
+                            if helpui::mark("insert.page", self.labelled_button(ui, Icon::NewPage, self.tr("New page", "Neue Seite"), true, tip)).clicked() {
                                 self.count("insert_page", false);
                                 self.insert_page();
                             }
                             let tip = format!("Delete the page in view ({}); Undo brings it back", self.settings.binding(Action::DeletePage).label());
-                            if self.labelled_button(ui, Icon::DeletePage, self.tr("Delete page", "Seite löschen"), true, tip).clicked() {
+                            if helpui::mark("insert.delete_page", self.labelled_button(ui, Icon::DeletePage, self.tr("Delete page", "Seite löschen"), true, tip)).clicked() {
                                 self.count("delete_page", false);
                                 self.delete_page();
                             }
@@ -1634,26 +1663,26 @@ impl App {
                     }
                     Ribbon::View => {
                         let mid = [self.canvas_rect.width() / 2.0, self.canvas_rect.height() / 2.0];
-                        if self.icon_button(ui, Icon::ZoomOut, false, has_note, None, "Zoom out (Ctrl −)".into()).clicked() {
+                        if helpui::mark("view.zoom_out", self.icon_button(ui, Icon::ZoomOut, false, has_note, None, "Zoom out (Ctrl −)".into())).clicked() {
                             self.count("zoom_out", false);
                             self.view.zoom_by(0.8, mid);
                         }
                         let pct = egui::Button::new(egui::RichText::new(format!("{:.0} %", self.view.zoom * 100.0)).size(13.0)).frame(false).min_size(Vec2::new(54.0, 32.0));
-                        if ui.add_enabled(has_note, pct).on_hover_text("Back to 100 % (Ctrl 0)").clicked() {
+                        if helpui::mark("view.zoom_reset", ui.add_enabled(has_note, pct).on_hover_text("Back to 100 % (Ctrl 0)")).clicked() {
                             self.count("zoom_reset", false);
                             self.view.zoom_by(1.0 / self.view.zoom_target(), mid);
                         }
-                        if self.icon_button(ui, Icon::ZoomIn, false, has_note, None, "Zoom in (Ctrl +, Ctrl+wheel, pinch)".into()).clicked() {
+                        if helpui::mark("view.zoom_in", self.icon_button(ui, Icon::ZoomIn, false, has_note, None, "Zoom in (Ctrl +, Ctrl+wheel, pinch)".into())).clicked() {
                             self.count("zoom_in", false);
                             self.view.zoom_by(1.25, mid);
                         }
                         ribbon_gap(ui);
                         let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-                        if self.icon_button(ui, Icon::Fullscreen, full, true, None, format!("Full screen ({})", self.settings.binding(Action::Fullscreen).label())).clicked() {
+                        if helpui::mark("view.fullscreen", self.icon_button(ui, Icon::Fullscreen, full, true, None, format!("Full screen ({})", self.settings.binding(Action::Fullscreen).label()))).clicked() {
                             self.count("fullscreen", false);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
                         }
-                        if self.icon_button(ui, Icon::Sidebar, self.sidebar, true, None, format!("Show or hide the folder and note lists ({})", self.settings.binding(Action::ToggleSidebar).label())).clicked() {
+                        if helpui::mark("view.sidebar", self.icon_button(ui, Icon::Sidebar, self.sidebar, true, None, format!("Show or hide the folder and note lists ({})", self.settings.binding(Action::ToggleSidebar).label()))).clicked() {
                             self.count("toggle_sidebar", false);
                             self.toggle_sidebar();
                         }
@@ -1713,7 +1742,7 @@ impl App {
         let ctx = &root.ctx().clone();
         egui::Panel::left("folders").default_size(230.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xe9, 0xe8, 0xe7))).show(root, |ui| {
             ui.add_space(6.0);
-            let add = add_row(ui, self.tr("Add folder", "Ordner hinzufügen"));
+            let add = helpui::mark("folders.add", add_row(ui, self.tr("Add folder", "Ordner hinzufügen")));
             if add.on_hover_text(format!("{} ({})", self.tr("A new folder in the vault (OneNote: a section)", "Ein neuer Ordner im Tresor (OneNote: ein Abschnitt)"), self.settings.binding(Action::NewFolder).label())).clicked() {
                 self.count("new_folder", false);
                 self.new_folder();
@@ -1734,9 +1763,15 @@ impl App {
                     .collect();
                 let clip = self.clipboard_notes();
                 let mut picked: Option<(PathBuf, Option<PathBuf>)> = None;
+                let mut help_marked = false;
                 for (depth, name, path, col, first, sub) in rows {
                     let sel = path == self.folder;
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+                    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+                    // The help shows folder steps on the first folder that is not the shown one.
+                    if depth > 0 && !sel && !help_marked {
+                        help_marked = true;
+                        resp = helpui::mark("folders.row", resp);
+                    }
                     if sel {
                         ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(0xf8, 0xf7, 0xf6));
                     } else if resp.hovered() {
@@ -1772,7 +1807,7 @@ impl App {
                             self.start_rename(path.clone(), true, &name);
                         }
                         resp.context_menu(|ui| {
-                            if ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
+                            if helpui::mark("folder.rename", ui.button(self.tr("Rename…", "Umbenennen…"))).clicked() {
                                 self.count("rename_folder", false);
                                 self.start_rename(path.clone(), true, &name);
                                 ui.close();
@@ -1781,7 +1816,7 @@ impl App {
                                 ui.add_enabled(false, egui::Button::new(self.tr("Colour: the folder's above", "Farbe: die des Ordners darüber")))
                                     .on_disabled_hover_text(self.tr("A subfolder has the colour of the folder it is in", "Ein Unterordner hat die Farbe des Ordners, in dem er liegt"));
                             } else {
-                            ui.menu_button(self.tr("Colour", "Farbe"), |ui| {
+                            let colour = ui.menu_button(self.tr("Colour", "Farbe"), |ui| {
                                 for (c, en, de) in FOLDER_COLORS {
                                     if swatch_row(ui, color(c), self.tr(en, de), col == Some(c)).clicked() {
                                         self.count("folder_colour", false);
@@ -1796,14 +1831,15 @@ impl App {
                                     ui.close();
                                 }
                             });
+                            helpui::mark("folder.colour", colour.response);
                             }
-                            if !clip.0.is_empty() && ui.button(self.paste_label(clip.0.len())).clicked() {
+                            if !clip.0.is_empty() && helpui::mark("folder.paste", ui.button(self.paste_label(clip.0.len()))).clicked() {
                                 self.count("paste_notes", false);
                                 self.paste_notes(ctx, &clip.0, clip.1, &path);
                                 ui.close();
                             }
                             ui.separator();
-                            if ui.button(self.tr("Delete", "Löschen")).clicked() {
+                            if helpui::mark("folder.delete", ui.button(self.tr("Delete", "Löschen"))).clicked() {
                                 self.count("delete_folder", false);
                                 self.trash_paths(vec![path.clone()]);
                                 ui.close();
@@ -1878,7 +1914,7 @@ impl App {
         egui::Panel::left("pages").default_size(220.0 + 96.0) // one inch (96 points) wider than before
            .frame(egui::Frame::new().fill(Color32::from_rgb(0xf8, 0xf7, 0xf6))).show(root, |ui| {
             ui.add_space(6.0);
-            let add = add_row(ui, self.tr("Add note", "Notiz hinzufügen"));
+            let add = helpui::mark("notes.add", add_row(ui, self.tr("Add note", "Notiz hinzufügen")));
             let tip = format!(
                 "{} ({})",
                 self.tr("A new note with a landscape A4 page, for typing and drawing. Right-click: an upright A4 note, a canvas, or import a PDF", "Eine neue Notiz mit einer A4-Seite im Querformat, zum Tippen und Zeichnen. Rechtsklick: A4 hochkant, Leinwand oder PDF importieren"),
@@ -1890,17 +1926,17 @@ impl App {
                     ui.close();
                     self.new_note(ctx, true);
                 }
-                if ui.button(self.tr("New note (A4 upright)", "Neue Notiz (A4 hochkant)")).clicked() {
+                if helpui::mark("add.upright", ui.button(self.tr("New note (A4 upright)", "Neue Notiz (A4 hochkant)"))).clicked() {
                     self.count("new_note_upright", false);
                     ui.close();
                     self.new_note(ctx, false);
                 }
-                if ui.button(self.tr("New canvas (no typed text)", "Neue Leinwand (ohne getippten Text)")).clicked() {
+                if helpui::mark("add.canvas", ui.button(self.tr("New canvas (no typed text)", "Neue Leinwand (ohne getippten Text)"))).clicked() {
                     self.count("new_canvas", false);
                     ui.close();
                     self.new_canvas(ctx);
                 }
-                if ui.button(self.tr("Import PDF…", "PDF importieren…")).clicked() {
+                if helpui::mark("add.import_pdf", ui.button(self.tr("Import PDF…", "PDF importieren…"))).clicked() {
                     self.count("import_pdf", false);
                     ui.close();
                     self.ask_pdf();
@@ -1941,7 +1977,15 @@ impl App {
                     let marked = self.picks.is_marked(&n.path);
                     let shown = self.selected.as_ref() == Some(&n.path);
                     let sense = if f.order { Sense::click_and_drag() } else { Sense::click() };
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), sense);
+                    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), sense);
+                    // The help shows note steps on the shown note (else the first), and making a
+                    // subnote on the second.
+                    if i == 0 || shown {
+                        resp = helpui::mark("notes.row", resp);
+                    }
+                    if i == 1 {
+                        resp = helpui::mark("notes.second", resp);
+                    }
                     placed.push((i, rect));
                     if marked || shown {
                         // Picked or shown: a darker grey, darker still while the list has the
@@ -1994,18 +2038,18 @@ impl App {
                     let (can_in, can_out) = (f.subnotes && i > 0, f.subnotes && (row.level > 0 || picked_rows.iter().any(|&k| rows[k].level > 0)));
                     resp.context_menu(|ui| {
                         let many = picked.len() > 1;
-                        if !many && ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
+                        if !many && helpui::mark("note.rename", ui.button(self.tr("Rename…", "Umbenennen…"))).clicked() {
                             self.count("rename_note", false);
                             self.start_rename(n.path.clone(), false, &n.title);
                             ui.close();
                         }
                         let k = if many { format!(" ({})", picked.len()) } else { String::new() };
-                        if ui.button(format!("{}{k}    Ctrl+C", self.tr("Copy", "Kopieren"))).clicked() {
+                        if helpui::mark("note.copy", ui.button(format!("{}{k}    Ctrl+C", self.tr("Copy", "Kopieren")))).clicked() {
                             self.count("copy_notes", false);
                             self.copy_notes(ctx, false);
                             ui.close();
                         }
-                        if ui.button(format!("{}{k}    Ctrl+X", self.tr("Cut", "Ausschneiden"))).clicked() {
+                        if helpui::mark("note.cut", ui.button(format!("{}{k}    Ctrl+X", self.tr("Cut", "Ausschneiden")))).clicked() {
                             self.count("cut_notes", false);
                             self.copy_notes(ctx, true);
                             ui.close();
@@ -2019,7 +2063,7 @@ impl App {
                         if can_in || can_out {
                             ui.separator();
                         }
-                        if can_in && ui.button(format!("{}    Tab", self.tr("Make subnote", "Zur Unterseite machen"))).clicked() {
+                        if can_in && helpui::mark("note.subnote", ui.button(format!("{}    Tab", self.tr("Make subnote", "Zur Unterseite machen")))).clicked() {
                             self.count("make_subnote", false);
                             indent = Some(true);
                             ui.close();
@@ -2030,7 +2074,7 @@ impl App {
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button(format!("{}{k}    {}", self.tr("Delete", "Löschen"), self.tr("Del", "Entf"))).clicked() {
+                        if helpui::mark("note.delete", ui.button(format!("{}{k}    {}", self.tr("Delete", "Löschen"), self.tr("Del", "Entf")))).clicked() {
                             self.count("delete_notes", false);
                             self.delete_picked();
                             ui.close();
@@ -2688,6 +2732,7 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
+            let caret_on = self.caret_blink(ui.ctx());
             let Some(shown) = self.open.as_mut() else { return };
             let painter = painter.with_clip_rect(area);
             let off = self.view.offset;
@@ -2942,13 +2987,20 @@ impl App {
                         crate::flowdraw::draw_page(&page_painter, frame, pi, rect.min, s, paper.intersect(clip), zooming, crate::flowview::shared_fonts(), &mut self.flow_faces);
                         if let Some(t) = self.flow_typing.as_ref().filter(|_| self.flow_note == shown.path) {
                             let ink = color(frame.default_color);
-                            crate::flowdraw::draw_caret(&page_painter, frame, pi, rect.min, s, t.selection(), t.caret, t.caret_spot(frame), ink, ACCENT.gamma_multiply(0.25), self.settings.vim_editing && self.flow_vim.block_caret());
+                            if caret_on || t.selection().is_some() {
+                                crate::flowdraw::draw_caret(&page_painter, frame, pi, rect.min, s, t.selection(), t.caret, t.caret_spot(frame), ink, ACCENT.gamma_multiply(0.25), self.settings.vim_editing && self.flow_vim.block_caret());
+                            }
                             if let Some((_, r)) = self.flow_drop.filter(|(pg, _)| *pg == pi) {
                                 // Where dragged text would land.
                                 let top = rect.min + egui::vec2(r.x as f32 * s, r.y as f32 * s);
                                 page_painter.rect_filled(egui::Rect::from_min_size(top, egui::vec2(2.0, r.h as f32 * s)), 0.0, ACCENT);
                             }
                         }
+                    } else if let Some(t) = self.flow_typing.as_ref().filter(|_| self.flow_note == shown.path && caret_on) {
+                        // A note with no text yet: the caret where it was clicked, in a layout of
+                        // the empty text made for it.
+                        let frame = crate::flowview::layout_note(&t.flow, &shown.note, crate::flowview::shared_fonts());
+                        crate::flowdraw::draw_caret(&page_painter, &frame, pi, rect.min, s, None, t.caret, t.caret_spot(&frame), color(frame.default_color), ACCENT.gamma_multiply(0.25), self.settings.vim_editing && self.flow_vim.block_caret());
                     }
                     // Overlapping pencil strokes, composited (layering.rs): each cluster is drawn
                     // once, where its first stroke is, while all its strokes' images are current
@@ -4668,7 +4720,7 @@ impl App {
                 self.rebinding = None;
             }
             Action::Palette => self.toggle_palette(),
-            Action::Help => self.help_open = !self.help_open,
+            Action::Help => self.toggle_ask(),
             Action::Fullscreen => {
                 let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
@@ -4868,7 +4920,7 @@ impl App {
             let lists = format!("{} ({})", self.tr("Folders and notes", "Ordner und Notizen"), self.settings.binding(Action::ToggleSidebar).label());
             books = rail_button(ui, RailIcon::Books, self.sidebar && self.find.is_none()).on_hover_text(lists).clicked();
             let tip = format!("{} ({})", self.tr("Find notes by name, text or PDF text", "Notizen nach Name, Text oder PDF-Text suchen"), self.settings.binding(Action::FindNotes).label());
-            lens = rail_button(ui, RailIcon::Lens, self.find.is_some()).on_hover_text(tip).clicked();
+            lens = helpui::mark("rail.find", rail_button(ui, RailIcon::Lens, self.find.is_some()).on_hover_text(tip)).clicked();
         });
         if books {
             self.toggle_sidebar();
@@ -5238,6 +5290,20 @@ impl App {
         // Clicking in to write starts out typing; Escape goes to vim's normal mode.
         self.flow_vim.insert_mode();
         true
+    }
+
+    /// Whether the flow's caret shows now: right after it moved or text was typed, then
+    /// blinking ([crate::flowtype::caret_shown]).
+    fn caret_blink(&mut self, ctx: &egui::Context) -> bool {
+        let Some(t) = self.flow_typing.as_ref() else { return false };
+        let now = format!("{:?} {:?} {}", t.caret, t.spot(), t.flow.paragraphs.iter().map(|p| p.len()).sum::<usize>());
+        if self.caret_seen.0 != now {
+            self.caret_seen = (now, Instant::now());
+        }
+        let since = self.caret_seen.1.elapsed().as_secs_f64();
+        let b = crate::flowtype::BLINK;
+        ctx.request_repaint_after(Duration::from_secs_f64(b - since % b + 0.005));
+        crate::flowtype::caret_shown(since)
     }
 
     /// The flow as laid out now (an empty one laid out on the spot).
