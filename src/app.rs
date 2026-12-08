@@ -3924,7 +3924,6 @@ fn template_id(t: &Arc<crate::template::Template>, spec: &crate::template::PageS
 /// A cheap fingerprint of a note's PDF: its path, length and a sample of its bytes.
 /// [text] at [pos], [size] points, wrapped at [wrap]. While [zooming] it is laid out at one of a few
 /// sizes and scaled to [size], so the font atlas is not filled anew every frame (see zoomtext.rs).
-#[allow(clippy::too_many_arguments)]
 /// Where the title above a note's content is: [origin] is the content's top left at zoom [z],
 /// [right] the right edge of the page area.
 fn title_rect_at(origin: Pos2, z: f32, right: f32) -> Rect {
@@ -3947,6 +3946,7 @@ fn renames_in_heading(folder: bool) -> bool {
 /// The selection while a note's title is renamed: OneNote's grey.
 const HEADING_SELECTED: Color32 = Color32::from_rgb(0xcc, 0xcc, 0xcc);
 
+#[allow(clippy::too_many_arguments)]
 fn zoom_text(painter: &egui::Painter, pos: Pos2, text: String, mono: bool, size: f32, c: Color32, wrap: f32, zooming: bool) {
     let q = crate::zoomtext::layout_size(size, zooming);
     let font = if mono { FontId::monospace(q) } else { FontId::proportional(q) };
