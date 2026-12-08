@@ -37,3 +37,9 @@ x11rb = { version = "0.13", features = ["xinput"] }
 
 [profile.release]
 lto = "thin"
+
+# Debug builds: OneCoat's own code stays debuggable, but the libraries (the PDF renderer, image
+# decoding, egui) are optimized. Unoptimized, a PDF page took 40 times longer to render than in
+# a release build, so paging through a long PDF outran the renderer (INTENTIONS 80).
+[profile.dev.package."*"]
+opt-level = 3

@@ -1761,3 +1761,23 @@ the direction, not current work.
   deeper or higher with it. A folded note's subnotes are skipped: dropped right below it, the
   note goes after them (`noteorder::drag`, tested; checked live).
 
+## 80. Paging fast through a long PDF: optimized renderer, low-res first (Dec 8)
+
+- **Request** (Dec 8): "once i scrolled down 40 pages really fast with j i get the same issue..";
+  then "yes i think low res render for the 100 closest pages might be an idea. depends on how
+  low res it is"
+- **Found**: the debug build (the one in use) compiled the PDF renderer unoptimized: a page took
+  850 ms instead of 20 ms, so paging fast left it far behind, and the asks for every page
+  scrolled past were still rendered first.
+- **Change (awaiting the owner's test)**:
+  - Debug builds compile the libraries optimized (`[profile.dev.package."*"] opt-level = 3`;
+    OneCoat's own code stays debug): 853 → 18 ms for a page of 2,500 lines at 1200 px.
+  - Low-res: a quarter as wide (a sixteenth of the pixels, at least 64 px; `pdfwork::low_size`).
+    The 100 pages nearest the one in view get one first, before any sharp page ahead
+    (`ahead_plan`, tested). A page on screen with nothing yet asks for one before its sharp
+    render. A low-res render never replaces a sharper one.
+  - Asks for pages no longer on screen are dropped (`Queue::keep_shown`, tested).
+  - Checked live: a 60-page PDF of 20,000 lines a page, J pressed 40 times 50 ms apart right
+    after opening: page 40 showed 0.15 s after the last press, sharp 0.5 s later; "Rendering
+    PDF page…" never showed.
+

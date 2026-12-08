@@ -26,6 +26,9 @@ pub struct Job {
     pub turn: u8,
     pub width: usize,
     pub height: usize,
+    /// A quick low-res render, shown until the sharp one is there; it never replaces a sharper
+    /// render (INTENTIONS 80).
+    pub low: bool,
 }
 
 /// Render the first [pages] pages of the note at [path] ahead of time, at [px_per_pt] pixels per
@@ -57,6 +60,28 @@ pub struct Done {
     pub preload: bool,
     /// A page of the open note rendered ahead, near the one in view.
     pub ahead: bool,
+    /// A quick low-res render ([Job::low]).
+    pub low: bool,
+}
+
+/// A low-res render is this many times narrower than the sharp one (a sixteenth of the pixels).
+pub const LOW_RES: f32 = 4.0;
+/// The pages nearest the one in view that get a low-res render ahead, before any sharp one.
+pub const LOW_PAGES: usize = 100;
+
+/// The pixel size of a quick low-res render of a page that is shown at [px_per_pt] (see
+/// [render_size]): a quarter as wide, at least 64 px.
+pub fn low_size(sw: f64, sh: f64, px_per_pt: f32) -> (usize, usize) {
+    render_size(sw, sh, (px_per_pt / LOW_RES).max(64.0 / sw.max(1.0) as f32))
+}
+
+/// What to render ahead while page [current] of [pages] is in view, as (page, low-res): the
+/// [LOW_PAGES] nearest pages low-res first (they come quickly, so paging fast shows something
+/// at once), then up to [max_sharp] pages sharp, both nearest first ([ahead_order]).
+pub fn ahead_plan(current: usize, pages: usize, max_sharp: usize) -> Vec<(usize, bool)> {
+    let mut out: Vec<(usize, bool)> = ahead_order(current, pages, LOW_PAGES).into_iter().map(|p| (p, true)).collect();
+    out.extend(ahead_order(current, pages, max_sharp).into_iter().map(|p| (p, false)));
+    out
 }
 
 /// How many pages the open note renders ahead of the one in view: the next ones first.
@@ -108,10 +133,26 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// Ask for a page; an older ask for the same page is replaced.
+    /// Ask for a page; an older ask for the same page is replaced, unless one is low-res and
+    /// the other not (a page waiting gets both: the low one, asked last, comes first).
     pub fn ask(&mut self, job: Job) {
-        self.show.retain(|j| !(j.key == job.key && j.note_page == job.note_page));
+        self.show.retain(|j| !(j.key == job.key && j.note_page == job.note_page && j.low == job.low));
         self.show.push_back(job);
+    }
+
+    /// Forget the asks for pages no longer on screen ([on_screen]: key and note page), so
+    /// paging fast does not leave the renderer behind on pages scrolled past. Returns what was
+    /// dropped: (key, note page, width).
+    pub fn keep_shown(&mut self, on_screen: &std::collections::HashSet<(u64, usize)>) -> Vec<(u64, usize, usize)> {
+        let mut dropped = vec![];
+        self.show.retain(|j| {
+            let keep = on_screen.contains(&(j.key, j.note_page));
+            if !keep {
+                dropped.push((j.key, j.note_page, j.width));
+            }
+            keep
+        });
+        dropped
     }
 
     /// Preload these before anything else preloading (the folder just opened).
@@ -244,6 +285,12 @@ impl PdfWorker {
         self.with(|q| q.set_ahead(jobs));
     }
 
+    /// See [Queue::keep_shown].
+    pub fn keep_shown(&self, on_screen: &std::collections::HashSet<(u64, usize)>) -> Vec<(u64, usize, usize)> {
+        let (lock, _) = &*self.queue;
+        lock.lock().unwrap().keep_shown(on_screen)
+    }
+
     /// Pages finished since the last call.
     pub fn finished(&self) -> Vec<Done> {
         self.done.try_iter().collect()
@@ -330,6 +377,7 @@ fn render(doc: &PdfDoc, job: &Job, kind: Kind, tx: &Sender<Done>) -> bool {
                 image: eframe::egui::ColorImage::from_rgba_premultiplied([r.width, r.height], &r.rgba),
                 preload: kind == Kind::Preload,
                 ahead: kind == Kind::Ahead,
+                low: job.low,
             })
             .is_ok(),
         None => true,
@@ -363,7 +411,7 @@ fn preload(p: &Preload, q: &Shared, held: &Arc<Mutex<Held>>, tx: &Sender<Done>, 
             doc = PdfDoc::open(bytes.to_vec()).ok();
         }
         let Some(d) = &doc else { return true };
-        let job = Job { key, bytes: bytes.clone(), note_page: i, pdf_page, turn: page.pdf_turn, width, height };
+        let job = Job { key, bytes: bytes.clone(), note_page: i, pdf_page, turn: page.pdf_turn, width, height, low: false };
         if !render(d, &job, Kind::Preload, tx) {
             return false;
         }

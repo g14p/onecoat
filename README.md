@@ -186,16 +186,20 @@ nearest the screen first, on several threads at once.
 * When you **open a vault** (File → Open vault), the **first page of every note** in it and in
   all its folders is rendered ahead too, after the folder shown.
 * **Paging through a long PDF** (J, Page Down, scrolling): while you read a page, the pages
-  around it are rendered ahead, nearest first: the next 10, then the 3 before, then the rest of
-  the PDF outward from where you are, as long as they fit in half of the 1 GB below (a 200-page
-  PDF at a normal zoom fits whole). Pages on screen always go first. After a zoom they are
-  rendered again at the new size, once the zoom has settled.
+  around it are rendered ahead, nearest first: first the 100 nearest **low-res** (a quarter as
+  wide, they come quickly), then sharp: the next 10, then the 3 before, then the rest of the
+  PDF outward from where you are, as long as they fit in half of the 1 GB below (a 200-page PDF
+  at a normal zoom fits whole). Pages on screen always go first; a page with nothing yet shows
+  its low-res render in a moment, then the sharp one. Paging fast, pages scrolled past are not
+  rendered for the screen any more. After a zoom they are rendered again at the new size, once
+  the zoom has settled.
 * Rendered PDF pages are kept within 1 GB; the pages seen longest ago make room. First pages of
   other notes rendered ahead only take room that is free, so they never push out pages you have
   looked at.
 
 Why a big PDF can still take a moment: OneCoat draws PDF pages itself, in software (hayro, pure
-Rust), at the size they appear on screen: 40–110 ms for a simple page, more for scans and
+Rust), at the size they appear on screen. Debug builds compile the libraries optimized too
+(`[profile.dev.package."*"]` in Cargo.toml), else a page took 40 times longer there: 40–110 ms for a simple page, more for scans and
 complicated drawings, and a page is drawn again, sharper, after zooming. Notes with very many
 strokes take a moment to read the first time (on the order of a second for 14 MB of ink).
 

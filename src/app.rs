@@ -304,6 +304,10 @@ pub struct App {
     ahead_px: Option<f32>,
     /// What the pages ahead were last asked for: (note's PDF key, page in view, scale).
     ahead_for: Option<(u64, usize, u32)>,
+    /// Pages on screen asked for a quick low-res render, not done yet: (key, note page).
+    pdf_low_asked: std::collections::HashSet<(u64, usize)>,
+    /// The PDF pages drawn this frame: asks for other pages are dropped (INTENTIONS 80).
+    pdf_on_screen: std::collections::HashSet<(u64, usize)>,
     /// Notes shown before, kept as they were (newest last), so going back to one is instant.
     kept: Vec<Shown>,
     /// What was last preloaded: the root opened (first pages of every note) and the folder shown
@@ -640,6 +644,8 @@ impl App {
             pdf_inflight: Default::default(),
             ahead_px: None,
             ahead_for: None,
+            pdf_low_asked: Default::default(),
+            pdf_on_screen: Default::default(),
             kept: vec![],
             preloaded_root: PathBuf::new(),
             preloaded_folder: PathBuf::new(),
@@ -994,6 +1000,13 @@ impl App {
         for done in self.pdf.finished() {
             let bytes = done.width * done.height * 4;
             self.pdf_inflight.remove(&(done.key, done.page, done.width));
+            if done.low {
+                self.pdf_low_asked.remove(&(done.key, done.page));
+                // A quick low-res render only fills a page that has nothing yet.
+                if self.pdf_pool.width(done.key, done.page).is_some() {
+                    continue;
+                }
+            }
             // A page ahead of the open note takes room like one on screen: ahead_count keeps them
             // to half the pool. A preload of another note only takes room that is free.
             if done.preload && !self.pdf_pool.takes(done.key, done.page, bytes) {
@@ -1005,6 +1018,19 @@ impl App {
             } else {
                 self.pdf_pool.put(done.key, done.page, done.width, bytes, tex);
             }
+        }
+    }
+
+    /// Asks for pages no longer on screen are dropped (paging fast, the renderer stays with the
+    /// page in view; the pages ahead cover the rest).
+    fn drop_pages_scrolled_past(&mut self) {
+        let on_screen = std::mem::take(&mut self.pdf_on_screen);
+        if self.pdf_inflight.iter().all(|f| on_screen.contains(&(f.0, f.1))) && self.pdf_low_asked.iter().all(|f| on_screen.contains(f)) {
+            return;
+        }
+        for (key, page, width) in self.pdf.keep_shown(&on_screen) {
+            self.pdf_inflight.remove(&(key, page, width));
+            self.pdf_low_asked.remove(&(key, page));
         }
     }
 
@@ -1038,13 +1064,21 @@ impl App {
             w * h * 4
         });
         let max = crate::pdfwork::ahead_count(page_bytes, PDF_MEMORY);
-        let jobs = crate::pdfwork::ahead_order(current, pages.len(), max)
+        // The nearest pages low-res first, then sharp (pdfwork::ahead_plan).
+        let jobs = crate::pdfwork::ahead_plan(current, pages.len(), max)
             .into_iter()
-            .filter_map(|i| {
+            .filter_map(|(i, low)| {
                 let page = &pages[i];
                 let pdf_page = page.pdf_page?;
-                let (width, height) = size(page);
-                (self.pdf_pool.width(key, i) != Some(width)).then(|| crate::pdfwork::Job { key, bytes: bytes.clone(), note_page: i, pdf_page, turn: page.pdf_turn, width, height })
+                let have = self.pdf_pool.width(key, i);
+                let (width, height) = if low {
+                    let (sw, sh) = page.source_size();
+                    crate::pdfwork::low_size(sw, sh, px)
+                } else {
+                    size(page)
+                };
+                let wanted = if low { have.is_none() } else { have != Some(width) };
+                wanted.then(|| crate::pdfwork::Job { key, bytes: bytes.clone(), note_page: i, pdf_page, turn: page.pdf_turn, width, height, low })
             })
             .collect();
         self.pdf.share_held(self.pdf_pool.held());
@@ -1379,6 +1413,7 @@ impl eframe::App for App {
         self.take_pdf_pages(ctx);
         self.preload(ctx);
         self.render_ahead();
+        self.drop_pages_scrolled_past();
         // Write the edits shortly after the last one, but not in the middle of a gesture.
         if let Some(t) = self.save_at {
             if Instant::now() >= t && self.gesture.is_none() {
@@ -3020,8 +3055,15 @@ impl App {
                         if have != Some(wpx) && !self.pdf_inflight.contains(&(key, pi, wpx)) && !(zooming && have.is_some()) {
                             self.pdf_inflight.retain(|f| !(f.0 == key && f.1 == pi)); // a newer ask replaces it
                             self.pdf_inflight.insert((key, pi, wpx));
-                            self.pdf.ask(crate::pdfwork::Job { key, bytes: bytes.clone(), note_page: pi, pdf_page, turn: page.pdf_turn, width: wpx, height: hpx });
+                            self.pdf.ask(crate::pdfwork::Job { key, bytes: bytes.clone(), note_page: pi, pdf_page, turn: page.pdf_turn, width: wpx, height: hpx, low: false });
                         }
+                        // Nothing to show yet: a quick low-res render first (asked last, so it
+                        // comes first), shown until the sharp one is there (INTENTIONS 80).
+                        if have.is_none() && !zooming && self.pdf_low_asked.insert((key, pi)) {
+                            let (lw, lh) = crate::pdfwork::low_size(sw, sh, s * ppp);
+                            self.pdf.ask(crate::pdfwork::Job { key, bytes: bytes.clone(), note_page: pi, pdf_page, turn: page.pdf_turn, width: lw, height: lh, low: true });
+                        }
+                        self.pdf_on_screen.insert((key, pi));
                         // The last render stays up until the new one is ready.
                         match self.pdf_pool.get(key, pi) {
                             Some((w, tex)) => {

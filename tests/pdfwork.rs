@@ -2,14 +2,14 @@
 //! preloading notes of a folder only in the time left over; the size a page is rendered at.
 
 use onecoat_viewer::note::Note;
-use onecoat_viewer::pdfwork::{ahead_count, ahead_order, note_key, render_size, Job, PdfWorker, Preload, Queue, Task};
+use onecoat_viewer::pdfwork::{ahead_count, ahead_order, ahead_plan, low_size, note_key, render_size, Job, PdfWorker, Preload, Queue, Task, LOW_PAGES};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
 fn job(key: u64, page: usize, width: usize) -> Job {
-    Job { key, bytes: Default::default(), note_page: page, pdf_page: page, turn: 0, width, height: width }
+    Job { key, bytes: Default::default(), note_page: page, pdf_page: page, turn: 0, width, height: width, low: false }
 }
 
 fn pre(name: &str, pages: usize) -> Preload {
@@ -136,7 +136,7 @@ fn a_page_asked_for_the_screen_is_rendered() {
     let path = PathBuf::from(format!("{FIX}/pdf.xnote"));
     let n = Note::open(&path).unwrap();
     let key = note_key(&path, &n);
-    w.ask(Job { key, bytes: n.pdf.clone().unwrap(), note_page: 1, pdf_page: 1, turn: 1, width: 80, height: 60 });
+    w.ask(Job { key, bytes: n.pdf.clone().unwrap(), note_page: 1, pdf_page: 1, turn: 1, width: 80, height: 60, low: false });
     let got = collect(&w, 1);
     assert_eq!(got.len(), 1);
     assert!(!got[0].preload && got[0].page == 1 && got[0].width == 80 && got[0].height == 60);
@@ -187,8 +187,59 @@ fn a_page_ahead_is_rendered_and_marked_as_ahead() {
     let note = Note::open(PathBuf::from(FIX).join("pdf.xnote")).unwrap();
     let bytes = note.pdf.clone().unwrap();
     let w = PdfWorker::start(eframe::egui::Context::default(), 1);
-    w.set_ahead(vec![Job { key: 7, bytes, note_page: 0, pdf_page: 0, turn: 0, width: 60, height: 80 }]);
+    w.set_ahead(vec![Job { key: 7, bytes, note_page: 0, pdf_page: 0, turn: 0, width: 60, height: 80, low: false }]);
     let done = collect(&w, 1);
     assert_eq!(done.len(), 1);
     assert!(done[0].ahead && !done[0].preload);
+}
+
+fn low(key: u64, page: usize, width: usize) -> Job {
+    Job { low: true, ..job(key, page, width) }
+}
+
+#[test]
+fn a_page_on_screen_gets_a_quick_low_res_render_before_its_sharp_one() {
+    // INTENTIONS 80: both are kept (different widths); the low one is taken first.
+    let mut q = Queue::default();
+    q.ask(job(1, 4, 800));
+    q.ask(low(1, 4, 200));
+    assert_eq!(order(&mut q), ["show 1 4", "show 1 4"]);
+    let mut q = Queue::default();
+    q.ask(job(1, 4, 800));
+    q.ask(low(1, 4, 200));
+    match q.take() {
+        Some(Task::Show(j)) => assert!(j.low && j.width == 200),
+        _ => panic!("the low one first"),
+    }
+}
+
+#[test]
+fn pages_scrolled_past_are_not_rendered_for_the_screen() {
+    let mut q = Queue::default();
+    for p in 0..5 {
+        q.ask(job(1, p, 800));
+    }
+    let on_screen: std::collections::HashSet<(u64, usize)> = [(1, 4)].into();
+    let mut dropped = q.keep_shown(&on_screen);
+    dropped.sort();
+    assert_eq!(dropped, [(1, 0, 800), (1, 1, 800), (1, 2, 800), (1, 3, 800)]);
+    assert_eq!(order(&mut q), ["show 1 4"]);
+}
+
+#[test]
+fn ahead_the_nearest_hundred_pages_come_low_res_first_then_sharp() {
+    let plan = ahead_plan(50, 300, 400);
+    let lows: Vec<usize> = plan.iter().filter(|(_, l)| *l).map(|(p, _)| *p).collect();
+    let sharps: Vec<usize> = plan.iter().filter(|(_, l)| !*l).map(|(p, _)| *p).collect();
+    assert_eq!(lows.len(), LOW_PAGES);
+    assert_eq!(&lows[..10], &ahead_order(50, 300, 10)[..], "nearest first, as for sharp ones");
+    assert!(plan[..LOW_PAGES].iter().all(|(_, l)| *l), "all the low ones before any sharp one");
+    assert_eq!(sharps, ahead_order(50, 300, 400));
+    // Sharp ones only as far as the memory allows; low ones still the nearest hundred.
+    assert_eq!(ahead_plan(50, 300, 20).iter().filter(|(_, l)| !*l).count(), 20);
+    // A low render is a quarter as wide: a sixteenth of the pixels.
+    let (w, _) = render_size(595.0, 842.0, 1.5);
+    let (lw, lh) = low_size(595.0, 842.0, 1.5);
+    assert!(lw * 4 <= w + 8 && lw * 4 >= w - 8 && lw >= 64, "{w} {lw}");
+    assert!(lh > lw);
 }
