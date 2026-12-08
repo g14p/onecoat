@@ -116,6 +116,7 @@ const OTHER_EVENTS: &[(&str, &str, &str)] = &[
     ("share", "Share window (button)", "Teilen-Fenster (Knopf)"),
     ("share_guide", "Nextcloud's sharing guide opened", "Nextclouds Anleitung zum Teilen geöffnet"),
     ("share_video", "Sharing video opened", "Video zum Teilen geöffnet"),
+    ("twins_merged", "Note in two places merged", "Notiz an zwei Orten zusammengeführt"),
     ("open_note", "Open a note (menu)", "Notiz öffnen (Menü)"),
     ("delete_selection", "Delete the selection (button)", "Auswahl löschen (Knopf)"),
     ("zoom_out", "Zoom out", "Verkleinern"),

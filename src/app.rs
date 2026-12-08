@@ -30,6 +30,7 @@ mod settingsui;
 mod metricsui;
 mod helpui;
 mod shareui;
+mod twinsui;
 use metricsui::MetricsChart;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
@@ -381,6 +382,12 @@ pub struct App {
     ask: Option<helpui::Ask>,
     /// The Share window, while open.
     share: Option<shareui::ShareWindow>,
+    /// Two files that may be one note, asked about (INTENTIONS 81).
+    twin_ask: Option<twinsui::TwinAsk>,
+    /// Pairs the user keeps apart ("keep both"), kept on this machine.
+    twins_kept: crate::sync::twins::Kept,
+    /// Pairs not asked about again until OneCoat starts anew.
+    twins_later: twinsui::Later,
     /// The help showing the way to an answer, click by click.
     walk: Option<helpui::Walk>,
     /// A walk just ended: its pointer leaves in the next pass.
@@ -703,6 +710,9 @@ impl App {
             metrics_chart: None,
             ask: None,
             share: None,
+            twin_ask: None,
+            twins_kept: crate::sync::twins::Kept::load(),
+            twins_later: Default::default(),
             walk: None,
             walk_over: false,
             caret_seen: (String::new(), Instant::now()),
@@ -796,6 +806,8 @@ impl App {
 
     /// Pick the folder and note to show in a freshly opened root, and remember the root.
     fn show_root(&mut self, ctx: &egui::Context, open: Option<PathBuf>) {
+        // Twins first, before a note is opened and so known here (INTENTIONS 81).
+        self.find_twins();
         self.folder = open
             .as_ref()
             .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -943,6 +955,12 @@ impl App {
 
     fn refresh(&mut self, ctx: &egui::Context) {
         self.lib = scan(&self.root);
+        // One note come back in two places is made one again first (INTENTIONS 81).
+        self.find_twins();
+        if self.open.is_none() && self.selected.as_ref().is_some_and(|p| p.exists()) {
+            let p = self.selected.clone().unwrap();
+            self.load(ctx, &p);
+        }
         // Another computer's order arrives with the vault.
         self.display = crate::noteorder::DisplayOrder::load(&self.root);
         // Kept current even while the magnifier is closed (only changed notes are read again).
@@ -1529,6 +1547,7 @@ impl eframe::App for App {
         self.settings_window(ctx);
         self.metrics_chart_window(ctx);
         self.share_window(ctx);
+        self.twin_window(ctx);
         self.help_window(ctx);
         self.notice_box(ctx);
         self.palette_ui(ctx);

@@ -39,6 +39,9 @@ file changed under unsaved edits), `Gone`, `Busy` (the file isn't a whole note y
 * `text.rs`: word-level three-way merge of a text box's text.
 * `history.rs`: earlier versions of a note, outside the synced folder; the merge picks its
   ancestor from them.
+* `twins.rs`: one note in two places (moved on one device, edited on another before it heard
+  of the move): which place to keep, the merge, what to ask the user. Told apart by the
+  manifest's `created` time and this machine's history, which notes the places a note had.
 * `copies.rs`: recognising sync clients' conflict copies.
 * `store.rs`: where the bytes live. `FileStore` writes through a hidden temp file plus a rename,
   so a sync client never uploads half a note. `MemoryStore` is for tests.

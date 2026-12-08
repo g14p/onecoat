@@ -1781,3 +1781,30 @@ the direction, not current work.
     after opening: page 40 showed 0.15 s after the last press, sharp 0.5 s later; "Rendering
     PDF page…" never showed.
 
+## 81. One note in two places: merged, kept where the last move put it (Dec 8)
+
+- **Request** (Dec 8): "please make sure the merge logic also can detect if a file was moved and
+  then altered on machine a and altered on machine b in this case we keep a and merge in
+  changes but we move the resulting file to the position where the client moved it that
+  touched the file the last"
+- **Decided** (after the problems were raised): "the note stays where the last move put it. Only
+  if both machines moved it to different places does the later move win"; merge silently only
+  when it is clear, ask otherwise, with "keep both" remembered; a copy OneCoat makes gets a
+  fresh `created` time. The format is not extended: no ids are added.
+- **Change (awaiting the owner's test)**:
+  - Two notes with the same manifest `created` are twins when this machine's history says so
+    (`src/sync/twins.rs`, 11 tests): this machine moved the note away from the other file's
+    place; or it knows only one of the two and both changed since a version it has (the other
+    device moved it). Both moved: the later wins, the other device's move as late as its file
+    arrived here (`platform::arrived_ms`, the inode change time).
+  - The history now notes each place a note had (`places.json`) and moves along with the note
+    when OneCoat renames or moves it.
+  - Merged with the same three-way merge as an open note; the file not kept goes into the
+    history ("twin"), the open note is saved first and shown from the kept place. A notice at
+    the bottom says what happened.
+  - Both files known here and both changed since a shared version: the window "Same note in two
+    places" asks: merge and keep it in one folder or the other, or keep both (remembered in
+    `~/.local/share/onecoat/twins-kept.json`).
+  - Looked for when the vault is opened and whenever it changes, once a file has been still for
+    5 s (a sync client writes in parts). Only with smart sync.
+

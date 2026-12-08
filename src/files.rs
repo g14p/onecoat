@@ -52,6 +52,7 @@ fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
     if target.exists() && !same_item {
         return Err(format!("\"{new_name}\" already exists here"));
     }
+    let histories = histories_of(path);
     if same_item {
         // Through a temporary name, so case-insensitive file systems take the new capitals.
         let tmp = parent.join(format!(".{old_name}.~renaming"));
@@ -61,7 +62,38 @@ fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
         std::fs::rename(path, &target).map_err(|e| format!("cannot rename: {e}"))?;
     }
     move_color(parent, &old_name, new_name);
+    follow(path, &target, histories);
     Ok(target)
+}
+
+/// The history folders of the notes OneCoat keeps versions of (src/sync/history.rs) at [path]
+/// (a note, or a folder and everything under it), by their path under [path], found before it
+/// moves (their names come from the paths as they are now).
+fn histories_of(path: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let mut out = vec![];
+    let mut walk = vec![PathBuf::new()];
+    while let Some(rel) = walk.pop() {
+        let p = if rel.as_os_str().is_empty() { path.to_path_buf() } else { path.join(&rel) };
+        if p.is_dir() {
+            for e in std::fs::read_dir(&p).into_iter().flatten().flatten() {
+                walk.push(rel.join(e.file_name()));
+            }
+        } else if crate::library::is_note(&p) {
+            if let Some(h) = crate::sync::History::folder_for(&p).filter(|h| h.exists()) {
+                out.push((rel, h));
+            }
+        }
+    }
+    out
+}
+
+/// The notes moved from under [old] to under [new]: their histories go along and note the move
+/// (twins, src/sync/twins.rs, tell from it where the last move put a note).
+fn follow(old: &Path, new: &Path, histories: Vec<(PathBuf, PathBuf)>) {
+    for (rel, dir) in histories {
+        let at = |root: &Path| if rel.as_os_str().is_empty() { root.to_path_buf() } else { root.join(&rel) };
+        crate::sync::History::at(dir).move_to(&at(old), &at(new));
+    }
 }
 
 /// Move the colour tag [old] → [new] in [dir]'s sidecar, when there is one. A sidecar that cannot
@@ -269,12 +301,31 @@ fn free_target(path: &Path, dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// A copy of the note at [path] in the folder [dir], under a name no note there has. Returns
-/// the copy's path.
+/// the copy's path. The copy is a note of its own: it gets its own `created` time, so it is never
+/// taken for the same note moved elsewhere (a twin, src/sync/twins.rs).
 pub fn copy_note(path: &Path, dir: &Path) -> Result<PathBuf, String> {
+    copy_file(path, dir, true)
+}
+
+fn copy_file(path: &Path, dir: &Path, fresh: bool) -> Result<PathBuf, String> {
     let target = free_target(path, dir)?;
     // Written under a hidden name first, so nobody reads a half copy.
     let tmp = dir.join(format!(".{}.~onecoat-copy", std::process::id()));
-    std::fs::copy(path, &tmp).map_err(|e| format!("cannot copy into {}: {e}", dir.display()))?;
+    let fresh_bytes = fresh
+        .then(|| std::fs::read(path).ok())
+        .flatten()
+        .and_then(|b| crate::doc::Doc::from_bytes(&b).ok())
+        .filter(|d| d.manifest.get("created").is_some())
+        .and_then(|mut d| {
+            d.manifest["created"] = serde_json::json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+            d.to_bytes().ok()
+        });
+    match fresh_bytes {
+        Some(b) => std::fs::write(&tmp, b).map_err(|e| format!("cannot copy into {}: {e}", dir.display()))?,
+        None => {
+            std::fs::copy(path, &tmp).map_err(|e| format!("cannot copy into {}: {e}", dir.display()))?;
+        }
+    }
     std::fs::rename(&tmp, &target).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("cannot copy: {e}")
@@ -289,13 +340,17 @@ pub fn move_note(path: &Path, dir: &Path) -> Result<PathBuf, String> {
         return Ok(path.to_path_buf());
     }
     let target = free_target(path, dir)?;
-    match std::fs::rename(path, &target) {
-        Ok(()) => Ok(target),
-        // Another file system: copy, then remove the original.
+    let histories = histories_of(path);
+    let moved = match std::fs::rename(path, &target) {
+        Ok(()) => target,
+        // Another file system: copy (the same note: its created time stays), then remove the
+        // original.
         Err(_) => {
-            let t = copy_note(path, dir)?;
+            let t = copy_file(path, dir, false)?;
             std::fs::remove_file(path).map_err(|e| format!("copied, but cannot remove the original: {e}"))?;
-            Ok(t)
+            t
         }
-    }
+    };
+    follow(path, &moved, histories);
+    Ok(moved)
 }

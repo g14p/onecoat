@@ -15,6 +15,7 @@ pub mod history;
 pub mod merge;
 pub mod store;
 pub mod text;
+pub mod twins;
 
 pub use history::History;
 pub use merge::{Base, Conflict};
@@ -195,8 +196,8 @@ impl Session {
 
     /// Point the session at the note's new place (after a rename): what it holds is unchanged.
     pub fn moved(&mut self, store: Box<dyn Store>) {
-        if let Some(p) = store.path() {
-            self.history.move_to(p);
+        if let (Some(from), Some(p)) = (self.store.path().map(std::path::Path::to_path_buf), store.path()) {
+            self.history.move_to(&from, p);
         }
         self.stamp = store.stamp();
         self.store = store;

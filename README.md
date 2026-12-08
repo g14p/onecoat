@@ -392,6 +392,13 @@ versions are merged item by item, the way `sync_concept.md` describes:
   `.sync-conflict-…`) are merged in and put away in the history.
 * A note renamed on another device is found again by its content; one deleted there can be
   saved again from the bar above the page.
+* **One note in two places**: moved (or renamed) on one device and edited on another before
+  that one heard of the move, a note comes back twice. OneCoat merges the two into one and keeps
+  it where the last move put it (an edit does not count, a move does); when both devices moved
+  it to different places, the later move wins. The other file goes into the history. When it is
+  not clear whether the two are one note or a copy made on purpose, a window asks ("Keep both"
+  is remembered). A copy made with OneCoat gets its own "created" time, so it is never mistaken
+  for one. Only with smart sync.
 
 Every version the window reads or writes is kept for a while in
 `~/.local/share/onecoat/history/` (everything from the last 15 minutes, then fewer the older they

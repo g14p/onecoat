@@ -25,6 +25,8 @@ const MAX_BYTES: u64 = 200 * 1024 * 1024;
 pub const SEARCH: usize = 60;
 
 const STASH_DAYS: u64 = 30;
+/// The file in a history folder listing where the note has been.
+const PLACES: &str = "places.json";
 
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -77,15 +79,17 @@ pub struct History {
     dir: Option<PathBuf>,
     /// Without a folder (tests, or nowhere to write): versions in memory, newest last.
     mem: Vec<(u64, Base)>,
+    /// Without a folder: the places the note had ([History::places]).
+    mem_places: Vec<(PathBuf, u64)>,
 }
 
 impl History {
     pub fn memory() -> History {
-        History { dir: None, mem: vec![] }
+        History { dir: None, mem: vec![], mem_places: vec![] }
     }
 
     pub fn at(dir: impl Into<PathBuf>) -> History {
-        History { dir: Some(dir.into()), mem: vec![] }
+        History { dir: Some(dir.into()), mem: vec![], mem_places: vec![] }
     }
 
     /// Where versions of the note at [path] are kept.
@@ -208,20 +212,60 @@ impl History {
         Some(p)
     }
 
-    /// The note is at [path] now: its history goes along.
-    pub fn move_to(&mut self, path: &Path) {
-        let Some(old) = self.dir.clone() else { return };
-        let Some(new) = History::folder_for(path) else { return };
-        if new == old {
+    /// The note went from [from] to [path] (moved or renamed, here or elsewhere): its history
+    /// goes along, and the move is noted ([History::places]).
+    pub fn move_to(&mut self, from: &Path, path: &Path) {
+        match History::folder_for(path) {
+            Some(new) if self.dir.is_some() => self.move_dir(from, path, new),
+            _ => self.note_place(from, path),
+        }
+    }
+
+    /// [move_to] with the new history folder given ([new]).
+    pub fn move_dir(&mut self, from: &Path, path: &Path, new: PathBuf) {
+        if let Some(old) = self.dir.clone() {
+            if new != old && old.exists() && !new.exists() {
+                if let Some(parent) = new.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::rename(&old, &new);
+            }
+            self.dir = Some(new);
+        }
+        self.note_place(from, path);
+    }
+
+    /// Where the note has been, oldest first, with when it got there (ms; 0: from the start,
+    /// as far as this machine knows). Empty: it never moved since this machine knew it. Twins
+    /// use it to tell where the last move put a note (src/sync/twins.rs).
+    pub fn places(&self) -> Vec<(PathBuf, u64)> {
+        let Some(dir) = &self.dir else { return self.mem_places.clone() };
+        let Ok(text) = std::fs::read_to_string(dir.join(PLACES)) else { return vec![] };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else { return vec![] };
+        v.as_array().into_iter().flatten().filter_map(|p| Some((PathBuf::from(p.get(0)?.as_str()?), p.get(1)?.as_u64()?))).collect()
+    }
+
+    fn note_place(&mut self, from: &Path, to: &Path) {
+        let mut places = self.places();
+        if places.is_empty() {
+            places.push((from.to_path_buf(), 0));
+        }
+        if places.last().is_some_and(|p| p.0 == to) {
             return;
         }
-        if old.exists() && !new.exists() {
-            if let Some(parent) = new.parent() {
-                let _ = std::fs::create_dir_all(parent);
+        places.push((to.to_path_buf(), now_ms()));
+        // The last 50 are plenty.
+        let skip = places.len().saturating_sub(50);
+        places.drain(..skip);
+        match &self.dir {
+            None => self.mem_places = places,
+            Some(dir) => {
+                let v: Vec<Value> = places.iter().map(|(p, t)| json!([p.to_string_lossy(), t])).collect();
+                if std::fs::create_dir_all(dir).is_ok() {
+                    let _ = std::fs::write(dir.join(PLACES), Value::Array(v).to_string());
+                }
             }
-            let _ = std::fs::rename(&old, &new);
         }
-        self.dir = Some(new);
     }
 }
 

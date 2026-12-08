@@ -102,4 +102,4 @@ is updated.
 | **palette** | Ctrl+P: a search field over every setting and shortcut; Enter switches a setting or opens it in the settings window (`src/app/settingsui.rs`). | The search in notes (Ctrl+F) and in the vault (the magnifier). |
 | **notice** | The box at the bottom of the window that says what came of something asked for (a file exported, the shortcuts printed), shown whatever the debug setting, for 15 s. | The status line, which only debug mode shows. |
 | **topic** (of a setting) | The group a setting or shortcut is listed under in the settings window (`src/settingslist.rs`). | |
-
+| **twin** | One note that came back in two places: moved on one device, edited on another before that one heard of the move. Told by the same manifest `created` and this machine's history; merged into one where the last move put it (`src/sync/twins.rs`). | A **copy** made on purpose, which OneCoat gives its own `created` time; a conflict copy a sync client leaves next to a note. |

@@ -14,6 +14,15 @@ pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute())
 }
 
+/// When the file at [path] arrived here (ms since 1970): its inode change time, which a sync
+/// client's rename or write sets and which, unlike the modification time, it cannot set back.
+/// (macOS: the same `st_ctime`; Windows: no such time, the creation time of the file.)
+pub fn arrived_ms(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.ctime().max(0) as u64) * 1000 + (m.ctime_nsec().max(0) as u64) / 1_000_000)
+}
+
 /// Where a file dialog starts (opening a vault, importing a PDF, settings, a picture …): the
 /// home folder [home]; [fallback] only when there is none.
 pub fn dialog_start(home: Option<PathBuf>, fallback: &Path) -> PathBuf {
