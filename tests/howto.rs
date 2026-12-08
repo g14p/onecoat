@@ -99,3 +99,16 @@ fn written_how_tos_name_known_buttons_marked_in_the_window() {
         assert!(marked, "{t} is not marked in the window (help::mark)");
     }
 }
+
+/// A help demo clicks once a second and keeps the last button lit two seconds; for the Rentner
+/// everything takes twice as long.
+#[test]
+fn demos_take_a_second_a_click_and_twice_that_for_the_rentner() {
+    use onecoat_viewer::howto::Pace;
+    let p = Pace::for_profile(None);
+    assert_eq!((p.click, p.last), (1.0, 2.0));
+    assert!(p.moving < p.click, "it moves, then clicks, within the second");
+    assert_eq!(Pace::for_profile(Some("winlover")).click, 1.0);
+    let r = Pace::for_profile(Some("rentner"));
+    assert_eq!((r.click, r.moving, r.last), (2.0 * p.click, 2.0 * p.moving, 2.0 * p.last));
+}

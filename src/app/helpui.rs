@@ -1,7 +1,7 @@
 //! The help (F1): "Type your question:" and the answers below it ([crate::howto]). Picking an
 //! answer shows the way: a drawn pointer moves to each button, a drawn mouse beside it lights
-//! the button it clicks (left or right), 0.6 s a click; the last button is lit yellow for a
-//! second, not pressed, and whatever the walk opened closes again.
+//! the button it clicks (left or right), 1 s a click; the last button is lit yellow for 2 s
+//! (twice as long for the Rentner, [howto::Pace]), not pressed, and whatever the walk opened closes again.
 //!
 //! The clicks are real egui input made up by OneCoat ([App::walk_input]): the menus open as if
 //! you clicked them. The mouse itself is never moved; while the walk runs, the real pointer is
@@ -13,12 +13,6 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use std::collections::HashMap;
 use std::time::Instant;
 
-/// Seconds a click takes, moving there included.
-const CLICK: f32 = 0.6;
-/// Seconds the pointer moves before it clicks.
-const MOVE: f32 = 0.4;
-/// Seconds the last button stays lit.
-const LAST: f32 = 1.0;
 /// Seconds to wait for a button to appear before giving up.
 const WAIT: f32 = 2.0;
 const YELLOW: Color32 = Color32::from_rgb(255, 214, 0);
@@ -59,6 +53,7 @@ pub(super) struct Ask {
 pub(super) struct Walk {
     steps: Vec<howto::Step>,
     de: bool,
+    pace: howto::Pace,
     at: usize,
     step_start: Instant,
     from: Pos2,
@@ -201,6 +196,7 @@ impl App {
         self.walk = Some(Walk {
             steps: a.steps,
             de: self.de(),
+            pace: howto::Pace::for_profile(self.settings.profile.as_deref()),
             at: 0,
             step_start: Instant::now(),
             from: start,
@@ -256,17 +252,17 @@ impl App {
         };
         w.missing_since = None;
         let t = now.duration_since(w.step_start).as_secs_f32();
-        let e = (t / MOVE).min(1.0);
+        let e = (t / w.pace.moving).min(1.0);
         let ease = e * e * (3.0 - 2.0 * e);
         let target = rect.center();
         w.pos = w.from + (target - w.from) * ease;
         raw.events.push(egui::Event::PointerMoved(w.pos));
         let last = w.at + 1 == w.steps.len();
         if last && e >= 1.0 {
-            w.last = Some((rect, now + std::time::Duration::from_secs_f32(LAST)));
+            w.last = Some((rect, now + std::time::Duration::from_secs_f32(w.pace.last)));
             return;
         }
-        if !last && !w.clicked && t >= MOVE + 0.05 {
+        if !last && !w.clicked && t >= w.pace.moving + 0.05 {
             match &step.click {
                 Click::Left | Click::Right => {
                     let right = step.click == Click::Right;
@@ -281,7 +277,7 @@ impl App {
                 }
             }
         }
-        if w.clicked && t >= CLICK {
+        if w.clicked && t >= w.pace.click {
             w.at += 1;
             w.from = w.pos;
             w.step_start = now;

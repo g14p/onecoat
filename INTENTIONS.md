@@ -1675,3 +1675,12 @@ the direction, not current work.
   no caret was drawn (typing worked). Now it is drawn from a layout of the empty text. The
   caret of the flow blinks: on right after a click, a move or typing, then off and on every
   0.53 s (`flowtype::caret_shown`, tested). A selection does not blink.
+
+## 73. Help demos slower; twice as slow for the Rentner (Dec 8)
+
+- **Request** (Dec 8): "make the intervals for clicks longer during help demos: 1s per click and
+  2 seconds does it stay on the last button. for rentner profile the time is doubled."
+- **Change (awaiting the owner's test)**: a click of a demo takes 1 s (0.6 s moving there, then
+  the click), the last button stays lit 2 s; with the Rentner profile 2 s and 4 s
+  (`howto::Pace`, tested). Replaces the 0.6 s and 1 s of 71.
+

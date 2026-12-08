@@ -331,9 +331,9 @@ Space opens it, the arrows move through it.
 your question:". Ask in your own words, in English or German ("How to insert a PDF", "Seite
 löschen", "fulscreen" with a typo); the answers below say what is not possible and which
 shortcut does it, or that none does. Pick one (click or Enter) and OneCoat shows the way: a
-drawn pointer moves to each button and clicks it, 0.6 s a click, a drawn mouse beside it
-lighting the left or right button it presses; the last button is lit yellow for a second and
-not pressed, and what was opened closes again. Your mouse is not moved; Escape stops it.
+drawn pointer moves to each button and clicks it, a second a click (two for the Rentner profile), a drawn mouse beside it
+lighting the left or right button it presses; the last button is lit yellow for two seconds (four for the
+Rentner) and not pressed, and what was opened closes again. Your mouse is not moved; Escape stops it.
 File → Help pages has the short pages on getting around, the tools, writing and saving.
 
 No language model is involved: `src/howto.rs` holds the answers. Every setting and every

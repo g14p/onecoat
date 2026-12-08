@@ -151,6 +151,25 @@ pub const TARGETS: &[&str] = &[
     "top.live", "live.smart", "rail.find", "settings.search",
 ];
 
+/// How fast a demo goes, in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pace {
+    /// A click, moving there included.
+    pub click: f32,
+    /// Moving to the button, before it is clicked.
+    pub moving: f32,
+    /// The last button stays lit.
+    pub last: f32,
+}
+
+impl Pace {
+    /// One second a click, the last button lit two seconds; twice as slow for the Rentner.
+    pub fn for_profile(profile: Option<&str>) -> Pace {
+        let k = if profile == Some("rentner") { 2.0 } else { 1.0 };
+        Pace { click: 1.0 * k, moving: 0.6 * k, last: 2.0 * k }
+    }
+}
+
 /// Steps written as "L a > R b > T word".
 pub fn parse_steps(s: &str) -> Vec<Step> {
     s.split(" > ")
