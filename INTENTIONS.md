@@ -1106,6 +1106,10 @@ the direction, not current work.
      a failure there is reported and fixed in a follow-up.
   4. Meanwhile: edge cases the app does not cover yet get unit tests (fixing what they find);
      the debug build is run in the window where a test cannot show it.
+- **Changed** (Dec 8, 0.28.0): "from now on always send the zip before you start the debug
+  build and release build". Step 2 no longer holds the zip back: the zip is sent as soon as it
+  is made, then `nix build .#debug` and after it `nix build .` run from it, and their results
+  (tests passed, or what failed and the fix) follow in a later message.
 - **Changed** (Dec 6, after 0.24.0): "actually dont ask me every time for edge cases or at least
   dont make propositions. the things u list are usually worth having unit tests and if they
   dont then you should build some instead if nothing is pressing ask me nothing". Claude no
