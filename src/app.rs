@@ -2290,13 +2290,56 @@ impl App {
         self.picks.spread(&list, at, crate::noteorder::subtree(&rows, at));
     }
 
+    /// The sort button right of "Add note" (row [add]): a click picks how the folder's notes are
+    /// listed, by name, as made, or as dragged (INTENTIONS 88).
+    fn sort_button(&mut self, ui: &mut egui::Ui, add: Rect) {
+        use crate::noteorder::Sort;
+        let rect = Rect::from_min_size(Pos2::new(add.right(), add.top()), Vec2::new(SORT_W - 6.0, add.height()));
+        let resp = helpui::mark("notes.sort", ui.interact(rect, ui.scope_id().with("note-sort"), Sense::click()));
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
+        }
+        sort_icon(ui.painter(), rect.center(), Color32::from_gray(60));
+        let f = self.note_features();
+        let key = crate::noteorder::DisplayOrder::key(&self.root, &self.folder);
+        let now = self.display.sort_of(&key, f);
+        let names = [
+            (Sort::Name, self.tr("Alphabetical", "Alphabetisch")),
+            (Sort::Created, self.tr("Date created", "Erstellungsdatum")),
+            (Sort::Custom, self.tr("Custom order (as dragged)", "Eigene Reihenfolge (wie gezogen)")),
+        ];
+        let resp = resp.on_hover_text(self.tr("Sort the notes", "Notizen sortieren"));
+        let mut picked = None;
+        egui::Popup::menu(&resp).show(|ui| {
+            ui.set_min_width(200.0);
+            for (s, name) in names {
+                // Custom order needs dragging, which a profile can switch off.
+                if s == Sort::Custom && !f.order {
+                    continue;
+                }
+                if ui.add(egui::Button::selectable(now == s, name)).clicked() {
+                    picked = Some(s);
+                    ui.close();
+                }
+            }
+        });
+        if let Some(s) = picked {
+            self.count("sort_notes", false);
+            if s != now {
+                self.display.set_sort(&key, s);
+                self.save_display();
+            }
+        }
+    }
+
     fn pages(&mut self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
         let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
         egui::Panel::left("pages").default_size(220.0 + 96.0) // one inch (96 points) wider than before
            .frame(egui::Frame::new().fill(LIST_BG)).show(root, |ui| {
             ui.add_space(6.0);
-            let add = helpui::mark("notes.add", add_row(ui, self.tr("Add note", "Notiz hinzufügen")));
+            let add = helpui::mark("notes.add", add_row_w(ui, self.tr("Add note", "Notiz hinzufügen"), ui.available_width() - SORT_W));
+            self.sort_button(ui, add.rect);
             let tip = format!(
                 "{} ({})",
                 self.tr("A new note with a landscape A4 page, for typing and drawing. Right-click: an upright A4 note, a canvas, or import a PDF", "Eine neue Notiz mit einer A4-Seite im Querformat, zum Tippen und Zeichnen. Rechtsklick: A4 hochkant, Leinwand oder PDF importieren"),
@@ -2755,15 +2798,22 @@ impl App {
         }
     }
 
-    /// Double-click on the title above the note's content: renamed right there.
+    /// A note's name edited in the title above its content, as in OneNote: no box, the name at
+    /// its place and size, selected in grey, the line under it kept (INTENTIONS 87).
     fn heading_rename(&mut self, ctx: &egui::Context) {
-        let Some(rect) = self.title_rect else { return };
-        if !self.renaming.as_ref().is_some_and(|r| r.heading) {
+        let Some(tr) = self.title_rect else { return };
+        let Some(r) = self.renaming.as_ref() else { return };
+        // Waits for the note to open; the title shown must be this note's.
+        if !r.heading || !self.open.as_ref().is_some_and(|s| s.path == r.path) {
             return;
         }
-        let size = (26.0 * self.view.zoom).clamp(12.0, 60.0);
+        let (rect, size) = heading_field(tr, self.view.zoom);
         egui::Area::new(egui::Id::unique("heading-rename")).fixed_pos(rect.min).order(egui::Order::Foreground).show(ctx, |ui| {
-            self.rename_field(ui, rect, size);
+            let v = &mut ui.style_mut().visuals;
+            v.selection.bg_fill = HEADING_SELECTED;
+            v.selection.stroke = Stroke::new(1.0, Color32::from_gray(40));
+            v.text_cursor.stroke = Stroke::new(1.5, Color32::from_gray(40));
+            self.rename_edit(ui, rect, size, false, Color32::from_gray(40));
         });
     }
 
@@ -2855,8 +2905,19 @@ impl App {
         self.lib_redo = redo;
     }
 
+    /// A folder is renamed in its list row; a note, as in OneNote, in the title above its
+    /// content: it opens if it isn't open, the page scrolls up to the title, and the notes list
+    /// stays as it was (INTENTIONS 87).
     fn start_rename(&mut self, path: PathBuf, folder: bool, name: &str) {
-        self.renaming = Some(Renaming { path, folder, heading: false, text: name.to_string(), focus: true });
+        let heading = renames_in_heading(folder);
+        if heading {
+            if self.open.as_ref().is_some_and(|s| s.path == path) {
+                self.view.to_start();
+            } else if self.selected.as_ref() != Some(&path) {
+                self.pending_select = Some(path.clone());
+            }
+        }
+        self.renaming = Some(Renaming { path, folder, heading, text: name.to_string(), focus: true });
     }
 
     /// The name being edited, in place of its row: Enter renames, Escape leaves it as it was.
@@ -2876,20 +2937,21 @@ impl App {
                 w.corner_radius = egui::CornerRadius::ZERO;
             }
             v.widgets.inactive.bg_stroke = Stroke::NONE;
-            self.rename_edit(ui, rect.shrink2(Vec2::new(3.0, 1.0)), 14.0, false);
+            self.rename_edit(ui, rect.shrink2(Vec2::new(3.0, 1.0)), 14.0, false, LIST_TEXT);
         });
     }
 
-    fn rename_field(&mut self, ui: &mut egui::Ui, rect: Rect, size: f32) {
-        self.rename_edit(ui, rect, size, true);
-    }
-
-    fn rename_edit(&mut self, ui: &mut egui::Ui, rect: Rect, size: f32, frame: bool) {
+    fn rename_edit(&mut self, ui: &mut egui::Ui, rect: Rect, size: f32, frame: bool, ink: Color32) {
         let Some(r) = self.renaming.as_mut() else { return };
-        let edit = egui::TextEdit::singleline(&mut r.text).font(FontId::proportional(size)).text_color(LIST_TEXT);
+        let edit = egui::TextEdit::singleline(&mut r.text).font(FontId::proportional(size)).text_color(ink);
         let edit = if frame { edit } else { edit.frame(egui::Frame::NONE).margin(egui::Margin::symmetric(0, 0)) };
         let resp = ui.put(rect, edit);
-        if std::mem::take(&mut r.focus) {
+        // Not in the frame of a click elsewhere (a double-click on a notes row renames in the
+        // title): egui would take the focus away again at once.
+        let clicking = ui.input(|i| i.pointer.any_pressed() || i.pointer.any_released());
+        if r.focus && clicking {
+            ui.ctx().request_repaint();
+        } else if std::mem::take(&mut r.focus) {
             resp.request_focus();
             // Select the whole name, ready to be typed over.
             if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), resp.id) {
@@ -3168,7 +3230,7 @@ impl App {
             // Title and date, the way OneNote heads a page.
             {
                 let title = shown.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                let tr = Rect::from_min_size(origin + Vec2::new(-6.0 * z, 14.0 * z), Vec2::new((600.0 * z).min(area.max.x - origin.x - 8.0).max(120.0), 42.0 * z));
+                let tr = title_rect_at(origin, z, area.max.x);
                 self.title_rect = Some(tr);
                 if resp.double_clicked() && resp.interact_pointer_pos().is_some_and(|p| tr.contains(p)) {
                     self.renaming = Some(Renaming { path: shown.path.clone(), folder: false, heading: true, text: title.clone(), focus: true });
@@ -3726,7 +3788,27 @@ const LIST_TEXT: Color32 = Color32::from_gray(0x33);
 const LIST_LINE: Color32 = Color32::from_gray(0xe0);
 
 fn add_row(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    add_row_w(ui, text, ui.available_width())
+}
+
+/// The width of the sort button beside "Add note".
+const SORT_W: f32 = 36.0;
+
+/// OneNote's sort icon: an arrow down beside lines growing shorter.
+fn sort_icon(p: &egui::Painter, c: Pos2, ink: Color32) {
+    let s = Stroke::new(1.3, ink);
+    let x = c.x - 5.0;
+    p.line_segment([Pos2::new(x, c.y - 7.0), Pos2::new(x, c.y + 7.0)], s);
+    p.line_segment([Pos2::new(x - 3.0, c.y + 4.0), Pos2::new(x, c.y + 7.0)], s);
+    p.line_segment([Pos2::new(x + 3.0, c.y + 4.0), Pos2::new(x, c.y + 7.0)], s);
+    for (k, w) in [10.0f32, 7.0, 4.0].into_iter().enumerate() {
+        let y = c.y - 6.0 + 5.0 * k as f32;
+        p.line_segment([Pos2::new(c.x - 1.0, y), Pos2::new(c.x - 1.0 + w, y)], s);
+    }
+}
+
+fn add_row_w(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width.max(60.0), 34.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
     }
@@ -3843,6 +3925,28 @@ fn template_id(t: &Arc<crate::template::Template>, spec: &crate::template::PageS
 /// [text] at [pos], [size] points, wrapped at [wrap]. While [zooming] it is laid out at one of a few
 /// sizes and scaled to [size], so the font atlas is not filled anew every frame (see zoomtext.rs).
 #[allow(clippy::too_many_arguments)]
+/// Where the title above a note's content is: [origin] is the content's top left at zoom [z],
+/// [right] the right edge of the page area.
+fn title_rect_at(origin: Pos2, z: f32, right: f32) -> Rect {
+    Rect::from_min_size(origin + Vec2::new(-6.0 * z, 14.0 * z), Vec2::new((600.0 * z).min(right - origin.x - 8.0).max(120.0), 42.0 * z))
+}
+
+/// The name field over the title [tr] at zoom [z]: its rect, at the drawn title's place, and the
+/// title's text size.
+fn heading_field(tr: Rect, z: f32) -> (Rect, f32) {
+    let size = 26.0 * z;
+    let min = tr.min + Vec2::new(6.0 * z, 8.0 * z);
+    (Rect::from_min_size(min, Vec2::new((tr.max.x - min.x).max(60.0), size * 1.4)), size)
+}
+
+/// Whether a rename happens in the title above the content (notes) or in the list row (folders).
+fn renames_in_heading(folder: bool) -> bool {
+    !folder
+}
+
+/// The selection while a note's title is renamed: OneNote's grey.
+const HEADING_SELECTED: Color32 = Color32::from_rgb(0xcc, 0xcc, 0xcc);
+
 fn zoom_text(painter: &egui::Painter, pos: Pos2, text: String, mono: bool, size: f32, c: Color32, wrap: f32, zooming: bool) {
     let q = crate::zoomtext::layout_size(size, zooming);
     let font = if mono { FontId::monospace(q) } else { FontId::proportional(q) };
@@ -6327,4 +6431,31 @@ fn box_vim_keys(ctx: &egui::Context, id: egui::Id, text: &mut String, vim: &mut 
         state.store(ctx, id);
     }
     leave
+}
+
+#[cfg(test)]
+mod heading_rename_tests {
+    use super::*;
+
+    /// The title's name field sits where the title is drawn, at the title's size, so renaming
+    /// shows the name in place, only selected (INTENTIONS 87).
+    #[test]
+    fn the_heading_name_field_starts_where_the_title_is_drawn() {
+        for z in [0.5f32, 1.0, 1.7] {
+            let origin = Pos2::new(100.0, 40.0);
+            let tr = title_rect_at(origin, z, 2000.0);
+            let (field, size) = heading_field(tr, z);
+            let drawn = origin + Vec2::new(0.0, 22.0 * z);
+            assert!((field.min - drawn).length() < 0.01, "zoom {z}: field at {:?}, title at {drawn:?}", field.min);
+            assert_eq!(size, 26.0 * z);
+            assert!(field.height() >= size, "the name fits");
+        }
+    }
+
+    /// Notes are renamed in the title above the content, folders in their list row.
+    #[test]
+    fn notes_are_renamed_in_the_heading_folders_in_the_list() {
+        assert!(renames_in_heading(false));
+        assert!(!renames_in_heading(true));
+    }
 }

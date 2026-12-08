@@ -1898,3 +1898,32 @@ the direction, not current work.
   the name at its place in the row and selected in light blue, the row behind it unshaded; the
   colour mark of a folder stays beside it. Renaming the title above a note is unchanged.
 
+
+## 87. A note is renamed in its title, as in OneNote (Dec 8)
+
+- **Request** (Dec 8): a screenshot of OneNote: "in onenote also renaming a page doesnt
+  highlight the note name in the note tab but in the content tab can you make this aspect more
+  similar to onenote? (dont highlight the note name in the note tab while renaming but in the
+  content tab)".
+- **Change (awaiting the owner's test)**: every rename of a note (double-click on its row, right
+  click → Rename, F2, ciw) edits the title above its content: no box, the name at its place and
+  size, selected in OneNote's grey, the line under it kept. A note not open yet opens first; the
+  page scrolls up to the title. The note's row in the list stays as it is (shaded, unchanged).
+  Folders are still renamed in their row (INTENTIONS 86). Enter renames, Escape leaves it.
+  Checked live with a double-click on a row and with F2.
+
+## 88. A sort button above the notes list (Dec 8)
+
+- **Request** (Dec 8): "also use a sorting icon that can be clicked like in this screenshot …
+  when the sorting icon is left clicked you can choose between alphabetical or createdtime or
+  custom order. It automatically switches to custom order when dragdropping notes".
+- **Change (awaiting the owner's test)**: right of "Add note" a sort icon (an arrow down beside
+  lines growing shorter). A click opens: Alphabetical, Date created, Custom order (as dragged);
+  the current one is marked. Each folder keeps its own choice, in
+  `.onecoat/note-display-order.json` under "sort" (follows folder renames); the default is
+  custom order. Alphabetical ignores case; alphabetical and by date show the notes on one level.
+  Dragging a note (or indenting it with Tab/h/l) in a folder sorted another way switches it to
+  custom order, starting from the order shown; the custom order kept before is replaced then.
+  Choosing custom order again without dragging brings back the one kept, subnotes and all.
+  With "Sort notes by dragging" switched off (Rentner) custom order is not offered and the notes
+  are as made unless alphabetical is picked. (`noteorder::Sort`, tested.)

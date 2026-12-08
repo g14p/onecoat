@@ -94,6 +94,7 @@ pub const WRITTEN: &[Written] = &[
       None, "R notes.add > L add.import_pdf"),
     w("new_note", "Adding a new note (A4 landscape)", "Eine neue Notiz anlegen (A4 quer)", "add create note page", NONE, Some(Action::NewNote), "L notes.add"),
     w("new_note_upright", "Adding a new note with an upright A4 page", "Eine neue Notiz mit A4 hochkant anlegen", "portrait upright hochformat hochkant note", NONE, None, "R notes.add > L add.upright"),
+    w("sort_notes_by", "Sorting the notes alphabetically, by date created or in your own order", "Die Notizen alphabetisch, nach Erstellungsdatum oder in eigener Reihenfolge sortieren", "sort alphabetical alphabetisch abc date datum created erstellt sortieren button", NONE, None, "L notes.sort"),
     w("new_canvas", "Adding a canvas (drawing without typed text)", "Eine Leinwand anlegen (zeichnen ohne getippten Text)", "canvas whiteboard leinwand infinite drawing", NONE, None, "R notes.add > L add.canvas"),
     w("new_folder", "Adding a new folder (OneNote: a section)", "Einen neuen Ordner anlegen (OneNote: ein Abschnitt)", "folder section notebook", ("New folders go to the vault's top.", "Neue Ordner kommen nach oben in den Tresor."), Some(Action::NewFolder), "L folders.add"),
     w("rename_note", "Renaming a note", "Eine Notiz umbenennen", "rename name title note", ("Or double-click its title above the page.", "Oder den Titel über der Seite doppelt anklicken."), None, "R notes.row > L note.rename"),
@@ -147,7 +148,7 @@ pub const TARGETS: &[&str] = &[
     "view.zoom_out", "view.zoom_in", "view.zoom_reset", "view.fullscreen", "view.sidebar",
     "newhere.customize", "newhere.print", "newhere.export", "newhere.import",
     "folders.add", "folders.row", "folder.rename", "folder.colour", "folder.paste", "folder.delete",
-    "notes.add", "add.upright", "add.canvas", "add.import_pdf",
+    "notes.add", "notes.sort", "add.upright", "add.canvas", "add.import_pdf",
     "notes.row", "notes.second", "note.rename", "note.copy", "note.cut", "note.subnote", "note.delete",
     "top.live", "live.smart", "rail.find", "settings.search",
 ];

@@ -54,6 +54,33 @@ impl Features {
     pub const ALL: Features = Features { order: true, subnotes: true };
 }
 
+/// How a folder's notes are listed: chosen with the sort button above the list (INTENTIONS 88).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sort {
+    /// As dragged and indented (subnotes too).
+    Custom,
+    /// By name, whatever the case; on one level.
+    Name,
+    /// As made, oldest first; on one level.
+    Created,
+}
+
+impl Sort {
+    pub const ALL: [Sort; 3] = [Sort::Name, Sort::Created, Sort::Custom];
+
+    fn word(self) -> &'static str {
+        match self {
+            Sort::Custom => "custom",
+            Sort::Name => "name",
+            Sort::Created => "created",
+        }
+    }
+
+    fn of_word(w: &str) -> Option<Sort> {
+        Sort::ALL.into_iter().find(|s| s.word() == w)
+    }
+}
+
 /// A row of the notes list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shown {
@@ -75,6 +102,8 @@ pub struct DisplayOrder {
     /// The order of the folders in each folder (by name; "" is the vault's top), once one was
     /// dragged (INTENTIONS 84). Folders not in it come after, as the vault lists them.
     folder_order: BTreeMap<String, Vec<String>>,
+    /// Each folder's sort, once one was picked (INTENTIONS 88).
+    sorts: BTreeMap<String, Sort>,
 }
 
 fn file_name(p: &Path) -> String {
@@ -124,7 +153,12 @@ impl DisplayOrder {
                     .collect()
             })
             .unwrap_or_default();
-        let Some(m) = v.get("folders").and_then(Value::as_object) else { return DisplayOrder { folders, folder_order } };
+        let sorts = v
+            .get("sort")
+            .and_then(Value::as_object)
+            .map(|m| m.iter().filter_map(|(k, w)| Some((k.clone(), Sort::of_word(w.as_str()?)?))).collect())
+            .unwrap_or_default();
+        let Some(m) = v.get("folders").and_then(Value::as_object) else { return DisplayOrder { folders, folder_order, sorts } };
         for (k, list) in m {
             let entries: Vec<Entry> = list
                 .get("notes")
@@ -147,7 +181,7 @@ impl DisplayOrder {
                 folders.insert(k.clone(), entries);
             }
         }
-        DisplayOrder { folders, folder_order }
+        DisplayOrder { folders, folder_order, sorts }
     }
 
     pub fn to_json(&self) -> Value {
@@ -182,6 +216,10 @@ impl DisplayOrder {
         if !self.folder_order.is_empty() {
             v["folder_order"] = json!(self.folder_order);
         }
+        if !self.sorts.is_empty() {
+            let m: serde_json::Map<String, Value> = self.sorts.iter().map(|(k, s)| (k.clone(), json!(s.word()))).collect();
+            v["sort"] = Value::Object(m);
+        }
         v
     }
 
@@ -203,7 +241,33 @@ impl DisplayOrder {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.folders.is_empty() && self.folder_order.is_empty()
+        self.folders.is_empty() && self.folder_order.is_empty() && self.sorts.is_empty()
+    }
+
+    /// How folder [key]'s notes are listed: the sort picked for it, else as dragged; with
+    /// dragging switched off ([Features::order]) as made instead of as dragged.
+    pub fn sort_of(&self, key: &str, f: Features) -> Sort {
+        match self.sorts.get(key).copied() {
+            Some(Sort::Custom) | None if !f.order => Sort::Created,
+            Some(s) => s,
+            None => Sort::Custom,
+        }
+    }
+
+    pub fn set_sort(&mut self, key: &str, sort: Sort) {
+        self.sorts.insert(key.to_string(), sort);
+    }
+
+    /// Before a drag or an indent in a folder sorted by name or time: its custom order becomes
+    /// the one shown, on one level, and the folder is sorted as dragged from then on.
+    fn make_custom(&mut self, key: &str, notes: &[NoteRef], now: i64) {
+        let f = Features::ALL;
+        if self.sort_of(key, f) == Sort::Custom {
+            return;
+        }
+        let rows: Vec<(usize, u8, bool)> = self.arrange(key, notes, f).iter().map(|s| (s.note, 0, false)).collect();
+        self.store(key, notes, &rows, now);
+        self.sorts.insert(key.to_string(), Sort::Custom);
     }
 
     /// The order to show the folders [names] (as the vault lists them) of the folder [parent]
@@ -273,12 +337,22 @@ impl DisplayOrder {
 
     /// The rows of the notes list for the notes [notes] (as made, oldest first) of folder [key].
     pub fn arrange(&self, key: &str, notes: &[NoteRef], f: Features) -> Vec<Shown> {
+        let sort = self.sort_of(key, f);
+        // By name, or by time when picked, on one level; with dragging switched off notes are
+        // as made with their subnotes, as before there was a sort button.
+        self.arrange_as(key, notes, f, sort, f.order && sort != Sort::Custom)
+    }
+
+    fn arrange_as(&self, key: &str, notes: &[NoteRef], f: Features, sort: Sort, flat: bool) -> Vec<Shown> {
         let m = self.matches(key, notes);
         let entries = self.folders.get(key);
         let entry = |i: usize| m[i].and_then(|j| entries.and_then(|e| e.get(j)));
         // The order: the entries' (the notes they are), then notes they do not name, as made.
         let mut order: Vec<usize> = Vec::with_capacity(notes.len());
-        if f.order {
+        if sort == Sort::Name {
+            order.extend(0..notes.len());
+            order.sort_by(|&a, &b| notes[a].title.to_lowercase().cmp(&notes[b].title.to_lowercase()).then(a.cmp(&b)));
+        } else if sort == Sort::Custom {
             let mut by_entry: Vec<(usize, usize)> = m.iter().enumerate().filter_map(|(i, j)| j.map(|j| (j, i))).collect();
             by_entry.sort();
             order.extend(by_entry.into_iter().map(|(_, i)| i));
@@ -286,9 +360,10 @@ impl DisplayOrder {
         } else {
             order.extend(0..notes.len());
         }
-        let mut levels: Vec<u8> = order.iter().map(|&i| if f.subnotes { entry(i).map_or(0, |e| e.level) } else { 0 }).collect();
+        let custom = !flat;
+        let mut levels: Vec<u8> = order.iter().map(|&i| if f.subnotes && custom { entry(i).map_or(0, |e| e.level) } else { 0 }).collect();
         tidy_levels(&mut levels);
-        let mut shown: Vec<Shown> = order.iter().zip(&levels).map(|(&i, &level)| Shown { note: i, level, parent: false, collapsed: f.subnotes && entry(i).is_some_and(|e| e.collapsed), hidden: false }).collect();
+        let mut shown: Vec<Shown> = order.iter().zip(&levels).map(|(&i, &level)| Shown { note: i, level, parent: false, collapsed: f.subnotes && custom && entry(i).is_some_and(|e| e.collapsed), hidden: false }).collect();
         for k in 0..shown.len() {
             shown[k].parent = shown.get(k + 1).is_some_and(|n| n.level > shown[k].level);
             if !shown[k].parent {
@@ -349,7 +424,8 @@ impl DisplayOrder {
 
     /// Every note of folder [key] as rows with their real levels (whatever is switched off).
     fn rows(&self, key: &str, notes: &[NoteRef], order: bool) -> Vec<Shown> {
-        self.arrange(key, notes, Features { order, subnotes: true })
+        // The stored order, whatever sort is shown (drags and indents switch to it first).
+        self.arrange_as(key, notes, Features { order, subnotes: true }, if order { Sort::Custom } else { Sort::Created }, false)
     }
 
     /// Bring folder [key]'s entries up to date with its notes: renamed notes get their new name,
@@ -368,6 +444,9 @@ impl DisplayOrder {
     /// The note in row [from] (with its subnotes, when subnotes are on) dragged to before row
     /// [to] (`rows.len()`: the end), rows as [arrange] gives them with [f]. Whether it moved.
     pub fn drag(&mut self, key: &str, notes: &[NoteRef], f: Features, from: usize, to: usize, now: i64) -> bool {
+        if f.order {
+            self.make_custom(key, notes, now);
+        }
         let rows = self.rows(key, notes, f.order);
         if from >= rows.len() || to > rows.len() {
             return false;
@@ -401,6 +480,9 @@ impl DisplayOrder {
     /// Rows [which] one level deeper ([more]) or higher; none deeper than one under the row above.
     /// Whether any changed.
     pub fn indent(&mut self, key: &str, notes: &[NoteRef], order: bool, which: &[usize], more: bool, now: i64) -> bool {
+        if order {
+            self.make_custom(key, notes, now);
+        }
         let rows = self.rows(key, notes, order);
         let mut levels: Vec<u8> = rows.iter().map(|s| s.level).collect();
         let before = levels.clone();
@@ -455,6 +537,12 @@ impl DisplayOrder {
         for k in keys {
             if let Some(v) = self.folder_order.remove(&k) {
                 self.folder_order.insert(format!("{new}{}", &k[old.len()..]), v);
+            }
+        }
+        let keys: Vec<String> = self.sorts.keys().filter(|k| *k == old || k.starts_with(&format!("{old}/"))).cloned().collect();
+        for k in keys {
+            if let Some(v) = self.sorts.remove(&k) {
+                self.sorts.insert(format!("{new}{}", &k[old.len()..]), v);
             }
         }
         // Its own place among the folders beside it.

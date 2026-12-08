@@ -373,3 +373,74 @@ fn a_subfolder_moved_to_the_top_comes_right_after_the_folder_it_was_in() {
     o.folder_moved_up(&names(&["Bio", "Chemie", "Mathe"]), "Chemie", "Organik");
     assert_eq!(folders_shown(&o, "", &["Bio", "Chemie", "Mathe", "Organik"]), ["Bio", "Chemie", "Organik", "Mathe"]);
 }
+
+// The sort button above the notes list (INTENTIONS 88): by name, as made, or as dragged.
+
+use onecoat_viewer::noteorder::Sort;
+
+fn zyx() -> Vec<NoteRef> {
+    notes(&[("beta", Some(1)), ("Alpha", Some(2)), ("delta", Some(3)), ("Gamma", Some(4))])
+}
+
+#[test]
+fn a_folder_sorts_as_dragged_until_another_sort_is_picked() {
+    let n = zyx();
+    let mut o = DisplayOrder::default();
+    assert_eq!(o.sort_of("F", Features::ALL), Sort::Custom);
+    assert_eq!(o.sort_of("F", Features { order: false, subnotes: true }), Sort::Created, "dragging switched off: as made");
+    o.drag("F", &n, Features::ALL, 3, 0, NOW);
+    o.set_sort("F", Sort::Name);
+    assert_eq!(all(&o, &n), ["Alpha", "beta", "delta", "Gamma"], "by name, whatever the case");
+    o.set_sort("F", Sort::Created);
+    assert_eq!(all(&o, &n), ["beta", "Alpha", "delta", "Gamma"]);
+    o.set_sort("F", Sort::Custom);
+    assert_eq!(all(&o, &n), ["Gamma", "beta", "Alpha", "delta"], "the dragged order is kept meanwhile");
+    assert_eq!(o.sort_of("G", Features::ALL), Sort::Custom, "each folder has its own");
+}
+
+#[test]
+fn sorted_by_name_or_time_the_notes_are_on_one_level() {
+    let n = zyx();
+    let mut o = DisplayOrder::default();
+    o.indent("F", &n, true, &[1], true, NOW);
+    assert_eq!(all(&o, &n), ["beta", "Alpha/1", "delta", "Gamma"]);
+    o.set_sort("F", Sort::Name);
+    assert_eq!(all(&o, &n), ["Alpha", "beta", "delta", "Gamma"]);
+    o.set_sort("F", Sort::Custom);
+    assert_eq!(all(&o, &n), ["beta", "Alpha/1", "delta", "Gamma"], "back: subnotes as they were");
+}
+
+#[test]
+fn dragging_a_note_switches_to_the_custom_order_starting_from_the_one_shown() {
+    let n = zyx();
+    let mut o = DisplayOrder::default();
+    o.set_sort("F", Sort::Name);
+    assert!(o.drag("F", &n, Features::ALL, 3, 0, NOW), "Gamma to the top");
+    assert_eq!(o.sort_of("F", Features::ALL), Sort::Custom);
+    assert_eq!(all(&o, &n), ["Gamma", "Alpha", "beta", "delta"]);
+}
+
+#[test]
+fn indenting_a_note_switches_to_the_custom_order_too() {
+    let n = zyx();
+    let mut o = DisplayOrder::default();
+    o.set_sort("F", Sort::Name);
+    assert!(o.indent("F", &n, true, &[1], true, NOW));
+    assert_eq!(o.sort_of("F", Features::ALL), Sort::Custom);
+    assert_eq!(all(&o, &n), ["Alpha", "beta/1", "delta", "Gamma"]);
+}
+
+#[test]
+fn the_sort_is_kept_in_the_note_order_file_and_follows_renames() {
+    let mut o = DisplayOrder::default();
+    o.set_sort("F", Sort::Name);
+    o.set_sort("F/Sub", Sort::Created);
+    let back = DisplayOrder::from_json(&o.to_json());
+    assert_eq!(back, o);
+    assert_eq!(o.to_json()["sort"]["F"], "name");
+    let mut r = back;
+    r.folder_renamed("F", "H");
+    assert_eq!(r.sort_of("H", Features::ALL), Sort::Name);
+    assert_eq!(r.sort_of("H/Sub", Features::ALL), Sort::Created);
+    assert_eq!(r.sort_of("F", Features::ALL), Sort::Custom);
+}
