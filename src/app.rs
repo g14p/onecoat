@@ -595,6 +595,8 @@ fn debug() -> bool {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, o: Options) -> App {
         cc.egui_ctx.set_visuals(egui::Visuals::light());
+        // The line between the lists (and menu separators) as light as OneNote's.
+        cc.egui_ctx.all_styles_mut(|s| s.visuals.widgets.noninteractive.bg_stroke.color = LIST_LINE);
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let changed = Arc::new(AtomicBool::new(false));
         let watch = o.chosen.then(|| Self::watcher(&cc.egui_ctx, &o.root, o.mode, o.poll, &changed));
@@ -1740,7 +1742,7 @@ impl App {
 
     fn folders(&mut self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
-        egui::Panel::left("folders").default_size(230.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xe9, 0xe8, 0xe7))).show(root, |ui| {
+        egui::Panel::left("folders").default_size(230.0).frame(egui::Frame::new().fill(LIST_BG)).show(root, |ui| {
             ui.add_space(6.0);
             let add = helpui::mark("folders.add", add_row(ui, self.tr("Add folder", "Ordner hinzufügen")));
             if add.on_hover_text(format!("{} ({})", self.tr("A new folder in the vault (OneNote: a section)", "Ein neuer Ordner im Tresor (OneNote: ein Abschnitt)"), self.settings.binding(Action::NewFolder).label())).clicked() {
@@ -1773,9 +1775,9 @@ impl App {
                         resp = helpui::mark("folders.row", resp);
                     }
                     if sel {
-                        ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(0xf8, 0xf7, 0xf6));
+                        ui.painter().rect_filled(rect, 0.0, LIST_SHOWN);
                     } else if resp.hovered() {
-                        ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
+                        ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
                     }
                     let bar = col.map(color).unwrap_or(Color32::from_gray(180));
                     let indent = 14.0 + 14.0 * depth.saturating_sub(1) as f32;
@@ -1791,7 +1793,7 @@ impl App {
                         continue;
                     }
                     // Only the name: the notes it holds show in the list beside it (INTENTIONS 56).
-                    ui.painter().text(rect.left_center() + Vec2::new(indent, 0.0), egui::Align2::LEFT_CENTER, &name, FontId::proportional(14.0), if sel { Color32::BLACK } else { Color32::from_gray(50) });
+                    ui.painter().text(rect.left_center() + Vec2::new(indent, 0.0), egui::Align2::LEFT_CENTER, &name, FontId::proportional(14.0), LIST_TEXT);
                     if depth == 0 && !clip.0.is_empty() {
                         resp.context_menu(|ui| {
                             if ui.button(self.paste_label(clip.0.len())).clicked() {
@@ -1912,7 +1914,7 @@ impl App {
         let ctx = &root.ctx().clone();
         let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
         egui::Panel::left("pages").default_size(220.0 + 96.0) // one inch (96 points) wider than before
-           .frame(egui::Frame::new().fill(Color32::from_rgb(0xf8, 0xf7, 0xf6))).show(root, |ui| {
+           .frame(egui::Frame::new().fill(LIST_BG)).show(root, |ui| {
             ui.add_space(6.0);
             let add = helpui::mark("notes.add", add_row(ui, self.tr("Add note", "Notiz hinzufügen")));
             let tip = format!(
@@ -1988,12 +1990,11 @@ impl App {
                     }
                     placed.push((i, rect));
                     if marked || shown {
-                        // Picked or shown: a darker grey, darker still while the list has the
+                        // Picked or shown: OneNote's grey, a little darker while the list has the
                         // keyboard; no bar before it, which would make it look like a folder.
-                        let g = if !marked { 0xe6 } else if self.list_focus { 0xd2 } else { 0xde };
-                        ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(g, g - 2, g - 4));
+                        ui.painter().rect_filled(rect, 0.0, if marked && self.list_focus { LIST_FOCUSED } else { LIST_SHOWN });
                     } else if resp.hovered() {
-                        ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
+                        ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
                     }
                     let inset = 18.0 * row.level as f32;
                     let text_x = rect.left() + 14.0 + inset + if f.subnotes { 14.0 } else { 0.0 };
@@ -2019,7 +2020,7 @@ impl App {
                         }
                     }
                     let dragged = self.note_drag == Some(i);
-                    let ink = if dragged { Color32::from_gray(150) } else { Color32::from_gray(30) };
+                    let ink = if dragged { Color32::from_gray(150) } else { LIST_TEXT };
                     ui.painter().text(Pos2::new(text_x, rect.center().y), egui::Align2::LEFT_CENTER, &n.title, FontId::proportional(14.0), ink);
                     if f.order && resp.drag_started() {
                         self.note_drag = Some(i);
@@ -3285,10 +3286,20 @@ fn swatch_row(ui: &mut egui::Ui, c: Color32, text: &str, on: bool) -> egui::Resp
 }
 
 /// A "+ Add …" row at the top of a list, in the accent colour.
+/// The folder and note lists in OneNote's greys (INTENTIONS 74): the lists' ground, the shown
+/// row, the picked rows while the list has the keyboard, a row under the pointer, the names,
+/// and the line between the lists.
+const LIST_BG: Color32 = Color32::from_gray(0xfa);
+const LIST_SHOWN: Color32 = Color32::from_gray(0xe6);
+const LIST_FOCUSED: Color32 = Color32::from_gray(0xdc);
+const LIST_HOVER: Color32 = Color32::from_gray(0xf0);
+const LIST_TEXT: Color32 = Color32::from_gray(0x33);
+const LIST_LINE: Color32 = Color32::from_gray(0xe0);
+
 fn add_row(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
+        ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
     }
     let c = rect.left_center() + Vec2::new(20.0, 0.0);
     let stroke = Stroke::new(1.6, ACCENT);
@@ -4947,7 +4958,7 @@ impl App {
         let mut open: Option<crate::finder::Hit> = None;
         let mut close = false;
         let Some(find) = self.find.as_mut() else { return };
-        egui::Panel::left("find").default_size(360.0).frame(egui::Frame::new().fill(Color32::from_rgb(0xf8, 0xf7, 0xf6)).inner_margin(egui::Margin::symmetric(10, 10))).show(root, |ui| {
+        egui::Panel::left("find").default_size(360.0).frame(egui::Frame::new().fill(LIST_BG).inner_margin(egui::Margin::symmetric(10, 10))).show(root, |ui| {
             let r = ui.add(egui::TextEdit::singleline(&mut find.text).hint_text(hint).desired_width(f32::INFINITY).font(FontId::proportional(15.0)));
             if std::mem::take(&mut find.focus) {
                 r.request_focus();

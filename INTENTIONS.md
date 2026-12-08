@@ -1684,3 +1684,13 @@ the direction, not current work.
   the click), the last button stays lit 2 s; with the Rentner profile 2 s and 4 s
   (`howto::Pace`, tested). Replaces the 0.6 s and 1 s of 71.
 
+## 74. The folder and note lists in OneNote's greys (Dec 8)
+
+- **Request** (Dec 8): "this is how onenote does the grey tones in the notes and folder tab. Can
+  you adapt the grey tones to that?" (a screenshot of OneNote's lists)
+- **Change (awaiting the owner's test)**, measured from the screenshot: both lists on #FAFAFA
+  (the folder list was a darker #E9E8E7), the shown folder and the shown or picked notes
+  #E6E6E6 (picked notes while the list has the keyboard a little darker, #DCDCDC), a row under
+  the pointer #F0F0F0, names #333333, the line between the lists (and menu separators) #E0E0E0.
+  The colours are together as `LIST_*` in `src/app.rs`.
+
