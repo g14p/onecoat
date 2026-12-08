@@ -1750,3 +1750,14 @@ the direction, not current work.
   zooming. Checked live: a 200-page PDF of 2,500 lines a page, after 6 s of rest, showed each
   of 8 pages paged with J within a quarter second, never "Rendering PDF page…".
 
+## 79. A note dropped among subnotes becomes one (Dec 8)
+
+- **Request** (Dec 8): "A thing that has yet to be done: in the notes tab dragging a non
+  indented note below a note that has indented sub notes makes the dragged note also a subnote"
+- **Change (awaiting the owner's test)**: a dragged note takes the level of the row it is
+  dropped before, which is the level the purple drop line is drawn at. Dropped right below a
+  note with subnotes (or between its subnotes), it becomes a subnote there too; dropped below
+  the last subnote, it stays a note of its own. Its own subnotes move with it, one level
+  deeper or higher with it. A folded note's subnotes are skipped: dropped right below it, the
+  note goes after them (`noteorder::drag`, tested; checked live).
+

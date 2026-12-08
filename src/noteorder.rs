@@ -321,8 +321,18 @@ impl DisplayOrder {
             return false;
         }
         let mut rest: Vec<Shown> = rows.clone();
-        let block: Vec<Shown> = rest.drain(from..end).collect();
+        let mut block: Vec<Shown> = rest.drain(from..end).collect();
         let at = if to > from { to - (end - from) } else { to };
+        // The note takes the level of the row it is dropped before (where the drop line is
+        // drawn): among subnotes it is one too, below them (or at the end) a note of its own.
+        // Its subnotes move with it. (INTENTIONS 79)
+        if f.subnotes {
+            let level = rest.get(at).map_or(0, |r| r.level);
+            let shift = level as i16 - block[0].level as i16;
+            for r in &mut block {
+                r.level = (r.level as i16 + shift).clamp(0, MAX_LEVEL as i16) as u8;
+            }
+        }
         // A note dragged without its subnotes leaves them to the note above.
         rest.splice(at..at, block);
         let mut levels: Vec<u8> = rest.iter().map(|s| s.level).collect();

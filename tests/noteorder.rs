@@ -283,3 +283,38 @@ fn scanned_notes_are_listed_as_made_not_by_name() {
     let _ = Path::new("");
     let _: Option<Shown> = None;
 }
+
+#[test]
+fn a_note_dropped_among_subnotes_becomes_one_below_them_it_stays_on_top() {
+    // INTENTIONS 79: A has the subnote B. A note takes the level of the row it is dropped
+    // before (where the drop line is drawn): between A and B a subnote of A, below the group a
+    // note of its own.
+    let n = abc();
+    let fresh = || {
+        let mut o = DisplayOrder::default();
+        o.indent("F", &n, true, &[1], true, NOW);
+        o
+    };
+    let mut o = fresh();
+    assert_eq!(all(&o, &n), ["A", "B/1", "C", "D"]);
+    assert!(o.drag("F", &n, Features::ALL, 3, 1, NOW), "D right below A");
+    assert_eq!(all(&o, &n), ["A", "D/1", "B/1", "C"]);
+    let mut o = fresh();
+    assert!(o.drag("F", &n, Features::ALL, 3, 2, NOW), "D below B, the last subnote");
+    assert_eq!(all(&o, &n), ["A", "B/1", "D", "C"]);
+    let mut o = fresh();
+    assert!(o.drag("F", &n, Features::ALL, 2, 4, NOW), "C to the end");
+    assert_eq!(all(&o, &n), ["A", "B/1", "D", "C"]);
+    // A subnote dragged out to the top level is a note of its own again, its subnotes with it.
+    let mut o = fresh();
+    o.indent("F", &n, true, &[2], true, NOW);
+    o.indent("F", &n, true, &[2], true, NOW);
+    assert_eq!(all(&o, &n), ["A", "B/1", "C/2", "D"]);
+    assert!(o.drag("F", &n, Features::ALL, 1, 4, NOW), "B (with C) to the end");
+    assert_eq!(all(&o, &n), ["A", "D", "B", "C/1"]);
+    // With A folded, the row below A is C: dropped there, D goes after A's hidden subnotes.
+    let mut o = fresh();
+    o.toggle_collapsed("F", &n, true, 0, NOW);
+    assert!(o.drag("F", &n, Features::ALL, 3, 2, NOW));
+    assert_eq!(all(&o, &n), ["A", "(B/1)", "D", "C"]);
+}

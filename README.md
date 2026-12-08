@@ -125,7 +125,9 @@ drawing; its right-click menu makes an upright A4 note or a canvas, or imports a
 Notes are listed as they were made, oldest first. Two settings (Settings → Notes list, both on
 for the Winlover) make the list your own, as in OneNote: **Sort notes by dragging**, and
 **Subnotes** (Tab indents the picked notes under the note above, Shift+Tab takes them back out,
-the triangle before a note folds its subnotes away; picking a note picks its subnotes). Both
+the triangle before a note folds its subnotes away; picking a note picks its subnotes; a note
+dragged in among subnotes becomes one, dragged below them it stays a note of its own: the drop
+line shows the level it lands at). Both
 are kept in `.onecoat/note-display-order.json` at the top of the vault, which syncs with it and
 holds nothing of the notes: the `.xnote` format is not touched. Notes renamed or deleted are
 followed (a deleted note's place is kept 30 days, for Ctrl+Z).
