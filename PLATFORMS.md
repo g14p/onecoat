@@ -24,7 +24,7 @@ pure, tested logic. Then a port changes that file, not the whole app.
 
 | Where | What it assumes | macOS | Windows |
 |---|---|---|---|
-| `src/recent.rs`, `src/settings.rs` | settings in `$XDG_CONFIG_HOME/onecoat` (`~/.config/onecoat`) | `~/Library/Application Support/OneCoat` | `%APPDATA%\OneCoat` |
+| `src/recent.rs`, `src/settings.rs`, `src/usage.rs`, `src/metrics.rs` | settings, shortcut log and usage metrics in `$XDG_CONFIG_HOME/onecoat` (`~/.config/onecoat`) | `~/Library/Application Support/OneCoat` | `%APPDATA%\OneCoat` |
 | `src/sync/history.rs` | history in `$XDG_DATA_HOME/onecoat` (`~/.local/share`) | `~/Library/Application Support/OneCoat` | `%LOCALAPPDATA%\OneCoat` |
 | `src/finder.rs` | search index in `$XDG_CACHE_HOME` (`~/.cache`) | `~/Library/Caches/OneCoat` | `%LOCALAPPDATA%\OneCoat\Cache` |
 | `src/files.rs` | deleting moves to the freedesktop.org trash (`~/.local/share/Trash`) | the Finder's trash (`NSFileManager trashItemAtURL`) | the Recycle Bin (`SHFileOperation` / `IFileOperation`) |

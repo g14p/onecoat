@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 
 mod customize;
 mod settingsui;
+mod metricsui;
+use metricsui::MetricsChart;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
 const BASE: f32 = 96.0 / 150.0;
@@ -360,6 +362,10 @@ pub struct App {
     customize: Option<customize::Customize>,
     /// The log of shortcuts used (reminders).
     usage: crate::usage::Usage,
+    /// How often each OneCoat event was used, while the usage metrics are on.
+    metrics: crate::metrics::Metrics,
+    /// The usage metrics chart window is open (debug mode).
+    metrics_chart: Option<MetricsChart>,
     reminder_shown: Option<Action>,
     reminder_checked: Option<Instant>,
     settings_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
@@ -666,6 +672,8 @@ impl App {
             settings: Settings::default_file().map(|f| Settings::load(&f)).unwrap_or_default(),
             customize: None,
             usage: crate::usage::Usage::default_file().map(|f| crate::usage::Usage::load(&f)).unwrap_or_default(),
+            metrics: crate::metrics::Metrics::default_file().map(|f| crate::metrics::Metrics::load(&f)).unwrap_or_default(),
+            metrics_chart: None,
             reminder_shown: None,
             reminder_checked: None,
             settings_dialog: None,
@@ -700,6 +708,7 @@ impl App {
         if o.chosen {
             app.show_root(&cc.egui_ctx, o.open);
         }
+        app.carry_over_usage();
         if o.browse {
             app.browser = Some(Browser::at(app.root.clone()));
         }
@@ -1410,6 +1419,7 @@ impl eframe::App for App {
         self.typing_box(ctx);
         self.browser_window(ctx);
         self.settings_window(ctx);
+        self.metrics_chart_window(ctx);
         self.help_window(ctx);
         self.notice_box(ctx);
         self.palette_ui(ctx);
@@ -1452,14 +1462,17 @@ impl App {
                 ui.spacing_mut().button_padding = Vec2::new(11.0, 5.0);
                 let file_menu = ui.menu_button(file, |ui| {
                     if ui.button("Open vault…    Ctrl+O").clicked() {
+                        self.count("open_vault", false);
                         ui.close();
                         self.ask(false);
                     }
                     if ui.button("Open note…    Ctrl+Shift+O").clicked() {
+                        self.count("open_note", false);
                         ui.close();
                         self.ask(true);
                     }
                     if ui.button("Browse for a vault or note…").on_hover_text("The built-in browser (works without a desktop file dialog, e.g. in Docker)").clicked() {
+                        self.count("open_vault", false);
                         ui.close();
                         self.browser = Some(Browser::at(crate::platform::dialog_start(crate::platform::home(), &self.root)));
                     }
@@ -1468,6 +1481,7 @@ impl App {
                         ui.menu_button("Open recent", |ui| {
                             for f in recent {
                                 if ui.button(f.display().to_string()).clicked() {
+                                    self.count("open_recent", false);
                                     ui.close();
                                     self.open_folder(ctx, f);
                                 }
@@ -1475,14 +1489,17 @@ impl App {
                         });
                     });
                     if ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label())).clicked() {
+                        self.count("settings", false);
                         ui.close();
                         self.open_settings(None);
                     }
                     if ui.button(format!("Search settings…    {}", self.settings.binding(Action::Palette).label())).clicked() {
+                        self.count("palette", false);
                         ui.close();
                         self.toggle_palette();
                     }
                     if ui.button(format!("Help    {}", self.settings.binding(Action::Help).label())).clicked() {
+                        self.count("help", false);
                         ui.close();
                         self.help_open = true;
                     }
@@ -1513,6 +1530,7 @@ impl App {
                                     ui.close();
                                 }
                                 if ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label())).clicked() {
+                                    self.count("settings", false);
                                     self.open_settings(None);
                                     ui.close();
                                 }
@@ -1542,9 +1560,11 @@ impl App {
                 let can_undo = self.open.as_ref().is_some_and(|s| s.session.can_undo()) || !self.lib_undo.is_empty();
                 let can_redo = self.open.as_ref().is_some_and(|s| s.session.can_redo()) || !self.lib_redo.is_empty();
                 if self.icon_button(ui, Icon::Undo, false, can_undo, None, format!("Undo ({})", self.settings.binding(Action::Undo).label())).clicked() {
+                    self.count("undo", false);
                     self.undo_redo(true);
                 }
                 if self.icon_button(ui, Icon::Redo, false, can_redo, None, format!("Redo ({})", self.settings.binding(Action::Redo).label())).clicked() {
+                    self.count("redo", false);
                     self.undo_redo(false);
                 }
                 ribbon_gap(ui);
@@ -1559,6 +1579,7 @@ impl App {
                         for (t, icon, tip, key) in tools {
                             let tip = format!("{tip} ({})", self.settings.binding(key).label());
                             if self.icon_button(ui, icon, self.tool == t, has_note, None, tip).clicked() {
+                                self.count(key.id(), false);
                                 self.commit_typing();
                                 self.tool = t;
                             }
@@ -1573,6 +1594,7 @@ impl App {
                             let b = self.brushes[k as usize];
                             let tip = format!("{tip} ({})", self.settings.binding(key).label());
                             if self.icon_button(ui, icon, self.tool == Tool::Draw(k), has_note, Some(swatch_color(k, [b.rgba[0], b.rgba[1], b.rgba[2]])), tip).clicked() {
+                                self.count(key.id(), false);
                                 self.commit_typing();
                                 self.tool = Tool::Draw(k);
                             }
@@ -1584,6 +1606,7 @@ impl App {
                         if self.sel.is_some() {
                             ribbon_gap(ui);
                             if self.icon_button(ui, Icon::Trash, false, true, None, "Delete the selection (Delete)".into()).clicked() {
+                                self.count("delete_selection", false);
                                 self.delete_selection();
                             }
                         }
@@ -1591,6 +1614,7 @@ impl App {
                     Ribbon::Insert => {
                         let tip = format!("Insert a picture from a file ({}). You can also paste one (Ctrl+V) or drop a file onto the page", self.settings.binding(Action::InsertPicture).label());
                         if self.labelled_button(ui, Icon::Picture, self.tr("Picture", "Bild"), has_note, tip).clicked() {
+                            self.count("insert_picture", false);
                             self.ask_picture();
                         }
                         let paged = has_note && !self.open.as_ref().is_some_and(|s| s.note.canvas);
@@ -1598,10 +1622,12 @@ impl App {
                             ribbon_gap(ui);
                             let tip = format!("Insert an empty page after the one in view ({})", self.settings.binding(Action::InsertPage).label());
                             if self.labelled_button(ui, Icon::NewPage, self.tr("New page", "Neue Seite"), true, tip).clicked() {
+                                self.count("insert_page", false);
                                 self.insert_page();
                             }
                             let tip = format!("Delete the page in view ({}); Undo brings it back", self.settings.binding(Action::DeletePage).label());
                             if self.labelled_button(ui, Icon::DeletePage, self.tr("Delete page", "Seite löschen"), true, tip).clicked() {
+                                self.count("delete_page", false);
                                 self.delete_page();
                             }
                         }
@@ -1609,21 +1635,26 @@ impl App {
                     Ribbon::View => {
                         let mid = [self.canvas_rect.width() / 2.0, self.canvas_rect.height() / 2.0];
                         if self.icon_button(ui, Icon::ZoomOut, false, has_note, None, "Zoom out (Ctrl −)".into()).clicked() {
+                            self.count("zoom_out", false);
                             self.view.zoom_by(0.8, mid);
                         }
                         let pct = egui::Button::new(egui::RichText::new(format!("{:.0} %", self.view.zoom * 100.0)).size(13.0)).frame(false).min_size(Vec2::new(54.0, 32.0));
                         if ui.add_enabled(has_note, pct).on_hover_text("Back to 100 % (Ctrl 0)").clicked() {
+                            self.count("zoom_reset", false);
                             self.view.zoom_by(1.0 / self.view.zoom_target(), mid);
                         }
                         if self.icon_button(ui, Icon::ZoomIn, false, has_note, None, "Zoom in (Ctrl +, Ctrl+wheel, pinch)".into()).clicked() {
+                            self.count("zoom_in", false);
                             self.view.zoom_by(1.25, mid);
                         }
                         ribbon_gap(ui);
                         let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
                         if self.icon_button(ui, Icon::Fullscreen, full, true, None, format!("Full screen ({})", self.settings.binding(Action::Fullscreen).label())).clicked() {
+                            self.count("fullscreen", false);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
                         }
                         if self.icon_button(ui, Icon::Sidebar, self.sidebar, true, None, format!("Show or hide the folder and note lists ({})", self.settings.binding(Action::ToggleSidebar).label())).clicked() {
+                            self.count("toggle_sidebar", false);
                             self.toggle_sidebar();
                         }
                     }
@@ -1684,6 +1715,7 @@ impl App {
             ui.add_space(6.0);
             let add = add_row(ui, self.tr("Add folder", "Ordner hinzufügen"));
             if add.on_hover_text(format!("{} ({})", self.tr("A new folder in the vault (OneNote: a section)", "Ein neuer Ordner im Tresor (OneNote: ein Abschnitt)"), self.settings.binding(Action::NewFolder).label())).clicked() {
+                self.count("new_folder", false);
                 self.new_folder();
             }
             ui.add_space(4.0);
@@ -1728,6 +1760,7 @@ impl App {
                     if depth == 0 && !clip.0.is_empty() {
                         resp.context_menu(|ui| {
                             if ui.button(self.paste_label(clip.0.len())).clicked() {
+                                self.count("paste_notes", false);
                                 self.paste_notes(ctx, &clip.0, clip.1, &path);
                                 ui.close();
                             }
@@ -1740,6 +1773,7 @@ impl App {
                         }
                         resp.context_menu(|ui| {
                             if ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
+                                self.count("rename_folder", false);
                                 self.start_rename(path.clone(), true, &name);
                                 ui.close();
                             }
@@ -1750,29 +1784,34 @@ impl App {
                             ui.menu_button(self.tr("Colour", "Farbe"), |ui| {
                                 for (c, en, de) in FOLDER_COLORS {
                                     if swatch_row(ui, color(c), self.tr(en, de), col == Some(c)).clicked() {
+                                        self.count("folder_colour", false);
                                         self.color_folder(&path, Some(c));
                                         ui.close();
                                     }
                                 }
                                 ui.separator();
                                 if ui.selectable_label(col.is_none(), self.tr("No colour", "Keine Farbe")).clicked() {
+                                    self.count("folder_colour", false);
                                     self.color_folder(&path, None);
                                     ui.close();
                                 }
                             });
                             }
                             if !clip.0.is_empty() && ui.button(self.paste_label(clip.0.len())).clicked() {
+                                self.count("paste_notes", false);
                                 self.paste_notes(ctx, &clip.0, clip.1, &path);
                                 ui.close();
                             }
                             ui.separator();
                             if ui.button(self.tr("Delete", "Löschen")).clicked() {
+                                self.count("delete_folder", false);
                                 self.trash_paths(vec![path.clone()]);
                                 ui.close();
                             }
                         });
                     }
                     if resp.clicked() {
+                        self.count("show_folder", false);
                         picked = Some((path.clone(), first));
                         self.list_focus = true; // Ctrl+V right after pastes into this subfolder
                     }
@@ -1847,23 +1886,28 @@ impl App {
             );
             add.context_menu(|ui| {
                 if ui.button(self.tr("New note (A4 landscape)", "Neue Notiz (A4 quer)")).clicked() {
+                    self.count("new_note", false);
                     ui.close();
                     self.new_note(ctx, true);
                 }
                 if ui.button(self.tr("New note (A4 upright)", "Neue Notiz (A4 hochkant)")).clicked() {
+                    self.count("new_note_upright", false);
                     ui.close();
                     self.new_note(ctx, false);
                 }
                 if ui.button(self.tr("New canvas (no typed text)", "Neue Leinwand (ohne getippten Text)")).clicked() {
+                    self.count("new_canvas", false);
                     ui.close();
                     self.new_canvas(ctx);
                 }
                 if ui.button(self.tr("Import PDF…", "PDF importieren…")).clicked() {
+                    self.count("import_pdf", false);
                     ui.close();
                     self.ask_pdf();
                 }
             });
             if add.on_hover_text(tip).clicked() {
+                self.count("new_note", false);
                 self.new_note(ctx, true);
             }
             ui.add_space(4.0);
@@ -1926,6 +1970,7 @@ impl App {
                         ui.painter().add(egui::Shape::convex_polygon(pts, col, egui::Stroke::NONE));
                         let tip = if row.collapsed { self.tr("Show the subnotes", "Unterseiten zeigen") } else { self.tr("Fold the subnotes away", "Unterseiten einklappen") };
                         if hit.on_hover_text(tip).clicked() {
+                            self.count("fold_subnotes", false);
                             fold = Some(i);
                         }
                     }
@@ -1950,19 +1995,23 @@ impl App {
                     resp.context_menu(|ui| {
                         let many = picked.len() > 1;
                         if !many && ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
+                            self.count("rename_note", false);
                             self.start_rename(n.path.clone(), false, &n.title);
                             ui.close();
                         }
                         let k = if many { format!(" ({})", picked.len()) } else { String::new() };
                         if ui.button(format!("{}{k}    Ctrl+C", self.tr("Copy", "Kopieren"))).clicked() {
+                            self.count("copy_notes", false);
                             self.copy_notes(ctx, false);
                             ui.close();
                         }
                         if ui.button(format!("{}{k}    Ctrl+X", self.tr("Cut", "Ausschneiden"))).clicked() {
+                            self.count("cut_notes", false);
                             self.copy_notes(ctx, true);
                             ui.close();
                         }
                         if !clip.0.is_empty() && ui.button(format!("{}    Ctrl+V", self.paste_label(clip.0.len()))).clicked() {
+                            self.count("paste_notes", false);
                             let here = self.folder.clone();
                             self.paste_notes(ctx, &clip.0, clip.1, &here);
                             ui.close();
@@ -1971,15 +2020,18 @@ impl App {
                             ui.separator();
                         }
                         if can_in && ui.button(format!("{}    Tab", self.tr("Make subnote", "Zur Unterseite machen"))).clicked() {
+                            self.count("make_subnote", false);
                             indent = Some(true);
                             ui.close();
                         }
                         if can_out && ui.button(format!("{}    {}", self.tr("Make it less of a subnote", "Eine Ebene höher"), self.tr("Shift+Tab", "Umschalt+Tab"))).clicked() {
+                            self.count("less_subnote", false);
                             indent = Some(false);
                             ui.close();
                         }
                         ui.separator();
                         if ui.button(format!("{}{k}    {}", self.tr("Delete", "Löschen"), self.tr("Del", "Entf"))).clicked() {
+                            self.count("delete_notes", false);
                             self.delete_picked();
                             ui.close();
                         }
@@ -1991,6 +2043,7 @@ impl App {
                         (false, false) => self.tr("Double-click to rename. Ctrl+click or Shift+click picks several.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere."),
                     };
                     if resp.on_hover_text(format!("{}\n{hint}", n.path.display())).clicked() {
+                        self.count("show_note", false);
                         self.list_focus = true;
                         let how = crate::notepick::How::from(ctrl, shift);
                         self.picks.click(&list, i, how);
@@ -2040,6 +2093,7 @@ impl App {
             }
             if let Some((from, to)) = drop {
                 self.note_drag = None;
+                self.count("drag_note", false);
                 if self.display.drag(&key, &notes, f, from, to, crate::noteorder::now_ms()) {
                     self.save_display();
                 }
@@ -2228,9 +2282,16 @@ impl App {
         }
         for e in clip {
             match e {
-                egui::Event::Copy => self.copy_notes(ctx, false),
-                egui::Event::Cut => self.copy_notes(ctx, true),
+                egui::Event::Copy => {
+                    self.count("copy_notes", true);
+                    self.copy_notes(ctx, false)
+                }
+                egui::Event::Cut => {
+                    self.count("cut_notes", true);
+                    self.copy_notes(ctx, true)
+                }
                 egui::Event::Paste(text) => {
+                    self.count("paste_notes", true);
                     let paths = crate::notepick::from_clipboard(&text);
                     if paths.is_empty() {
                         self.status = self.tr("Nothing to paste here: copy notes first (Ctrl+C in the notes list)", "Hier gibt es nichts einzufügen: zuerst Notizen kopieren (Strg+C in der Notizliste)").into();
@@ -2382,6 +2443,9 @@ impl App {
 
     fn commit_rename(&mut self) {
         let Some(r) = self.renaming.take() else { return };
+        if r.heading {
+            self.count("rename_heading", false);
+        }
         let follows_open = self.open.as_ref().is_some_and(|s| s.path == r.path || (r.folder && s.path.starts_with(&r.path)));
         if follows_open {
             self.commit_typing();
@@ -3489,6 +3553,7 @@ impl App {
         for e in events {
             match e {
                 egui::Event::PasteImage(img) => {
+                    self.count("paste_picture", true);
                     let [w, h] = img.resolution();
                     let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
                     match crate::editor::png(&rgba, w as u32, h as u32) {
@@ -3497,16 +3562,24 @@ impl App {
                     }
                 }
                 egui::Event::Copy => {
+                    self.count("copy_picture", true);
                     self.copy_picture(ctx);
                 }
                 egui::Event::Cut => {
+                    self.count("cut_picture", true);
                     if self.copy_picture(ctx) {
                         self.delete_selection();
                     }
                 }
                 egui::Event::Paste(text) => match crate::editor::pasted_path(&text) {
-                    Some(p) if crate::editor::is_picture(&p) => self.insert_picture_file(&p, pointer),
-                    _ if !text.trim().is_empty() => self.paste_text(&text, pointer),
+                    Some(p) if crate::editor::is_picture(&p) => {
+                        self.count("paste_picture", true);
+                        self.insert_picture_file(&p, pointer)
+                    }
+                    _ if !text.trim().is_empty() => {
+                        self.count("paste_text", true);
+                        self.paste_text(&text, pointer)
+                    }
                     _ => {}
                 },
                 _ => {}
@@ -4138,10 +4211,12 @@ impl App {
         resp.context_menu(|ui| {
             if picture {
                 if ui.button(format!("{}    Ctrl+C", self.tr("Copy picture", "Bild kopieren"))).clicked() {
+                    self.count("copy_picture", false);
                     self.copy_picture(&ctx);
                     ui.close();
                 }
                 if ui.button(format!("{}    Ctrl+X", self.tr("Cut picture", "Bild ausschneiden"))).clicked() {
+                    self.count("cut_picture", false);
                     if self.copy_picture(&ctx) {
                         self.delete_selection();
                     }
@@ -4150,6 +4225,7 @@ impl App {
                 ui.separator();
             }
             if ui.button(format!("{}    {}", self.tr("Delete", "Löschen"), self.tr("Del", "Entf"))).clicked() {
+                self.count("delete_selection", false);
                 self.delete_selection();
                 ui.close();
             }
@@ -5415,6 +5491,7 @@ impl App {
         }
         if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
             if self.flow_moving {
+                self.count("drag_text", false);
                 // Let go: the selection lands there (Ctrl: a copy does).
                 let copy = ui.input(|i| i.modifiers.command);
                 let at = ui.input(|i| i.pointer.latest_pos()).and_then(|p| self.page_at(p));
@@ -5441,6 +5518,7 @@ impl App {
             return;
         }
         let ctx = resp.ctx.clone();
+        let used = std::cell::Cell::new(false);
         resp.context_menu(|ui| {
             ui.set_min_width(200.0);
             let Some(t) = self.flow_typing.as_mut() else { return };
@@ -5452,6 +5530,7 @@ impl App {
                 if ui.add(egui::Button::selectable(is, text)).clicked() {
                     t.format(f);
                     ui.close();
+                used.set(true);
                 }
             };
             toggle(ui, "Bold", "Ctrl+B", on.bold, &|s| CharStyle { bold: !on.bold, ..s.clone() });
@@ -5474,6 +5553,7 @@ impl App {
                     if ui.add(egui::Button::selectable(on.color == c, name)).clicked() {
                         t.format(|s| CharStyle { color: c, ..s.clone() });
                         ui.close();
+                used.set(true);
                     }
                 }
             });
@@ -5483,6 +5563,7 @@ impl App {
                     if ui.add(egui::Button::selectable(on.highlight == c, name)).clicked() {
                         t.format(|s| CharStyle { highlight: c, ..s.clone() });
                         ui.close();
+                used.set(true);
                     }
                 }
             });
@@ -5492,6 +5573,7 @@ impl App {
                     if ui.add(egui::Button::selectable(on.size_pt == pt, name)).clicked() {
                         t.format(|s| CharStyle { size_pt: pt, ..s.clone() });
                         ui.close();
+                used.set(true);
                     }
                 }
             });
@@ -5500,11 +5582,13 @@ impl App {
                     if ui.add(egui::Button::selectable(on.face.is_none(), "Default (Sans)")).clicked() {
                         t.format(|s| CharStyle { face: None, ..s.clone() });
                         ui.close();
+                used.set(true);
                     }
                     for (face, _) in crate::flowfonts::bundled_families() {
                         if ui.add(egui::Button::selectable(on.face.as_deref() == Some(face), face)).clicked() {
                             t.format(|s| CharStyle { face: Some(face.to_string()), ..s.clone() });
                             ui.close();
+                used.set(true);
                         }
                     }
                 });
@@ -5515,6 +5599,7 @@ impl App {
                     if ui.add(egui::Button::selectable(is, label)).clicked() {
                         t.format_lines(f);
                         ui.close();
+                used.set(true);
                     }
                 };
                 let heading = |n: i32| move |p: &mut crate::flow::Paragraph| crate::flowtype::set_heading(p, n);
@@ -5531,6 +5616,7 @@ impl App {
                             p.checked &= kind == ListKind::Check;
                         });
                         ui.close();
+                used.set(true);
                     }
                 }
             });
@@ -5539,6 +5625,7 @@ impl App {
                     if ui.add(egui::Button::selectable(line.align == a, name)).clicked() {
                         t.format_lines(|p| p.align = a);
                         ui.close();
+                used.set(true);
                     }
                 }
             });
@@ -5547,22 +5634,29 @@ impl App {
                 let id = t.flow.paragraphs.iter().filter_map(|p| p.quote.map(|q| q.id)).max().map_or(1, |m| m + 1);
                 t.format_lines(|p| p.quote = if quoted { None } else { Some(crate::flow::Quote { id, kind: None }) });
                 ui.close();
+                used.set(true);
             }
             ui.separator();
             let has_sel = t.selection().is_some();
             if ui.add_enabled(has_sel, egui::Button::new("Cut    Ctrl+X")).clicked() {
                 ctx.copy_text(t.cut());
                 ui.close();
+                used.set(true);
             }
             if ui.add_enabled(has_sel, egui::Button::new("Copy    Ctrl+C")).clicked() {
                 ctx.copy_text(t.selected_text());
                 ui.close();
+                used.set(true);
             }
             if ui.button("Select all    Ctrl+A").clicked() {
                 t.select_all();
                 ui.close();
+                used.set(true);
             }
         });
+        if used.get() {
+            self.count("format_menu", false);
+        }
         self.flow_changed();
     }
 }

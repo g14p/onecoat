@@ -55,12 +55,13 @@ pub enum Toggle {
     VimEditing,
     NoteOrder,
     Subnotes,
+    UsageMetrics,
     Debug,
     IgnoreScrollWhilePinching,
 }
 
 impl Toggle {
-    pub const ALL: [Toggle; 9] = [
+    pub const ALL: [Toggle; 10] = [
         Toggle::SmartSync,
         Toggle::VimPaging,
         Toggle::GpuStrokes,
@@ -68,6 +69,7 @@ impl Toggle {
         Toggle::VimEditing,
         Toggle::NoteOrder,
         Toggle::Subnotes,
+        Toggle::UsageMetrics,
         Toggle::Debug,
         Toggle::IgnoreScrollWhilePinching,
     ];
@@ -83,6 +85,7 @@ pub fn toggle_mut(s: &mut Settings, t: Toggle) -> &mut bool {
         Toggle::VimEditing => &mut s.vim_editing,
         Toggle::NoteOrder => &mut s.note_order,
         Toggle::Subnotes => &mut s.subnotes,
+        Toggle::UsageMetrics => &mut s.usage_metrics,
         Toggle::Debug => &mut s.debug,
         Toggle::IgnoreScrollWhilePinching => &mut s.ignore_scroll_while_pinching,
     }
@@ -118,7 +121,7 @@ impl Item {
                 ),
                 Topic::Notes => (vec![Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], sc(&[A::NewNote, A::NewFolder])),
                 Topic::Search => (vec![], sc(&[A::Search, A::SearchSlash, A::FindNotes])),
-                Topic::App => (vec![Item::Language], sc(&[A::Palette, A::Settings, A::Help])),
+                Topic::App => (vec![Item::Language, Item::Toggle(Toggle::UsageMetrics)], sc(&[A::Palette, A::Settings, A::Help])),
                 Topic::Debug => (
                     vec![Item::Toggle(Toggle::Debug), Item::ScrollSmoothing, Item::ZoomSmoothing, Item::SmoothingStages, Item::Toggle(Toggle::IgnoreScrollWhilePinching)],
                     vec![],
@@ -137,7 +140,7 @@ impl Item {
             Item::Toggle(Toggle::GpuStrokes) => Topic::Tools,
             Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing) => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes) => Topic::Notes,
-            Item::Language => Topic::App,
+            Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
             Item::Toggle(Toggle::Debug | Toggle::IgnoreScrollWhilePinching) | Item::ScrollSmoothing | Item::ZoomSmoothing | Item::SmoothingStages => Topic::Debug,
             Item::Shortcut(a) => match a {
                 Action::Undo | Action::Redo | Action::Save => Topic::Saving,
@@ -167,6 +170,7 @@ impl Item {
             Item::Toggle(Toggle::VimEditing) => t("Vim keys while typing", "Vim-Tasten beim Schreiben"),
             Item::Toggle(Toggle::NoteOrder) => t("Sort notes by dragging", "Notizen durch Ziehen sortieren"),
             Item::Toggle(Toggle::Subnotes) => t("Subnotes", "Unterseiten"),
+            Item::Toggle(Toggle::UsageMetrics) => t("Usage metrics", "Nutzungsstatistik"),
             Item::Toggle(Toggle::Debug) => t("Debug mode", "Debug-Modus"),
             Item::Toggle(Toggle::IgnoreScrollWhilePinching) => t("Ignore touchpad scrolling during a pinch", "Touchpad-Scrollen beim Zoomen mit zwei Fingern ignorieren"),
             Item::Language => t("Language", "Sprache"),
@@ -188,6 +192,7 @@ impl Item {
             Item::Toggle(Toggle::VimEditing) => "In the text and in text boxes, Escape goes to normal mode: h j k l move the caret, commands like 5jdd, dw, ciw, yy and p work, v and V select; i, a or o write on, u undoes, Escape again stops typing.",
             Item::Toggle(Toggle::NoteOrder) => "Drag a note up or down the list. Off: the notes are listed as they were made, oldest first. The order is kept in .onecoat/note-display-order.json at the top of the vault, never in the notes.",
             Item::Toggle(Toggle::Subnotes) => "Tab (or right-click → Make subnote) puts the picked notes under the note above them, Shift+Tab takes them back out; the triangle before a note folds its subnotes away. Kept in the same file as the order.",
+            Item::Toggle(Toggle::UsageMetrics) => "Count how often each OneCoat feature is used (bold, full screen, new note …) and on which day last: no keys, no mouse positions, no names of notes, no text. Kept on this computer only (metrics.json beside settings.json); in debug mode the settings show it as a chart and export it. Helps find features few use. The Rentner's reminders of learnt shortcuts need it.",
             Item::Toggle(Toggle::Debug) => "Show status messages, log input and frame times on the terminal, and tune the touchpad smoothing.",
             Item::Toggle(Toggle::IgnoreScrollWhilePinching) => "Touchpads often report some scrolling along with a pinch; with this on it does not move the page.",
             Item::Language => "The language of the date under a note's name and of OneCoat's messages.",

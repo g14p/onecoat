@@ -376,6 +376,9 @@ pub struct Settings {
     /// (INTENTIONS 66). Off by default; the Winlover's preset turns both on.
     pub note_order: bool,
     pub subnotes: bool,
+    /// Count how often each OneCoat event is used ([crate::metrics]). Off by default; on for
+    /// the Rentner, whose reminders need it.
+    pub usage_metrics: bool,
     keys: BTreeMap<Action, Binding>,
 }
 
@@ -398,6 +401,7 @@ impl Default for Settings {
             vim_paging: true,
             note_order: false,
             subnotes: false,
+            usage_metrics: false,
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
     }
@@ -467,6 +471,7 @@ impl Settings {
             "vim_paging": self.vim_paging,
             "note_order": self.note_order,
             "subnotes": self.subnotes,
+            "usage_metrics": self.usage_metrics,
             "shortcuts": keys,
         })
     }
@@ -501,6 +506,9 @@ impl Settings {
         }
         if let Some(b) = v.get("subnotes").and_then(Value::as_bool) {
             s.subnotes = b;
+        }
+        if let Some(b) = v.get("usage_metrics").and_then(Value::as_bool) {
+            s.usage_metrics = b;
         }
         s.profile = v.get("profile").and_then(Value::as_str).map(str::to_string);
         s.tutorial = v.get("tutorial").and_then(|t| Some((t.get("profile")?.as_str()?.to_string(), t.get("step")?.as_u64()? as usize)));

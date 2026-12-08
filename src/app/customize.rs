@@ -41,6 +41,7 @@ impl App {
 
     /// Open the customize mode: from the start (a new practice note) or, [resume], where it was left.
     pub(super) fn start_customize(&mut self, ctx: &egui::Context, resume: bool) {
+        self.count("customize", false);
         let wizard = if resume { Wizard::resume(&self.settings) } else { None };
         let resumed = wizard.is_some();
         self.customize = Some(Customize { wizard: wizard.unwrap_or_default(), said: String::new() });
@@ -95,7 +96,7 @@ impl App {
         match learnable(key, m) {
             Ok(b) => {
                 let swapped = self.settings.set_binding(a, b);
-                self.usage.learned(a, crate::usage::now());
+                self.usage.learned(a, crate::metrics::today());
                 self.save_usage();
                 self.save_settings();
                 let mut said = if de { format!("{} macht jetzt: {}", german_keys(&b), a.label_de()) } else { format!("{} now does: {}", b.label(), a.label()) };
@@ -118,8 +119,40 @@ impl App {
         }
     }
 
+    /// A shortcut was pressed: counted for the usage metrics.
     pub(super) fn record_use(&mut self, a: Action) {
-        self.usage.record(a, crate::usage::now());
+        self.count(a.id(), true);
+    }
+
+    /// The OneCoat event [id] was used (by its shortcut or else by a button or menu): counted
+    /// while the usage metrics are on. Never keys, positions or text, only the event's name.
+    pub(super) fn count(&mut self, id: &str, shortcut: bool) {
+        if !self.settings.usage_metrics {
+            return;
+        }
+        self.metrics.record(id, shortcut, crate::metrics::today());
+        self.save_metrics();
+    }
+
+    pub(super) fn save_metrics(&mut self) {
+        if let Some(f) = crate::metrics::Metrics::default_file() {
+            let _ = self.metrics.save(&f);
+        }
+    }
+
+    /// The counts of usage.json from before 0.30 go into the metrics, once, and usage.json is
+    /// rewritten to hold only the learnt and reminded dates.
+    pub(super) fn carry_over_usage(&mut self) {
+        let Some(f) = crate::usage::Usage::default_file() else { return };
+        let old = crate::usage::Usage::read(&f);
+        let had_counts = old.as_object().is_some_and(|o| o.values().any(|e| e.get("count").is_some()));
+        if !had_counts {
+            return;
+        }
+        if self.settings.usage_metrics {
+            crate::usage::Usage::carry_over(&old, &mut self.metrics);
+            self.save_metrics();
+        }
         self.save_usage();
     }
 
@@ -393,14 +426,15 @@ impl App {
     /// Now and then, for a profile that wants it, a learnt shortcut not used for a while.
     pub(super) fn reminder(&mut self, ctx: &egui::Context) {
         let wants = self.settings.profile.as_deref().and_then(crate::profile::profile).is_some_and(|p| p.reminders);
-        if !wants || self.customize.is_some() {
+        // The reminders read the usage metrics: with those off, they stop.
+        if !wants || !self.settings.usage_metrics || self.customize.is_some() {
             return;
         }
         if self.reminder_shown.is_none() && self.reminder_checked.is_none_or(|t| t.elapsed() >= REMINDER_EVERY) {
             self.reminder_checked = Some(Instant::now());
-            let now = crate::usage::now();
-            if let Some(a) = self.usage.reminder(now) {
-                self.usage.reminded(a, now);
+            let today = crate::metrics::today();
+            if let Some(a) = self.usage.reminder(today, &self.metrics) {
+                self.usage.reminded(a, today);
                 self.save_usage();
                 self.reminder_shown = Some(a);
             }
@@ -426,6 +460,7 @@ impl App {
 
     /// Every shortcut, in the settings' order, as a PDF opened to print.
     pub(super) fn print_shortcuts(&mut self, ctx: &egui::Context) {
+        self.count("print_shortcuts", false);
         let de = self.de();
         let rows: Vec<(String, String)> = Action::ALL
             .iter()
@@ -470,6 +505,7 @@ impl App {
     /// settings.json into Downloads ("onecoat-settings.json", "… 2.json" beside an older one),
     /// and a notice says where.
     pub(super) fn export_settings(&mut self) {
+        self.count("export_settings", false);
         let json = serde_json::to_vec_pretty(&self.settings.to_json()).unwrap_or_default();
         let Some(dir) = crate::platform::downloads() else {
             self.tell(self.tr("Cannot export the settings: no home folder", "Einstellungen nicht exportiert: kein Home-Ordner").into(), None);
@@ -490,6 +526,7 @@ impl App {
 
     /// The settings from [path] become OneCoat's (anything broken in it keeps its default).
     pub(super) fn import_settings(&mut self, path: &Path) {
+        self.count("import_settings", false);
         let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).map_err(|e| e.to_string()));
         match read {
             Ok(v) => {

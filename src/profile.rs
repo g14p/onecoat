@@ -244,10 +244,13 @@ fn base(s: &mut Settings) {
     s.vim_paging = true;
     s.note_order = false;
     s.subnotes = false;
+    s.usage_metrics = false;
 }
 
 fn rentner_preset(s: &mut Settings) {
     base(s);
+    // The reminders of learnt shortcuts count on the usage metrics.
+    s.usage_metrics = true;
 }
 
 fn bind(s: &mut Settings, a: Action, b: &str) {

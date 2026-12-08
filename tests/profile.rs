@@ -219,3 +219,14 @@ fn only_the_rentner_is_offered_to_print_the_shortcuts() {
         }
     }
 }
+
+#[test]
+fn usage_metrics_are_off_except_for_the_rentner_whose_reminders_need_them() {
+    let mut s = Settings::default();
+    assert!(!s.usage_metrics);
+    for (id, on) in [("rentner", true), ("winlover", false), ("developer", false), ("rentner", true)] {
+        (profile(id).unwrap().preset)(&mut s);
+        assert_eq!(s.usage_metrics, on, "{id}");
+    }
+    assert!(Settings::from_json(&s.to_json()).usage_metrics, "kept in settings.json");
+}

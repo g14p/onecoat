@@ -41,6 +41,7 @@ Anyone who already has a settings.json can import it right there and skip the re
 | Tutorial | learn six formatting shortcuts on the practice note, then a video on syncing | one message, then done | one message: vim keys are on, and where to turn them off |
 | Shortcuts learnt from the keys pressed | yes | no (they bring their habits as a preset) | no (the vim mode is its own keymap) |
 | Reminders of shortcuts not used for a while | yes | no | no |
+| Usage metrics (the reminders read them) | on | off | off |
 | Printed shortcut sheet | offered in the tutorial | in the "Neu hier" tab | in the "Neu hier" tab |
 | Vim keys while typing | no | no | yes (below) |
 | Notes sorted by dragging, subnotes | no | yes | no |

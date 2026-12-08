@@ -38,6 +38,7 @@ impl App {
             return;
         }
         *toggle_mut(&mut self.settings, t) = on;
+        self.count("settings_changed", false);
         self.save_settings();
         self.apply_settings();
     }
@@ -59,6 +60,7 @@ impl App {
     /// Enter (or a click) on [item] in the palette: a switch flips, the language goes to the
     /// next; anything else opens in the settings window (a shortcut waiting for its new keys).
     fn palette_pick(&mut self, item: Item) {
+        self.count("palette_pick", false);
         match item {
             Item::Toggle(t) => {
                 let mut s = self.settings.clone();
@@ -167,11 +169,15 @@ impl App {
                 let note = match t {
                     Toggle::SmartSync if self.settings.smart_sync => Some(self.tr("The note is saved on its own; changes other devices make to it are merged in.", "Die Notiz speichert sich selbst; was andere Geräte ändern, wird eingearbeitet.").to_string()),
                     Toggle::SmartSync => Some(self.tr("Manual saving: the note is written only with the Save shortcut, over whatever the file holds. Earlier versions stay in the history.", "Von Hand speichern: die Notiz wird nur mit dem Speichern-Kürzel geschrieben, über das, was in der Datei steht. Frühere Fassungen bleiben im Verlauf.").to_string()),
+                    Toggle::UsageMetrics if !self.settings.usage_metrics && self.settings.profile.as_deref().and_then(crate::profile::profile).is_some_and(|p| p.reminders) => Some(self.tr("Off: the reminders of learnt shortcuts are paused, since they read these counts.", "Aus: die Erinnerungen an gelernte Kürzel ruhen, denn sie lesen diese Zählung.").to_string()),
                     Toggle::GpuStrokes => self.gpu.failed().map(|why| format!("The graphics card could not draw strokes, so they are drawn on the processor until OneCoat restarts ({why}).")),
                     _ => None,
                 };
                 if let Some(n) = note {
                     ui.label(egui::RichText::new(n).color(Color32::from_gray(90)));
+                }
+                if t == Toggle::UsageMetrics && self.settings.debug && ui.button(self.tr("Show as a chart…", "Als Diagramm zeigen…")).on_hover_text(self.tr("Debug mode: the counts as bars, to export or reset", "Debug-Modus: die Zählung als Balken, zum Exportieren oder Zurücksetzen")).clicked() {
+                    self.open_metrics_chart();
                 }
             }
             Item::Language => {
@@ -247,6 +253,7 @@ impl App {
                     if topic == Topic::Debug && self.settings.debug && (query.is_empty() || "input log eingabe protokoll".contains(&query.to_lowercase())) {
                         self.input_log_ui(ui, ctx);
                     }
+
                 }
                 ui.add_space(8.0);
                 if query.is_empty() {

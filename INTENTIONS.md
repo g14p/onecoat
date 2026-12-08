@@ -1579,3 +1579,50 @@ the direction, not current work.
     closes it. Closer matches come first (name equal, then starting with, then holding the
     words).
 
+
+## 70. Usage metrics: how often each OneCoat event is used (Dec 8)
+
+- **Request** (Dec 8): "also add a usage metrics mode that is per default off! This mode is
+  different from the recording mode that we have to start and stop logged events from the
+  touchpad. instead the usage metrics mode is **not** logging keys or mouse positions that are
+  pressed but whenever a onecoat event such as "make this text bold" or "Fullscreen" or
+  "Clicked on 'new note'" or so is used then the counter for that event is increased. In the
+  settings when debug mode is the option to open a second pop up window showing the jsons
+  contents as a bar chart with the onecoat events sorted after usage frequency. Keeping on the
+  usage metrics mode will help us as well to identify less used features and to remove them.
+  The json will be structured like { "eventname" : { "usages since start": 32, "last-usage" :
+  03.12.2026}, } … this file is to be used as metrics to improve our app so its content should
+  be quite anonymous apart from usage behaviour."
+  Then: "the usage metrics mode is what the Rentner profile was anyway relying on for its
+  memorize functionality"; "the chart window should have the option to hide nonused events and
+  only highlight them. also to display events with same usage number on the same bar. I think
+  btw that fontsize can at the most be 11 … the window needs to be around 80% of the screen";
+  "also the json should be exportable -> lands in downloads". The proposals (file per
+  computer, ISO dates without time, "counting since", "by shortcut", unused events shown,
+  switching off keeps the file and a reset deletes it, merged with the Rentner's reminders)
+  were answered with "now build it all".
+- **Change (awaiting the owner's test)**:
+  - Setting **Usage metrics** (topic "Language, help and settings"), **off by default**; the
+    Rentner preset turns it on, the other profiles leave it off.
+  - While on, each OneCoat event used is counted in `~/.config/onecoat/metrics.json` (beside
+    settings.json, per computer, never in the vault): every shortcut's action, and the buttons
+    and menus (tools, zoom, full screen, new note / canvas / folder, import PDF, open vault,
+    rename, delete, copy, cut, paste, folder colour, dragging a note or text, subnotes, the
+    format menu, pictures, print / export / import, the customize mode, the palette, a setting
+    changed, export of the metrics). Never keys, mouse positions, text, or names of notes or
+    folders.
+  - The file: `{"counting since": "2026-12-08", "events": {"bold": {"usages since start": 32,
+    "by shortcut": 30, "last usage": "2026-12-08"}}}`; dates ISO, day only. `src/metrics.rs`;
+    a test makes sure every event the app counts is one the chart knows.
+  - **Chart** (debug mode: "Show as a chart…" under the setting): a window of 80 % of the
+    screen, resizable, scrolling; a horizontal bar per number of uses, most used first, the
+    events used that often listed beside it in font size 11, wrapping; hovering the names
+    shows each one's last use and how often by shortcut. "Show unused events" adds a last bar,
+    in orange, of the events never used. "Find:" highlights the bar holding the event typed.
+    "Export…" writes metrics.json into Downloads ("metrics 2.json" next to an older one) and
+    says so in the notice; "Reset metrics" deletes the file, counting starts again.
+  - Switching it off keeps the file; nothing more is counted.
+  - **The Rentner's reminders** now read the counts and last use from the metrics:
+    `usage.json` keeps only when a shortcut was learnt and last recalled. The counts of an
+    older usage.json go into the metrics once, at start. With the metrics off the reminders
+    stop, and the setting says so for the Rentner.
