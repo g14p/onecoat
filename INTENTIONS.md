@@ -1110,6 +1110,10 @@ the direction, not current work.
   build and release build". Step 2 no longer holds the zip back: the zip is sent as soon as it
   is made, then `nix build .#debug` and after it `nix build .` run from it, and their results
   (tests passed, or what failed and the fix) follow in a later message.
+- **Added** (Dec 8, after 0.28.0 failed a test on the owner's machine that passed here): tests
+  never depend on when files were written (note order is tested with fixed `created` times in
+  the manifest); and before the Nix builds `cargo test` runs once more with the temp folder on
+  another filesystem and one test thread, to catch "passes here, fails there" tests.
 - **Changed** (Dec 6, after 0.24.0): "actually dont ask me every time for edge cases or at least
   dont make propositions. the things u list are usually worth having unit tests and if they
   dont then you should build some instead if nothing is pressing ask me nothing". Claude no
