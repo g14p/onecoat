@@ -90,4 +90,7 @@ is updated.
 | **display order** | The order of the notes list once notes were dragged (Settings → "Sort notes by dragging"), kept in `.onecoat/note-display-order.json` at the vault's top. Without it: the order notes were made in. | The notes themselves, which never hold it. |
 | **subnote** | A note indented under the note above it in the notes list (Tab, Shift+Tab, right-click → Make subnote); its **parent** is the first note above with a lower level. Up to two levels. Only a matter of the list: the files stay side by side. | A subfolder. |
 | **`.onecoat` folder** | The hidden folder at the vault's top where OneCoat keeps what is about showing the vault (now only the display order), never anything of the notes. | settings.json, which is per computer, not per vault. |
+| **palette** | Ctrl+P: a search field over every setting and shortcut; Enter switches a setting or opens it in the settings window (`src/app/settingsui.rs`). | The search in notes (Ctrl+F) and in the vault (the magnifier). |
+| **notice** | The box at the bottom of the window that says what came of something asked for (a file exported, the shortcuts printed), shown whatever the debug setting, for 15 s. | The status line, which only debug mode shows. |
+| **topic** (of a setting) | The group a setting or shortcut is listed under in the settings window (`src/settingslist.rs`). | |
 

@@ -37,6 +37,7 @@ pub enum Action {
     Highlighter,
     Eraser,
     Help,
+    Palette,
     // Formatting while typing into the flow ([Action::in_flow]).
     Heading1,
     Heading2,
@@ -49,7 +50,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 34] = [
+    pub const ALL: [Action; 35] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -76,6 +77,7 @@ impl Action {
         Action::Highlighter,
         Action::Eraser,
         Action::Help,
+        Action::Palette,
         Action::Heading1,
         Action::Heading2,
         Action::Heading3,
@@ -123,6 +125,7 @@ impl Action {
             Action::Highlighter => "highlighter",
             Action::Eraser => "eraser",
             Action::Help => "help",
+            Action::Palette => "palette",
             Action::Heading1 => "heading_1",
             Action::Heading2 => "heading_2",
             Action::Heading3 => "heading_3",
@@ -163,6 +166,7 @@ impl Action {
             Action::Highlighter => "Highlighter",
             Action::Eraser => "Stroke eraser",
             Action::Help => "Help",
+            Action::Palette => "Search settings",
             Action::Heading1 => "Heading 1 (text)",
             Action::Heading2 => "Heading 2 (text)",
             Action::Heading3 => "Heading 3 (text)",
@@ -203,6 +207,7 @@ impl Action {
             Action::Highlighter => "Textmarker",
             Action::Eraser => "Radierer",
             Action::Help => "Hilfe",
+            Action::Palette => "Einstellungen suchen",
             Action::Heading1 => "Überschrift 1",
             Action::Heading2 => "Überschrift 2",
             Action::Heading3 => "Überschrift 3",
@@ -244,6 +249,7 @@ impl Action {
             Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false },
             Action::Eraser => k(Key::E),
             Action::Help => k(Key::F1),
+            Action::Palette => ctrl(Key::P),
             Action::Heading1 => ctrl(Key::Num1),
             Action::Heading2 => ctrl(Key::Num2),
             Action::Heading3 => ctrl(Key::Num3),

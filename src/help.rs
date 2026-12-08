@@ -17,7 +17,7 @@ pub const PAGES: &[Page] = &[
             "J and K go page by page: the first press fits the page in view into the window, each further press shows the next (J) or previous (K) page whole. With h, l and /, these are vim's keys on the page; Settings, Text, \"Vim keys on the page\" turns them off.",
             "Notes are listed oldest first. With Settings, Notes list, \"Sort notes by dragging\" on, drag a note to where it belongs; with \"Subnotes\" on, Tab puts the picked notes under the note above them and Shift+Tab takes them back out, and the triangle before a note folds its subnotes away. The order is kept in the vault's .onecoat folder, never in the notes.",
             "New here? The \"Neu hier\" tab sets OneCoat up for you: it makes a practice note and learns your shortcuts with you. It also prints all shortcuts and exports or imports your settings.",
-            "Ctrl+F searches the open note, the magnifier in the left rail searches every note. Ctrl+, opens the settings, where every shortcut can be changed.",
+            "Ctrl+F searches the open note, the magnifier in the left rail searches every note. Ctrl+, opens the settings, where every shortcut can be changed; Ctrl+P finds any setting or shortcut by name and switches it right there.",
         ],
     },
     Page {

@@ -295,12 +295,21 @@ The buttons and the search speak German when Settings → Language is Deutsch.
 
 ## Settings
 
-Ctrl+, opens the settings: smart sync on or off, scroll speed, **Use GPU for strokes** (off by
-default: draws pencil on the graphics card; if the card or its driver cannot, OneCoat says so there
-and draws on the processor as before), **Formatting shortcuts take the part of the line** (on by default, see the Text tool), debug mode, and every keyboard
-shortcut (click one, press the new keys; a key another action had moves over to it). They are
-kept in `~/.config/onecoat/settings.json`. Right-clicking **Live · updated …** at the top right
-turns smart sync on or off too.
+Ctrl+, opens the settings, sorted by topic (saving and undo, moving around, tools and drawing,
+pages and pictures, typing and formatting, notes and folders, search, language and help,
+debug): under each topic its settings, then its keyboard shortcuts (click one, press the new
+keys; a key another action had moves over to it). The search field at the top finds any of
+them, in English or German, by name, topic or default keys. **Ctrl+P** (File → Search
+settings…) finds them from anywhere: type, pick with the arrows, Enter switches a setting on or
+off, or opens the settings window at it (a shortcut waits for its new keys right away). They
+are kept in `~/.config/onecoat/settings.json`. Right-clicking **Live · updated …** at the top
+right turns smart sync on or off too.
+
+What comes of exporting or importing settings and of printing the shortcuts is said in a box
+at the bottom of the window. Export settings and Print shortcuts write into your Downloads
+folder; Print shortcuts opens the sheet in your default web browser (Firefox opens the print
+dialog by itself; in Chrome press Ctrl+P). Every file dialog starts in your home folder.
+OneCoat runs on Linux; [PLATFORMS.md](PLATFORMS.md) lists what macOS and Windows would need.
 
 ## Keys and focus
 

@@ -26,6 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod customize;
+mod settingsui;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
 const BASE: f32 = 96.0 / 150.0;
@@ -366,6 +367,11 @@ pub struct App {
     /// asked for (a file written, and where).
     notice: Option<Notice>,
     settings_open: bool,
+    /// What the settings window's search field holds, and whether it takes the keyboard next.
+    settings_query: String,
+    settings_focus: bool,
+    /// The Ctrl+P palette over every setting, while open.
+    palette: Option<settingsui::Palette>,
     /// The help window (F1).
     help_open: bool,
     /// Tab presses kept from egui's focus moving, for the flow (INTENTIONS 53).
@@ -664,6 +670,9 @@ impl App {
             reminder_checked: None,
             settings_dialog: None,
             notice: None,
+            settings_query: String::new(),
+            settings_focus: false,
+            palette: None,
             settings_open: false,
             help_open: false,
             tabs: Vec::new(),
@@ -1403,6 +1412,7 @@ impl eframe::App for App {
         self.settings_window(ctx);
         self.help_window(ctx);
         self.notice_box(ctx);
+        self.palette_ui(ctx);
         self.customize_window(ctx);
         self.reminder(ctx);
         self.pending_dialog(ctx);
@@ -1466,7 +1476,11 @@ impl App {
                     });
                     if ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label())).clicked() {
                         ui.close();
-                        self.settings_open = true;
+                        self.open_settings(None);
+                    }
+                    if ui.button(format!("Search settings…    {}", self.settings.binding(Action::Palette).label())).clicked() {
+                        ui.close();
+                        self.toggle_palette();
                     }
                     if ui.button(format!("Help    {}", self.settings.binding(Action::Help).label())).clicked() {
                         ui.close();
@@ -1499,7 +1513,7 @@ impl App {
                                     ui.close();
                                 }
                                 if ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label())).clicked() {
-                                    self.settings_open = true;
+                                    self.open_settings(None);
                                     ui.close();
                                 }
                             });
@@ -4570,9 +4584,14 @@ impl App {
             Action::Redo => self.undo_redo(false),
             Action::Save => self.save_key(),
             Action::Settings => {
-                self.settings_open = !self.settings_open;
+                if self.settings_open {
+                    self.settings_open = false;
+                } else {
+                    self.open_settings(None);
+                }
                 self.rebinding = None;
             }
+            Action::Palette => self.toggle_palette(),
             Action::Help => self.help_open = !self.help_open,
             Action::Fullscreen => {
                 let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
@@ -5056,154 +5075,6 @@ impl App {
         });
         self.help_page = page;
         self.help_open = open;
-    }
-
-    fn settings_window(&mut self, ctx: &egui::Context) {
-        if !self.settings_open {
-            return;
-        }
-        let mut open = true;
-        let mut changed = false;
-        let mut smart = self.settings.smart_sync;
-        let file = Settings::default_file();
-        egui::Window::new("Settings").open(&mut open).collapsible(false).default_width(440.0).show(ctx, |ui| {
-            // The version first, so a bug report can name it.
-            ui.label(egui::RichText::new(format!("OneCoat {}", env!("CARGO_PKG_VERSION"))).strong().color(ACCENT)).on_hover_text("The version of this OneCoat build");
-            ui.separator();
-            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.8).show(ui, |ui| {
-                ui.heading("Saving");
-                ui.checkbox(&mut smart, "Smart sync");
-                ui.label(
-                    egui::RichText::new(if smart {
-                        "The note is saved on its own; changes other devices make to it are merged in."
-                    } else {
-                        "Manual saving: the note is written only with the Save shortcut, over whatever the file holds. Earlier versions stay in the history."
-                    })
-                    .color(Color32::from_gray(90)),
-                );
-                ui.add_space(8.0);
-                ui.heading("Language");
-                ui.horizontal(|ui| {
-                    for l in crate::when::Language::ALL {
-                        changed |= ui.radio_value(&mut self.settings.language, l, l.label()).changed();
-                    }
-                });
-                ui.label(egui::RichText::new("For the date under a note's name.").color(Color32::from_gray(90)));
-                ui.add_space(8.0);
-                ui.heading("Scrolling");
-                changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text("scroll speed").suffix("×").fixed_decimals(2)).changed();
-                ui.add_space(8.0);
-                ui.heading("Drawing");
-                changed |= ui
-                    .checkbox(&mut self.settings.gpu_strokes, "Use GPU for strokes")
-                    .on_hover_text("Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.")
-                    .changed();
-                if let Some(why) = self.gpu.failed() {
-                    ui.label(egui::RichText::new(format!("The graphics card could not draw strokes, so they are drawn on the processor until OneCoat restarts ({why}).")).color(Color32::from_gray(90)));
-                }
-                ui.add_space(8.0);
-                ui.heading("Text");
-                changed |= ui
-                    .checkbox(&mut self.settings.format_whole_part, "Formatting shortcuts take the part of the line")
-                    .on_hover_text("Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.")
-                    .changed();
-                changed |= ui
-                    .checkbox(&mut self.settings.vim_editing, "Vim keys while typing")
-                    .on_hover_text("In the text and in text boxes, Escape goes to normal mode: h j k l move the caret, commands like 5jdd, dw, ciw, yy and p work, v and V select; i, a or o write on, u undoes, Escape again stops typing.")
-                    .changed();
-                changed |= ui
-                    .checkbox(&mut self.settings.vim_paging, "Vim keys on the page")
-                    .on_hover_text("When not typing: h and l scroll sideways, J and K go page by page, / searches. Off: these keys do nothing.")
-                    .changed();
-                ui.add_space(8.0);
-                ui.heading("Notes list");
-                changed |= ui
-                    .checkbox(&mut self.settings.note_order, "Sort notes by dragging")
-                    .on_hover_text("Drag a note up or down the list. Off: the notes are listed as they were made, oldest first. The order is kept in .onecoat/note-display-order.json at the top of the vault, never in the notes.")
-                    .changed();
-                changed |= ui
-                    .checkbox(&mut self.settings.subnotes, "Subnotes")
-                    .on_hover_text("Tab (or right-click → Make subnote) puts the picked notes under the note above them, Shift+Tab takes them back out; the triangle before a note folds its subnotes away. Kept in the same file as the order.")
-                    .changed();
-                ui.add_space(8.0);
-                ui.heading("Debug");
-                changed |= ui.checkbox(&mut self.settings.debug, "Debug mode").on_hover_text("Log input and frame times on the terminal, and tune the smoothing below").changed();
-                if self.settings.debug {
-                    ui.label(egui::RichText::new("Low-pass filter for touchpad scrolling and pinch zoom: a longer time smooths more but lags more; 0 turns it off.").color(Color32::from_gray(90)));
-                    let r = crate::settings::SMOOTHING_RANGE;
-                    changed |= ui.add(egui::Slider::new(&mut self.settings.scroll_smoothing_ms, r.clone()).text("scroll smoothing").suffix(" ms")).changed();
-                    changed |= ui.add(egui::Slider::new(&mut self.settings.zoom_smoothing_ms, r).text("zoom smoothing").suffix(" ms")).changed();
-                    changed |= ui.add(egui::Slider::new(&mut self.settings.smoothing_stages, 1..=4).text("filter stages")).changed();
-                    changed |= ui
-                        .checkbox(&mut self.settings.ignore_scroll_while_pinching, "Ignore touchpad scrolling during a pinch")
-                        .on_hover_text("Touchpads often report some scrolling along with a pinch; with this on it does not move the page")
-                        .changed();
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new("Input log").strong());
-                    ui.label(egui::RichText::new("Records what the touchpad, wheel and pointer send and how the page moves. Start it, do the gesture that feels wrong, stop it, and copy the log.").color(Color32::from_gray(90)));
-                    let now = ctx.input(|i| i.time);
-                    ui.horizontal(|ui| {
-                        let rec = self.input_log.recording();
-                        if ui.button(if rec { "Stop recording" } else { "Start recording" }).clicked() {
-                            self.input_log.set_recording(!rec, now);
-                        }
-                        ui.label(format!("{} events", self.input_log.len()));
-                        if rec {
-                            ui.label(egui::RichText::new("● recording").color(Color32::from_rgb(200, 30, 30)));
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        let has = !self.input_log.is_empty();
-                        if ui.add_enabled(has, egui::Button::new("Copy log")).clicked() {
-                            ctx.copy_text(self.input_log.text(&self.log_header(ctx)));
-                            self.status = format!("Input log copied ({} events)", self.input_log.len());
-                        }
-                        if ui.add_enabled(has, egui::Button::new("Save log to a file")).clicked() {
-                            let dir = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-                            let f = dir.join(format!("onecoat-input-log-{}.txt", crate::sync::history::now_ms()));
-                            self.status = match std::fs::write(&f, self.input_log.text(&self.log_header(ctx))) {
-                                Ok(()) => format!("Input log saved to {}", f.display()),
-                                Err(e) => format!("Cannot save the log to {}: {e}", f.display()),
-                            };
-                        }
-                        if ui.add_enabled(has, egui::Button::new("Clear")).clicked() {
-                            self.input_log.clear();
-                        }
-                    });
-                }
-                ui.add_space(8.0);
-                ui.heading("Keyboard shortcuts");
-                ui.label(egui::RichText::new("Click a shortcut, then press the new keys (Esc: keep the old one). A key another action had moves over to it.").color(Color32::from_gray(90)));
-                egui::Grid::new("shortcuts").striped(true).num_columns(2).show(ui, |ui| {
-                    for a in Action::ALL {
-                        ui.label(a.label());
-                        let text = if self.rebinding == Some(a) { "Press the keys…".to_string() } else { self.settings.binding(a).label() };
-                        if ui.selectable_label(self.rebinding == Some(a), text).clicked() {
-                            self.rebinding = if self.rebinding == Some(a) { None } else { Some(a) };
-                        }
-                        ui.end_row();
-                    }
-                });
-                if ui.button("Reset shortcuts").clicked() {
-                    self.settings.reset_keys();
-                    self.rebinding = None;
-                    changed = true;
-                }
-                if let Some(f) = &file {
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new(format!("Kept in {}", f.display())).size(11.0).color(Color32::from_gray(120)));
-                }
-            });
-        });
-        if smart != self.settings.smart_sync {
-            self.set_smart(smart);
-        } else if changed {
-            self.save_settings();
-        }
-        if !open {
-            self.settings_open = false;
-            self.rebinding = None;
-        }
     }
 
     /// Manual saving: Save / Don't save / Cancel before leaving a note with unsaved edits.

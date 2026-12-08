@@ -1552,3 +1552,30 @@ the direction, not current work.
   - **File dialogs** (open vault, open note, import PDF, import settings, insert picture, and
     the built-in browser) start in the home folder (`platform::dialog_start`).
 
+## 69. A palette for every setting; the settings window by topic, with a search field (Dec 8)
+
+- **Request** (Dec 8): "also add a command palette on Ctrl P to search for settings. all
+  settings need to be available there. Also add a search field to the settings window and
+  increase its size a little. also sort the shortcuts and settings in the settings window
+  regarding to topics."
+- **Change (awaiting the owner's test)**:
+  - `src/settingslist.rs` is the one list of every setting and every shortcut, each with its
+    topic, English and German name and help; the window and the palette both show it, and a
+    test makes sure every shortcut and every on/off setting is in it once.
+  - **Topics**, in this order: Saving and undo · Moving around · Tools and drawing · Pages and
+    pictures · Typing and formatting · Notes and folders · Search · Language, help and
+    settings · Debug. Under each: its settings, then its shortcuts.
+  - **Settings window**: 600 points wide (was 440), 80 % of the window high, the same height
+    while searching; a search field at the top (focused when the window opens) that keeps
+    only what matches. A search looks through both names, the topic, the help and a shortcut's
+    default keys, every word in any order. The smoothing settings show only in debug mode
+    unless searched for. Titles and names follow the language setting.
+  - **Palette** (new shortcut "Search settings", Ctrl+P by default, also File → Search
+    settings…): a field near the top of the window, up to 12 matches under it with their topic
+    and current value (On/Off, the keys, the language, the number). Arrows pick, Enter or a
+    click acts: an on/off setting flips (the palette stays open showing the new value), the
+    language goes to the next; a slider or a shortcut opens the settings window showing only
+    it, a shortcut already waiting for its new keys. Escape, Ctrl+P again or a click elsewhere
+    closes it. Closer matches come first (name equal, then starting with, then holding the
+    words).
+

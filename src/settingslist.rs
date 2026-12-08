@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Every setting and every shortcut, by topic: the one list the settings window shows (under
+//! its search field) and the Ctrl+P palette searches, so neither can miss one. Names in English
+//! and German; a search finds either.
+
+use crate::settings::{Action, Settings};
+
+/// The topics of the settings window, in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Topic {
+    Saving,
+    Moving,
+    Tools,
+    Pages,
+    Typing,
+    Notes,
+    Search,
+    App,
+    Debug,
+}
+
+impl Topic {
+    pub const ALL: [Topic; 9] = [Topic::Saving, Topic::Moving, Topic::Tools, Topic::Pages, Topic::Typing, Topic::Notes, Topic::Search, Topic::App, Topic::Debug];
+
+    pub fn title(self, de: bool) -> &'static str {
+        match (self, de) {
+            (Topic::Saving, false) => "Saving and undo",
+            (Topic::Saving, true) => "Speichern und Rückgängig",
+            (Topic::Moving, false) => "Moving around",
+            (Topic::Moving, true) => "Bewegen",
+            (Topic::Tools, false) => "Tools and drawing",
+            (Topic::Tools, true) => "Werkzeuge und Zeichnen",
+            (Topic::Pages, false) => "Pages and pictures",
+            (Topic::Pages, true) => "Seiten und Bilder",
+            (Topic::Typing, false) => "Typing and formatting",
+            (Topic::Typing, true) => "Schreiben und Formatieren",
+            (Topic::Notes, false) => "Notes and folders",
+            (Topic::Notes, true) => "Notizen und Ordner",
+            (Topic::Search, false) => "Search",
+            (Topic::Search, true) => "Suchen",
+            (Topic::App, false) => "Language, help and settings",
+            (Topic::App, true) => "Sprache, Hilfe und Einstellungen",
+            (Topic::Debug, _) => "Debug",
+        }
+    }
+}
+
+/// The settings that are switched on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toggle {
+    SmartSync,
+    VimPaging,
+    GpuStrokes,
+    FormatWholePart,
+    VimEditing,
+    NoteOrder,
+    Subnotes,
+    Debug,
+    IgnoreScrollWhilePinching,
+}
+
+impl Toggle {
+    pub const ALL: [Toggle; 9] = [
+        Toggle::SmartSync,
+        Toggle::VimPaging,
+        Toggle::GpuStrokes,
+        Toggle::FormatWholePart,
+        Toggle::VimEditing,
+        Toggle::NoteOrder,
+        Toggle::Subnotes,
+        Toggle::Debug,
+        Toggle::IgnoreScrollWhilePinching,
+    ];
+}
+
+/// The setting [t] in [s].
+pub fn toggle_mut(s: &mut Settings, t: Toggle) -> &mut bool {
+    match t {
+        Toggle::SmartSync => &mut s.smart_sync,
+        Toggle::VimPaging => &mut s.vim_paging,
+        Toggle::GpuStrokes => &mut s.gpu_strokes,
+        Toggle::FormatWholePart => &mut s.format_whole_part,
+        Toggle::VimEditing => &mut s.vim_editing,
+        Toggle::NoteOrder => &mut s.note_order,
+        Toggle::Subnotes => &mut s.subnotes,
+        Toggle::Debug => &mut s.debug,
+        Toggle::IgnoreScrollWhilePinching => &mut s.ignore_scroll_while_pinching,
+    }
+}
+
+/// One line of the settings window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    Toggle(Toggle),
+    Language,
+    ScrollSpeed,
+    ScrollSmoothing,
+    ZoomSmoothing,
+    SmoothingStages,
+    Shortcut(Action),
+}
+
+impl Item {
+    /// Every item, topic after topic: in each, the settings, then the shortcuts.
+    pub fn all() -> Vec<Item> {
+        use Action as A;
+        let sc = |v: &[Action]| v.iter().map(|a| Item::Shortcut(*a)).collect::<Vec<_>>();
+        let mut out = vec![];
+        for t in Topic::ALL {
+            let (settings, shortcuts): (Vec<Item>, Vec<Item>) = match t {
+                Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], sc(&[A::Undo, A::Redo, A::Save])),
+                Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::VimPaging)], sc(&[A::ScrollDown, A::ScrollUp, A::ScrollLeft, A::ScrollRight, A::Fullscreen, A::ToggleSidebar])),
+                Topic::Tools => (vec![Item::Toggle(Toggle::GpuStrokes)], sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser])),
+                Topic::Pages => (vec![], sc(&[A::InsertPicture, A::InsertPage, A::DeletePage])),
+                Topic::Typing => (
+                    vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
+                    sc(&[A::Bold, A::Italic, A::Underline, A::Heading1, A::Heading2, A::Heading3, A::BulletList, A::NumberedList]),
+                ),
+                Topic::Notes => (vec![Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], sc(&[A::NewNote, A::NewFolder])),
+                Topic::Search => (vec![], sc(&[A::Search, A::SearchSlash, A::FindNotes])),
+                Topic::App => (vec![Item::Language], sc(&[A::Palette, A::Settings, A::Help])),
+                Topic::Debug => (
+                    vec![Item::Toggle(Toggle::Debug), Item::ScrollSmoothing, Item::ZoomSmoothing, Item::SmoothingStages, Item::Toggle(Toggle::IgnoreScrollWhilePinching)],
+                    vec![],
+                ),
+            };
+            out.extend(settings);
+            out.extend(shortcuts);
+        }
+        out
+    }
+
+    pub fn topic(self) -> Topic {
+        match self {
+            Item::Toggle(Toggle::SmartSync) => Topic::Saving,
+            Item::ScrollSpeed | Item::Toggle(Toggle::VimPaging) => Topic::Moving,
+            Item::Toggle(Toggle::GpuStrokes) => Topic::Tools,
+            Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing) => Topic::Typing,
+            Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes) => Topic::Notes,
+            Item::Language => Topic::App,
+            Item::Toggle(Toggle::Debug | Toggle::IgnoreScrollWhilePinching) | Item::ScrollSmoothing | Item::ZoomSmoothing | Item::SmoothingStages => Topic::Debug,
+            Item::Shortcut(a) => match a {
+                Action::Undo | Action::Redo | Action::Save => Topic::Saving,
+                Action::ScrollDown | Action::ScrollUp | Action::ScrollLeft | Action::ScrollRight | Action::Fullscreen | Action::ToggleSidebar => Topic::Moving,
+                Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser => Topic::Tools,
+                Action::InsertPicture | Action::InsertPage | Action::DeletePage => Topic::Pages,
+                Action::NewNote | Action::NewFolder => Topic::Notes,
+                Action::Search | Action::SearchSlash | Action::FindNotes => Topic::Search,
+                Action::Palette | Action::Settings | Action::Help => Topic::App,
+                _ => Topic::Typing,
+            },
+        }
+    }
+
+    /// Shown in the settings window only in debug mode (or when searched for).
+    pub fn debug_only(self) -> bool {
+        matches!(self, Item::ScrollSmoothing | Item::ZoomSmoothing | Item::SmoothingStages | Item::Toggle(Toggle::IgnoreScrollWhilePinching))
+    }
+
+    pub fn label(self, de: bool) -> String {
+        let t = |en: &str, de_: &str| if de { de_.to_string() } else { en.to_string() };
+        match self {
+            Item::Toggle(Toggle::SmartSync) => t("Smart sync", "Intelligentes Synchronisieren"),
+            Item::Toggle(Toggle::VimPaging) => t("Vim keys on the page", "Vim-Tasten auf der Seite"),
+            Item::Toggle(Toggle::GpuStrokes) => t("Use GPU for strokes", "Striche mit der Grafikkarte zeichnen"),
+            Item::Toggle(Toggle::FormatWholePart) => t("Formatting shortcuts take the part of the line", "Formatierungs-Shortcuts nehmen den Teil der Zeile"),
+            Item::Toggle(Toggle::VimEditing) => t("Vim keys while typing", "Vim-Tasten beim Schreiben"),
+            Item::Toggle(Toggle::NoteOrder) => t("Sort notes by dragging", "Notizen durch Ziehen sortieren"),
+            Item::Toggle(Toggle::Subnotes) => t("Subnotes", "Unterseiten"),
+            Item::Toggle(Toggle::Debug) => t("Debug mode", "Debug-Modus"),
+            Item::Toggle(Toggle::IgnoreScrollWhilePinching) => t("Ignore touchpad scrolling during a pinch", "Touchpad-Scrollen beim Zoomen mit zwei Fingern ignorieren"),
+            Item::Language => t("Language", "Sprache"),
+            Item::ScrollSpeed => t("Scroll speed", "Scrollgeschwindigkeit"),
+            Item::ScrollSmoothing => t("Scroll smoothing", "Scroll-Glättung"),
+            Item::ZoomSmoothing => t("Zoom smoothing", "Zoom-Glättung"),
+            Item::SmoothingStages => t("Filter stages", "Filterstufen"),
+            Item::Shortcut(a) => t(a.label(), a.label_de()),
+        }
+    }
+
+    /// What it does, in a sentence (English; the hover text).
+    pub fn help(self) -> &'static str {
+        match self {
+            Item::Toggle(Toggle::SmartSync) => "On: the note is saved on its own, and changes other devices make to it are merged in. Off: manual saving, the note is written only with the Save shortcut, over whatever the file holds; earlier versions stay in the history.",
+            Item::Toggle(Toggle::VimPaging) => "When not typing: h and l scroll sideways, J and K go page by page, / searches. Off: these keys do nothing.",
+            Item::Toggle(Toggle::GpuStrokes) => "Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.",
+            Item::Toggle(Toggle::FormatWholePart) => "Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.",
+            Item::Toggle(Toggle::VimEditing) => "In the text and in text boxes, Escape goes to normal mode: h j k l move the caret, commands like 5jdd, dw, ciw, yy and p work, v and V select; i, a or o write on, u undoes, Escape again stops typing.",
+            Item::Toggle(Toggle::NoteOrder) => "Drag a note up or down the list. Off: the notes are listed as they were made, oldest first. The order is kept in .onecoat/note-display-order.json at the top of the vault, never in the notes.",
+            Item::Toggle(Toggle::Subnotes) => "Tab (or right-click → Make subnote) puts the picked notes under the note above them, Shift+Tab takes them back out; the triangle before a note folds its subnotes away. Kept in the same file as the order.",
+            Item::Toggle(Toggle::Debug) => "Show status messages, log input and frame times on the terminal, and tune the touchpad smoothing.",
+            Item::Toggle(Toggle::IgnoreScrollWhilePinching) => "Touchpads often report some scrolling along with a pinch; with this on it does not move the page.",
+            Item::Language => "The language of the date under a note's name and of OneCoat's messages.",
+            Item::ScrollSpeed => "How far the wheel and the touchpad scroll the page.",
+            Item::ScrollSmoothing => "Low-pass filter for touchpad scrolling: a longer time smooths more but lags more; 0 turns it off.",
+            Item::ZoomSmoothing => "Low-pass filter for pinch zoom: a longer time smooths more but lags more; 0 turns it off.",
+            Item::SmoothingStages => "How many low-pass filters run one after another.",
+            Item::Shortcut(_) => "Click the shortcut, then press the new keys (Esc keeps the old one). A key another action had moves over to it.",
+        }
+    }
+
+    /// Everything a search looks through: both names, the topic in both languages, the help,
+    /// and for a shortcut its default keys; lower case.
+    fn haystack(self) -> String {
+        let mut h = format!("{} | {} | {} | {} | {}", self.label(false), self.label(true), self.topic().title(false), self.topic().title(true), self.help());
+        if let Item::Shortcut(a) = self {
+            h.push_str(" | shortcut tastenkürzel ");
+            h.push_str(&a.default_binding().label());
+        }
+        h.to_lowercase()
+    }
+}
+
+/// The items every word of [query] is found in (lower case, any order), best first: those whose
+/// name starts with the query, then those whose name holds it, then the rest, each in the
+/// window's order. An empty query: everything.
+pub fn search(query: &str) -> Vec<Item> {
+    let q = query.trim().to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let mut hits: Vec<(u8, usize, Item)> = Item::all()
+        .into_iter()
+        .enumerate()
+        .filter(|(_, i)| {
+            let h = i.haystack();
+            words.iter().all(|w| h.contains(w))
+        })
+        .map(|(k, i)| {
+            let names = [i.label(false).to_lowercase(), i.label(true).to_lowercase()];
+            let rank = if q.is_empty() || names.iter().any(|n| n == &q) {
+                0
+            } else if names.iter().any(|n| n.starts_with(&q)) {
+                1
+            } else if names.iter().any(|n| n.contains(&q)) {
+                2
+            } else {
+                3
+            };
+            (rank, k, i)
+        })
+        .collect();
+    hits.sort_by_key(|(r, k, _)| (*r, *k));
+    hits.into_iter().map(|(_, _, i)| i).collect()
+}

@@ -46,6 +46,7 @@ pub mod profile;
 pub mod usage;
 pub mod shortcutpdf;
 pub mod platform;
+pub mod settingslist;
 pub mod mascot;
 pub mod zoomtext;
 pub mod smooth;

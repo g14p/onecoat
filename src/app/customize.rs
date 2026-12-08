@@ -35,7 +35,7 @@ pub(super) fn apply_flow_action(t: &mut crate::flowtype::FlowTyping, frame: &cra
 }
 
 impl App {
-    fn de(&self) -> bool {
+    pub(super) fn de(&self) -> bool {
         self.settings.language == crate::when::Language::German
     }
 
