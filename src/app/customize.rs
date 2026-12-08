@@ -496,13 +496,13 @@ impl App {
                 self.settings = Settings::from_json(&v);
                 self.save_settings();
                 self.apply_settings();
-                self.tell(format!("{} {}", self.tr("Settings imported from", "Einstellungen importiert aus"), crate::platform::shown_path(&path, crate::platform::home().as_deref())), None);
+                self.tell(format!("{} {}", self.tr("Settings imported from", "Einstellungen importiert aus"), crate::platform::shown_path(path, crate::platform::home().as_deref())), None);
                 if let Some(c) = self.customize.as_mut() {
                     c.wizard = Wizard::new();
                     c.wizard.stage = Stage::Done;
                 }
             }
-            Err(e) => self.tell(format!("{} {}: {e}", self.tr("Cannot import", "Kann nicht importieren:"), crate::platform::shown_path(&path, crate::platform::home().as_deref())), None),
+            Err(e) => self.tell(format!("{} {}: {e}", self.tr("Cannot import", "Kann nicht importieren:"), crate::platform::shown_path(path, crate::platform::home().as_deref())), None),
         }
     }
 
