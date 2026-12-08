@@ -389,7 +389,10 @@ pub struct App {
     /// The ribbon tab shown under the tab row.
     ribbon: Ribbon,
     /// Toolbar icons drawn for the screen, by icon and pixel size.
-    icon_tex: HashMap<(Icon, u32), egui::TextureHandle>,
+    /// Drawn icons by icon, size in pixels, line colour and drawing colour.
+    icon_tex: HashMap<(Icon, u32, [u8; 3], [u8; 3]), egui::TextureHandle>,
+    /// Each icon's drawing: its file in the icon folder, else OneCoat's own (INTENTIONS 89).
+    icon_svgs: HashMap<Icon, String>,
     /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
     brushes: [Brush; 3],
     sel: Option<Selection>,
@@ -745,6 +748,16 @@ impl App {
             // The very first start shows the "New here" tab, where the customize mode starts.
             ribbon: if Settings::default_file().is_some_and(|f| !f.exists()) { Ribbon::NewHere } else { Ribbon::Draw },
             icon_tex: HashMap::new(),
+            icon_svgs: {
+                // Missing icons are written into the icon folder; what is there stays.
+                let dir = crate::icons::find_dir();
+                if let Some(d) = &dir {
+                    if let Err(e) = crate::icons::ensure_dir(d) {
+                        eprintln!("onecoat: icons not written to {}: {e}", d.display());
+                    }
+                }
+                Icon::ALL.iter().map(|&i| (i, crate::icons::svg_for(dir.as_deref(), i).0)).collect()
+            },
             brushes: [Kind::Pen.default_brush(), Kind::Pencil.default_brush(), Kind::Highlighter.default_brush()],
             sel: None,
             gesture: None,
@@ -1973,7 +1986,7 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_icon(&mut self, ui: &egui::Ui, rect: Rect, icon: Icon, on: bool, enabled: bool, resp: &egui::Response, bar: Option<Color32>, shift: Vec2) {
+    fn paint_icon(&mut self, ui: &egui::Ui, rect: Rect, icon: Icon, on: bool, enabled: bool, resp: &egui::Response, ink: Option<Color32>, shift: Vec2) {
         let p = ui.painter();
         if on {
             p.rect_filled(rect, 4.0, Color32::from_rgb(0xdc, 0xd9, 0xe6));
@@ -1981,21 +1994,29 @@ impl App {
         } else if enabled && resp.hovered() {
             p.rect_filled(rect, 4.0, Color32::from_black_alpha(if resp.is_pointer_button_down_on() { 26 } else { 14 }));
         }
-        let size = 20.0;
-        let px = (size * ui.ctx().pixels_per_point()).round().max(8.0) as u32;
-        let tex = self.icon_tex.entry((icon, px)).or_insert_with(|| {
-            let m = crate::icons::mask(icon, px);
-            let pixels: Vec<Color32> = m.iter().map(|&a| Color32::from_rgba_premultiplied(a, a, a, a)).collect();
+        let line = if on { Color32::from_rgb(0x4b, 0x10, 0x6c) } else { Color32::from_gray(60) };
+        // The pens show the colour they draw in, in the icon itself (as OneNote's).
+        let at = Rect::from_center_size(rect.center() + shift, Vec2::splat(20.0));
+        self.draw_icon(ui, at, icon, line, ink.unwrap_or(Color32::BLACK), enabled);
+    }
+
+    /// [icon] drawn into [at] with the line colour [line] and the drawing colour [ink]; faded
+    /// when not [enabled].
+    fn draw_icon(&mut self, ui: &egui::Ui, at: Rect, icon: Icon, line: Color32, ink: Color32, enabled: bool) {
+        let px = (at.width() * ui.ctx().pixels_per_point()).round().max(8.0) as u32;
+        let (line, ink) = ([line.r(), line.g(), line.b()], [ink.r(), ink.g(), ink.b()]);
+        if self.icon_tex.len() > 400 {
+            self.icon_tex.clear();
+        }
+        let svgs = &self.icon_svgs;
+        let tex = self.icon_tex.entry((icon, px, line, ink)).or_insert_with(|| {
+            let svg = svgs.get(&icon).cloned().unwrap_or_else(|| crate::icons::default_svg(icon));
+            let drawn = crate::icons::render(&svg, px, line, ink).unwrap_or_else(|| vec![[0; 4]; (px * px) as usize]);
+            let pixels: Vec<Color32> = drawn.iter().map(|p| Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])).collect();
             ui.ctx().load_texture(format!("icon-{icon:?}-{px}"), egui::ColorImage::new([px as usize, px as usize], pixels), egui::TextureOptions::LINEAR)
         });
-        let center = rect.center() + shift - Vec2::new(0.0, if bar.is_some() { 2.0 } else { 0.0 });
-        let at = Rect::from_center_size(center, Vec2::splat(size));
-        let tint = if !enabled { Color32::from_gray(170) } else if on { Color32::from_rgb(0x4b, 0x10, 0x6c) } else { Color32::from_gray(60) };
-        p.image(tex.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
-        if let Some(c) = bar {
-            let strip = Rect::from_center_size(Pos2::new(center.x, at.max.y + 2.5), Vec2::new(16.0, 3.0));
-            p.rect_filled(strip, 1.5, if enabled { c } else { c.gamma_multiply(0.4) });
-        }
+        let fade = if enabled { Color32::WHITE } else { Color32::from_rgba_premultiplied(100, 100, 100, 100) };
+        ui.painter().image(tex.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), fade);
     }
 
     fn folders(&mut self, root: &mut egui::Ui) {
@@ -2299,7 +2320,7 @@ impl App {
         if resp.hovered() {
             ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
         }
-        sort_icon(ui.painter(), rect.center(), Color32::from_gray(60));
+        self.draw_icon(ui, Rect::from_center_size(rect.center(), Vec2::splat(20.0)), Icon::Sort, Color32::from_gray(60), Color32::BLACK, true);
         let f = self.note_features();
         let key = crate::noteorder::DisplayOrder::key(&self.root, &self.folder);
         let now = self.display.sort_of(&key, f);
@@ -2330,6 +2351,20 @@ impl App {
                 self.save_display();
             }
         }
+    }
+
+    /// A button in the rail: an icon, marked by a bar and the accent colour while what it opens shows.
+    fn rail_button(&mut self, ui: &mut egui::Ui, icon: Icon, active: bool) -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(14));
+        }
+        if active {
+            ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 6.0), Vec2::new(3.0, rect.height() - 12.0)), 1.5, ACCENT);
+        }
+        let col = if active { ACCENT } else { Color32::from_gray(60) };
+        self.draw_icon(ui, Rect::from_center_size(rect.center(), Vec2::splat(22.0)), icon, col, Color32::BLACK, true);
+        resp
     }
 
     fn pages(&mut self, root: &mut egui::Ui) {
@@ -3794,19 +3829,6 @@ fn add_row(ui: &mut egui::Ui, text: &str) -> egui::Response {
 /// The width of the sort button beside "Add note".
 const SORT_W: f32 = 36.0;
 
-/// OneNote's sort icon: an arrow down beside lines growing shorter.
-fn sort_icon(p: &egui::Painter, c: Pos2, ink: Color32) {
-    let s = Stroke::new(1.3, ink);
-    let x = c.x - 5.0;
-    p.line_segment([Pos2::new(x, c.y - 7.0), Pos2::new(x, c.y + 7.0)], s);
-    p.line_segment([Pos2::new(x - 3.0, c.y + 4.0), Pos2::new(x, c.y + 7.0)], s);
-    p.line_segment([Pos2::new(x + 3.0, c.y + 4.0), Pos2::new(x, c.y + 7.0)], s);
-    for (k, w) in [10.0f32, 7.0, 4.0].into_iter().enumerate() {
-        let y = c.y - 6.0 + 5.0 * k as f32;
-        p.line_segment([Pos2::new(c.x - 1.0, y), Pos2::new(c.x - 1.0 + w, y)], s);
-    }
-}
-
 fn add_row_w(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width.max(60.0), 34.0), Sense::click());
     if resp.hovered() {
@@ -3817,40 +3839,6 @@ fn add_row_w(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
     ui.painter().line_segment([c - Vec2::new(6.0, 0.0), c + Vec2::new(6.0, 0.0)], stroke);
     ui.painter().line_segment([c - Vec2::new(0.0, 6.0), c + Vec2::new(0.0, 6.0)], stroke);
     ui.painter().text(c + Vec2::new(16.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(14.0), ACCENT);
-    resp
-}
-
-#[derive(Clone, Copy)]
-enum RailIcon {
-    Books,
-    Lens,
-}
-
-/// A button in the rail: an icon, marked by a bar and the accent colour while what it opens shows.
-fn rail_button(ui: &mut egui::Ui, icon: RailIcon, active: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
-    let p = ui.painter();
-    if resp.hovered() {
-        p.rect_filled(rect, 0.0, Color32::from_black_alpha(14));
-    }
-    if active {
-        p.rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 6.0), Vec2::new(3.0, rect.height() - 12.0)), 1.5, ACCENT);
-    }
-    let col = if active { ACCENT } else { Color32::from_gray(60) };
-    let c = rect.center();
-    match icon {
-        RailIcon::Books => {
-            let st = Stroke::new(2.6, col);
-            for dx in [-8.0, -3.5, 1.0] {
-                p.line_segment([c + Vec2::new(dx, -8.0), c + Vec2::new(dx, 8.0)], st);
-            }
-            p.line_segment([c + Vec2::new(4.0, -7.5), c + Vec2::new(9.0, 8.0)], st);
-        }
-        RailIcon::Lens => {
-            p.circle_stroke(c + Vec2::new(-2.0, -2.0), 6.0, Stroke::new(2.0, col));
-            p.line_segment([c + Vec2::new(2.5, 2.5), c + Vec2::new(8.5, 8.5)], Stroke::new(2.6, col));
-        }
-    }
     resp
 }
 
@@ -5471,9 +5459,9 @@ impl App {
         egui::Panel::left("rail").exact_size(46.0).resizable(false).frame(egui::Frame::new().fill(Color32::from_rgb(0xf3, 0xf2, 0xf1))).show(root, |ui| {
             ui.add_space(6.0);
             let lists = format!("{} ({})", self.tr("Folders and notes", "Ordner und Notizen"), self.settings.binding(Action::ToggleSidebar).label());
-            books = rail_button(ui, RailIcon::Books, self.sidebar && self.find.is_none()).on_hover_text(lists).clicked();
+            books = self.rail_button(ui, Icon::Books, self.sidebar && self.find.is_none()).on_hover_text(lists).clicked();
             let tip = format!("{} ({})", self.tr("Find notes by name, text or PDF text", "Notizen nach Name, Text oder PDF-Text suchen"), self.settings.binding(Action::FindNotes).label());
-            lens = helpui::mark("rail.find", rail_button(ui, RailIcon::Lens, self.find.is_some()).on_hover_text(tip)).clicked();
+            lens = helpui::mark("rail.find", self.rail_button(ui, Icon::Lens, self.find.is_some()).on_hover_text(tip)).clicked();
         });
         if books {
             self.toggle_sidebar();

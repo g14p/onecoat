@@ -27,7 +27,7 @@
             # change leaves this the same, so `nix run .` reuses the finished build.
             src = pkgs.lib.fileset.toSource {
               root = ./.;
-              fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./tests ./assets ./LICENSE ./THIRD-PARTY-NOTICES.txt ./fonts ./video_urls.json ];
+              fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./tests ./assets ./LICENSE ./THIRD-PARTY-NOTICES.txt ./fonts ./icons ./video_urls.json ];
             };
             strictDeps = true;
           };
@@ -50,6 +50,7 @@
             postInstall = ''
               install -Dm644 LICENSE $out/share/doc/onecoat-viewer/LICENSE
               mkdir -p $out/share/onecoat-viewer && cp -r fonts $out/share/onecoat-viewer/fonts
+              cp -r icons $out/share/onecoat-viewer/icons
               install -Dm644 THIRD-PARTY-NOTICES.txt $out/share/doc/onecoat-viewer/THIRD-PARTY-NOTICES.txt
               install -Dm644 assets/onecoat-viewer.desktop $out/share/applications/onecoat-viewer.desktop
               install -Dm644 assets/onecoat-viewer.svg $out/share/icons/hicolor/scalable/apps/onecoat-viewer.svg

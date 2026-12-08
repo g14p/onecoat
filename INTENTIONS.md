@@ -1927,3 +1927,31 @@ the direction, not current work.
   Choosing custom order again without dragging brings back the one kept, subnotes and all.
   With "Sort notes by dragging" switched off (Rentner) custom order is not offered and the notes
   are as made unless alphabetical is picked. (`noteorder::Sort`, tested.)
+
+## 89. Icons in a folder of the source code; pen icons in OneNote's manner (Dec 8)
+
+- **Request** (Dec 8): a screenshot of OneNote's pen icons (Windows 11): "also do the icons of
+  the pen like tools a bit more in this style. you need to invent one similar but for a prism
+  shaped pencil with its paint and mine being in the color it draws in. of course you cannot
+  exactly copy the icons of onenote due to license problems but draw similar tools. … all icons
+  … can be found in a folder at runtime but if some are missing those are generated on start.
+  (defaults however to use existing icons from the folder so that a useer can modify them to
+  their gusto) after quiting the program the icons should therefore remain and not be deleted";
+  then "they should be in an icon folder in the source code" and "i meant more like that junior
+  devs or artists should be able to simply find them when they wanna help".
+- **Change (awaiting the owner's test)**:
+  - Every icon of the toolbar, the rail and the sort button is an SVG file in
+    `onecoat-viewer/icons/` (24 × 24 grid), with a README for artists. OneCoat draws the files
+    there; one missing is written on start from OneCoat's own design (`src/icons.rs`); a file
+    that is there is never overwritten or deleted, also not on quitting; one OneCoat cannot read
+    is skipped (its own design shown) and left as it is. `currentColor` is the line colour,
+    magenta #ff00ff the drawing colour. The folder is found beside `Cargo.toml` (running from the
+    source code), else in `share/onecoat-viewer/icons` of the installed program (the Nix package
+    copies it there), or where `$ONECOAT_ICONS` says.
+  - The pen, pencil and highlighter are seen from the front, tip down, as in OneNote (drawn anew,
+    not copied): the pen white with a band and tip in its colour; the highlighter broad with a
+    cap band and a slanted chisel in its colour; the pencil a hexagonal prism, its paint in its
+    colour with two edges showing, scalloped bare wood, and the lead in its colour. The colour
+    strip under these buttons is gone: the icon shows the colour.
+  - What we think: the files cost about 10 KB in all; they make the look of OneCoat easy to
+    find and change without Rust, which helps artists and new contributors.
