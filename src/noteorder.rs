@@ -72,6 +72,9 @@ pub struct Shown {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DisplayOrder {
     folders: BTreeMap<String, Vec<Entry>>,
+    /// The order of the folders in each folder (by name; "" is the vault's top), once one was
+    /// dragged (INTENTIONS 84). Folders not in it come after, as the vault lists them.
+    folder_order: BTreeMap<String, Vec<String>>,
 }
 
 fn file_name(p: &Path) -> String {
@@ -109,7 +112,19 @@ impl DisplayOrder {
 
     pub fn from_json(v: &Value) -> DisplayOrder {
         let mut folders = BTreeMap::new();
-        let Some(m) = v.get("folders").and_then(Value::as_object) else { return DisplayOrder::default() };
+        let folder_order = v
+            .get("folder_order")
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, a)| {
+                        let names: Vec<String> = a.as_array()?.iter().filter_map(|n| n.as_str().filter(|n| !n.is_empty() && !n.contains('/')).map(str::to_string)).collect();
+                        (!names.is_empty()).then(|| (k.clone(), names))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(m) = v.get("folders").and_then(Value::as_object) else { return DisplayOrder { folders, folder_order } };
         for (k, list) in m {
             let entries: Vec<Entry> = list
                 .get("notes")
@@ -132,7 +147,7 @@ impl DisplayOrder {
                 folders.insert(k.clone(), entries);
             }
         }
-        DisplayOrder { folders }
+        DisplayOrder { folders, folder_order }
     }
 
     pub fn to_json(&self) -> Value {
@@ -159,11 +174,15 @@ impl DisplayOrder {
                 (k.clone(), json!({ "notes": notes }))
             })
             .collect();
-        json!({
-            "about": "How OneCoat lists the notes of each folder: the order they were dragged into, and which are subnotes. Nothing of the notes themselves; safe to delete.",
+        let mut v = json!({
+            "about": "How OneCoat lists the notes of each folder: the order they were dragged into, and which are subnotes; and the order folders were dragged into. Nothing of the notes themselves; safe to delete.",
             "version": 1,
             "folders": folders,
-        })
+        });
+        if !self.folder_order.is_empty() {
+            v["folder_order"] = json!(self.folder_order);
+        }
+        v
     }
 
     /// The vault [root]'s order; an empty one when there is none or it cannot be read.
@@ -184,7 +203,44 @@ impl DisplayOrder {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.folders.is_empty()
+        self.folders.is_empty() && self.folder_order.is_empty()
+    }
+
+    /// The order to show the folders [names] (as the vault lists them) of the folder [parent]
+    /// (its key, see [DisplayOrder::key]) in: indices into [names]. Dragged ones as dragged, the
+    /// rest after them.
+    pub fn arrange_folders(&self, parent: &str, names: &[String]) -> Vec<usize> {
+        let mut out: Vec<usize> = vec![];
+        if let Some(order) = self.folder_order.get(parent) {
+            out.extend(order.iter().filter_map(|n| names.iter().position(|m| m == n)));
+        }
+        let rest: Vec<usize> = (0..names.len()).filter(|i| !out.contains(i)).collect();
+        out.extend(rest);
+        out
+    }
+
+    /// The folder shown at [from] among [parent]'s folders dropped before the one shown at [to]
+    /// ([to] = their count: at the end). False when nothing moves. A folder is never put into
+    /// another one: only the order changes (INTENTIONS 84).
+    pub fn drag_folder(&mut self, parent: &str, names: &[String], from: usize, to: usize) -> bool {
+        let mut shown: Vec<String> = self.arrange_folders(parent, names).into_iter().map(|i| names[i].clone()).collect();
+        if from >= shown.len() || to > shown.len() || to == from || to == from + 1 {
+            return false;
+        }
+        let f = shown.remove(from);
+        shown.insert(if to > from { to - 1 } else { to }, f);
+        self.folder_order.insert(parent.to_string(), shown);
+        true
+    }
+
+    /// A subfolder of the top folder [parent] moved to the vault's top as [name]: shown right
+    /// after [parent]. [top] are the top folders before the move, as the vault lists them.
+    pub fn folder_moved_up(&mut self, top: &[String], parent: &str, name: &str) {
+        let mut shown: Vec<String> = self.arrange_folders("", top).into_iter().map(|i| top[i].clone()).collect();
+        shown.retain(|n| n != name);
+        let at = shown.iter().position(|n| n == parent).map_or(shown.len(), |i| i + 1);
+        shown.insert(at, name.to_string());
+        self.folder_order.insert(String::new(), shown);
     }
 
     /// Which entry of folder [key] each note is (None: the order has none for it). A note is its
@@ -393,6 +449,20 @@ impl DisplayOrder {
         for k in keys {
             if let Some(v) = self.folders.remove(&k) {
                 self.folders.insert(format!("{new}{}", &k[old.len()..]), v);
+            }
+        }
+        let keys: Vec<String> = self.folder_order.keys().filter(|k| *k == old || k.starts_with(&format!("{old}/"))).cloned().collect();
+        for k in keys {
+            if let Some(v) = self.folder_order.remove(&k) {
+                self.folder_order.insert(format!("{new}{}", &k[old.len()..]), v);
+            }
+        }
+        // Its own place among the folders beside it.
+        let (parent, old_name) = old.rsplit_once('/').unwrap_or(("", old));
+        let new_name = new.rsplit('/').next().unwrap_or(new);
+        if let Some(list) = self.folder_order.get_mut(parent) {
+            for n in list.iter_mut().filter(|n| *n == old_name) {
+                *n = new_name.to_string();
             }
         }
     }

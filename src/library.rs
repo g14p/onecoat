@@ -61,15 +61,22 @@ pub struct Row<'a> {
 
 /// The vault [root] and every folder below it, in order, as the folder list shows them.
 pub fn rows(root: &Folder) -> Vec<Row<'_>> {
-    fn walk<'a>(f: &'a Folder, depth: usize, top: Option<[u8; 4]>, out: &mut Vec<Row<'a>>) {
+    rows_ordered(root, &|f: &Folder| (0..f.children.len()).collect())
+}
+
+/// As [rows], with each folder's subfolders in the order [order] gives (indices into its
+/// `children`), the order they were dragged into (INTENTIONS 84).
+pub fn rows_ordered<'a>(root: &'a Folder, order: &dyn Fn(&Folder) -> Vec<usize>) -> Vec<Row<'a>> {
+    fn walk<'a>(f: &'a Folder, depth: usize, top: Option<[u8; 4]>, order: &dyn Fn(&Folder) -> Vec<usize>, out: &mut Vec<Row<'a>>) {
         let color = if depth >= 2 { top } else { f.color };
         out.push(Row { folder: f, depth, sub: depth >= 2, color });
-        for c in &f.children {
-            walk(c, depth + 1, if depth == 0 { c.color } else { top }, out);
+        for i in order(f) {
+            let Some(c) = f.children.get(i) else { continue };
+            walk(c, depth + 1, if depth == 0 { c.color } else { top }, order, out);
         }
     }
     let mut out = vec![];
-    walk(root, 0, None, &mut out);
+    walk(root, 0, None, order, &mut out);
     out
 }
 

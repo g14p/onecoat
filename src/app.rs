@@ -289,6 +289,8 @@ pub struct App {
     display: crate::noteorder::DisplayOrder,
     /// The notes-list row being dragged (an index into all rows, folded ones too).
     note_drag: Option<usize>,
+    /// The folder being dragged in the folder list.
+    folder_drag: Option<PathBuf>,
     /// The notes list was clicked last: arrow keys, Ctrl+C/X/V and Delete are its.
     list_focus: bool,
     /// Where the notes list is on screen.
@@ -657,6 +659,7 @@ impl App {
             picks: Default::default(),
             display: if o.chosen { crate::noteorder::DisplayOrder::load(&o.root) } else { Default::default() },
             note_drag: None,
+            folder_drag: None,
             list_focus: false,
             list_rect: Rect::NOTHING,
             note_clip: None,
@@ -1992,7 +1995,13 @@ impl App {
                 // The vault's own notes, outside every folder, show as "Quick notes" (as in
                 // OneNote); the row is left out while there are none and folders exist.
                 let quick = self.tr("Quick notes", "Schnellnotizen").to_string();
-                let rows: Vec<FolderRow> = crate::library::rows(&self.lib)
+                // Folders in the order they were dragged into (INTENTIONS 84).
+                let (display, root) = (&self.display, &self.root);
+                let order = |f: &Folder| {
+                    let names: Vec<String> = f.children.iter().map(|c| c.name.clone()).collect();
+                    display.arrange_folders(&crate::noteorder::DisplayOrder::key(root, &f.path), &names)
+                };
+                let rows: Vec<FolderRow> = crate::library::rows_ordered(&self.lib, &order)
                     .into_iter()
                     .filter(|r| r.depth > 0 || !r.folder.notes.is_empty() || r.folder.children.is_empty() || self.folder == r.folder.path)
                     .map(|r| {
@@ -2003,9 +2012,16 @@ impl App {
                 let clip = self.clipboard_notes();
                 let mut picked: Option<(PathBuf, Option<PathBuf>)> = None;
                 let mut help_marked = false;
+                // Where each folder row is, for dragging folders.
+                let mut placed: Vec<(PathBuf, Rect)> = vec![];
+                let mut move_up: Option<(PathBuf, Option<[u8; 4]>)> = None;
                 for (depth, name, path, col, first, sub) in rows {
                     let sel = path == self.folder;
-                    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+                    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), if depth > 0 { Sense::click_and_drag() } else { Sense::click() });
+                    placed.push((path.clone(), rect));
+                    if depth > 0 && resp.drag_started() {
+                        self.folder_drag = Some(path.clone());
+                    }
                     // The help shows folder steps on the first folder that is not the shown one.
                     if depth > 0 && !sel && !help_marked {
                         help_marked = true;
@@ -2030,7 +2046,8 @@ impl App {
                         continue;
                     }
                     // Only the name: the notes it holds show in the list beside it (INTENTIONS 56).
-                    ui.painter().text(rect.left_center() + Vec2::new(indent, 0.0), egui::Align2::LEFT_CENTER, &name, FontId::proportional(14.0), LIST_TEXT);
+                    let ink = if self.folder_drag.as_ref() == Some(&path) { Color32::from_gray(150) } else { LIST_TEXT };
+                    ui.painter().text(rect.left_center() + Vec2::new(indent, 0.0), egui::Align2::LEFT_CENTER, &name, FontId::proportional(14.0), ink);
                     if depth == 0 && !clip.0.is_empty() {
                         resp.context_menu(|ui| {
                             if ui.button(self.paste_label(clip.0.len())).clicked() {
@@ -2049,6 +2066,11 @@ impl App {
                             if helpui::mark("folder.rename", ui.button(self.tr("Rename…", "Umbenennen…"))).clicked() {
                                 self.count("rename_folder", false);
                                 self.start_rename(path.clone(), true, &name);
+                                ui.close();
+                            }
+                            if sub && helpui::mark("folder.top", ui.button(self.tr("Move to the vault's top level", "Auf die oberste Ebene des Tresors"))).clicked() {
+                                self.count("folder_to_top", false);
+                                move_up = Some((path.clone(), col));
                                 ui.close();
                             }
                             if sub {
@@ -2096,6 +2118,10 @@ impl App {
                         self.list_focus = true; // Ctrl+V right after pastes into this subfolder
                     }
                 }
+                self.drag_folders(ui, &placed);
+                if let Some((p, col)) = move_up {
+                    self.move_folder_up(&p, col);
+                }
                 if let Some((folder, note)) = picked {
                     self.picks.clear();
                     self.folder = folder;
@@ -2120,6 +2146,96 @@ impl App {
     }
 
     /// Write `.onecoat/note-display-order.json`.
+    /// Dragging a folder: a line where it would go among the folders beside it; let go, it goes
+    /// there. Only the order changes: a folder is never put into another (INTENTIONS 84).
+    fn drag_folders(&mut self, ui: &egui::Ui, placed: &[(PathBuf, Rect)]) {
+        let Some(from_path) = self.folder_drag.clone() else { return };
+        let released = ui.input(|i| i.pointer.any_released() || !i.pointer.any_down());
+        let Some(p) = ui.ctx().pointer_interact_pos() else {
+            if released {
+                self.folder_drag = None;
+            }
+            return;
+        };
+        let parent = from_path.parent().map(Path::to_path_buf).unwrap_or_default();
+        // The folders beside it, as shown, each with the rows it covers (its subfolders too).
+        let mut sibs: Vec<(PathBuf, Rect)> = vec![];
+        for (path, r) in placed {
+            if path.parent() == Some(parent.as_path()) {
+                sibs.push((path.clone(), *r));
+            } else if let Some(last) = sibs.last_mut().filter(|(s, _)| path.starts_with(s)) {
+                last.1 = last.1.union(*r);
+            }
+        }
+        let Some(from) = sibs.iter().position(|(s, _)| *s == from_path) else {
+            self.folder_drag = None;
+            return;
+        };
+        if !ui.clip_rect().expand(24.0).contains(p) {
+            if released {
+                self.folder_drag = None;
+            }
+            return;
+        }
+        let to = sibs.iter().position(|(_, r)| p.y < r.center().y).unwrap_or(sibs.len());
+        let y = sibs.get(to).map(|(_, r)| r.top()).or_else(|| sibs.last().map(|(_, r)| r.bottom()));
+        if let Some(y) = y {
+            ui.painter().hline(ui.max_rect().left() + 8.0..=ui.max_rect().right() - 8.0, y, egui::Stroke::new(2.0, Color32::from_rgb(0x7a, 0x3e, 0xb8)));
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if released {
+            self.folder_drag = None;
+            let key = crate::noteorder::DisplayOrder::key(&self.root, &parent);
+            let names: Vec<String> = self.lib.find(&parent).map(|f| f.children.iter().map(|c| c.name.clone()).collect()).unwrap_or_default();
+            let shown: Vec<String> = sibs.iter().map(|(s, _)| s.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
+            // Positions as shown map to the order kept (the same, unless the vault changed).
+            let order = self.display.arrange_folders(&key, &names);
+            if order.iter().map(|&i| &names[i]).eq(shown.iter()) && self.display.drag_folder(&key, &names, from, to) {
+                self.count("drag_folder", false);
+                self.save_display();
+            }
+        }
+    }
+
+    /// Right-click → "Move to the vault's top level" on a subfolder: it goes to the top, right
+    /// after the folder it was in, keeping the colour it showed (INTENTIONS 84).
+    fn move_folder_up(&mut self, path: &Path, shown_color: Option<[u8; 4]>) {
+        let top_names: Vec<String> = self.lib.children.iter().map(|c| c.name.clone()).collect();
+        let Some(top_parent) = path.strip_prefix(&self.root).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned()) else { return };
+        let follows_open = self.open.as_ref().is_some_and(|s| s.path.starts_with(path));
+        if follows_open {
+            self.commit_typing();
+            self.save_now();
+        }
+        match crate::files::move_folder_to_top(path, &self.root) {
+            Ok(new) => {
+                let moved = |p: &Path| p.strip_prefix(path).ok().map(|rest| if rest.as_os_str().is_empty() { new.clone() } else { new.join(rest) });
+                if let Some(p) = self.selected.as_deref().and_then(moved) {
+                    self.selected = Some(p);
+                }
+                if let Some(p) = moved(&self.folder) {
+                    self.folder = p;
+                }
+                if let Some(shown) = self.open.as_mut() {
+                    if let Some(p) = moved(&shown.path) {
+                        shown.session.moved(Box::new(FileStore::new(&p)));
+                        shown.path = p;
+                    }
+                }
+                let (old, now) = (crate::noteorder::DisplayOrder::key(&self.root, path), crate::noteorder::DisplayOrder::key(&self.root, &new));
+                self.display.folder_renamed(&old, &now);
+                self.display.folder_moved_up(&top_names, &top_parent, &now);
+                self.save_display();
+                if let Some(c) = shown_color {
+                    let _ = crate::files::set_color(&new, Some(c));
+                }
+                self.lib = scan(&self.root);
+                self.status.clear();
+            }
+            Err(e) => self.status = format!("Cannot move the folder: {e}"),
+        }
+    }
+
     fn save_display(&mut self) {
         if let Err(e) = self.display.save(&self.root) {
             self.status = format!("Cannot keep the order of the notes: {e}");

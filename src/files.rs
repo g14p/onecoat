@@ -66,6 +66,24 @@ fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+/// The folder at [path] (a subfolder) moved to the vault's top [root], under its own name or,
+/// when that is taken, the next free one ("Name 2" …). Its notes' histories go along. Already at
+/// the top: left as it is. Returns the new path. (INTENTIONS 84)
+pub fn move_folder_to_top(path: &Path, root: &Path) -> Result<PathBuf, String> {
+    if path.parent() == Some(root) {
+        return Ok(path.to_path_buf());
+    }
+    if !path.is_dir() {
+        return Err(format!("{} is not a folder", path.display()));
+    }
+    let name = path.file_name().ok_or("not a folder")?.to_string_lossy().into_owned();
+    let target = root.join(crate::create::free_name(root, &name, ""));
+    let histories = histories_of(path);
+    std::fs::rename(path, &target).map_err(|e| format!("cannot move the folder: {e}"))?;
+    follow(path, &target, histories);
+    Ok(target)
+}
+
 /// The history folders of the notes OneCoat keeps versions of (src/sync/history.rs) at [path]
 /// (a note, or a folder and everything under it), by their path under [path], found before it
 /// moves (their names come from the paths as they are now).

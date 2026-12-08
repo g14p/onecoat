@@ -318,3 +318,58 @@ fn a_note_dropped_among_subnotes_becomes_one_below_them_it_stays_on_top() {
     assert!(o.drag("F", &n, Features::ALL, 3, 2, NOW));
     assert_eq!(all(&o, &n), ["A", "(B/1)", "D", "C"]);
 }
+
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+fn folders_shown(o: &DisplayOrder, parent: &str, list: &[&str]) -> Vec<String> {
+    let n = names(list);
+    o.arrange_folders(parent, &n).into_iter().map(|i| n[i].clone()).collect()
+}
+
+#[test]
+fn folders_keep_their_order_until_one_is_dragged() {
+    let o = DisplayOrder::default();
+    assert_eq!(folders_shown(&o, "", &["Bio", "Chemie", "Mathe"]), ["Bio", "Chemie", "Mathe"]);
+}
+
+#[test]
+fn a_dragged_folder_stays_where_it_was_put_and_new_ones_come_last() {
+    let mut o = DisplayOrder::default();
+    let list = names(&["Bio", "Chemie", "Mathe"]);
+    // Mathe (shown third) dragged before Bio.
+    assert!(o.drag_folder("", &list, 2, 0));
+    assert_eq!(folders_shown(&o, "", &["Bio", "Chemie", "Mathe"]), ["Mathe", "Bio", "Chemie"]);
+    // Bio dragged to the end (after Chemie).
+    assert!(o.drag_folder("", &list, 1, 3));
+    assert_eq!(folders_shown(&o, "", &["Bio", "Chemie", "Mathe"]), ["Mathe", "Chemie", "Bio"]);
+    // Dropped where it is: nothing changes.
+    assert!(!o.drag_folder("", &list, 1, 1));
+    // A folder made later goes last; one gone is left out.
+    assert_eq!(folders_shown(&o, "", &["Bio", "Chemie", "Mathe", "Art"]), ["Mathe", "Chemie", "Bio", "Art"]);
+    assert_eq!(folders_shown(&o, "", &["Bio", "Mathe"]), ["Mathe", "Bio"]);
+    // Each parent has its own order.
+    assert_eq!(folders_shown(&o, "Mathe", &["b", "a"]), ["b", "a"]);
+}
+
+#[test]
+fn the_folder_order_is_kept_in_the_note_order_file_and_follows_renames() {
+    let mut o = DisplayOrder::default();
+    let list = names(&["Bio", "Chemie", "Mathe"]);
+    o.drag_folder("", &list, 2, 0);
+    o.drag_folder("Mathe", &names(&["x", "y"]), 1, 0);
+    let back = DisplayOrder::from_json(&o.to_json());
+    assert_eq!(back, o);
+    assert!(!o.is_empty());
+    o.folder_renamed("Mathe", "Math");
+    assert_eq!(folders_shown(&o, "", &["Bio", "Chemie", "Math"]), ["Math", "Bio", "Chemie"]);
+    assert_eq!(folders_shown(&o, "Math", &["x", "y"]), ["y", "x"], "its subfolders' order goes with it");
+}
+
+#[test]
+fn a_subfolder_moved_to_the_top_comes_right_after_the_folder_it_was_in() {
+    let mut o = DisplayOrder::default();
+    o.folder_moved_up(&names(&["Bio", "Chemie", "Mathe"]), "Chemie", "Organik");
+    assert_eq!(folders_shown(&o, "", &["Bio", "Chemie", "Mathe", "Organik"]), ["Bio", "Chemie", "Organik", "Mathe"]);
+}

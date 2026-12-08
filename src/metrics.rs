@@ -139,6 +139,8 @@ const OTHER_EVENTS: &[(&str, &str, &str)] = &[
     ("paste_notes", "Paste notes", "Notizen einfügen"),
     ("folder_colour", "Folder colour", "Ordnerfarbe"),
     ("drag_note", "Drag a note to another place", "Notiz verschieben (ziehen)"),
+    ("drag_folder", "Drag a folder to another place", "Ordner verschieben (ziehen)"),
+    ("folder_to_top", "Move a subfolder to the vault's top level", "Unterordner auf die oberste Ebene"),
     ("make_subnote", "Make subnote", "Zur Unterseite machen"),
     ("less_subnote", "Make it less of a subnote", "Eine Ebene höher"),
     ("fold_subnotes", "Fold or unfold subnotes", "Unterseiten ein-/ausklappen"),

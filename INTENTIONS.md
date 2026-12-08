@@ -1840,3 +1840,24 @@ the direction, not current work.
   the screenshot, so the first is green, not blue; one line to change if blue should come
   first.
 
+## 84. Folders sorted by dragging; a subfolder moved to the top by right-click (Dec 8)
+
+- **Request** (Dec 8): "also please enable drag and drop for folders (sections) It should not
+  be possible to create yourself folders in folders for now (this is to not encourage too
+  nested folder structures in vaults) in the opposite - it should be possible to deindent a
+  folder per rightclick -> move folder to normal vault level. the info about folder display
+  order has to be saved somewhere. just use the json file we used for storing custom note
+  order"
+- **Change (awaiting the owner's test)**:
+  - A folder is dragged up or down among the folders beside it; a line shows where it goes.
+    It is never dropped into another folder: only the order changes. Always on (not tied to
+    "Sort notes by dragging").
+  - The order is kept in `.onecoat/note-display-order.json` under `"folder_order"` (by folder
+    name, per parent folder; "" is the vault's top). Folders not in it (new ones) come last;
+    renames follow (`noteorder::arrange_folders`, `drag_folder`, `folder_moved_up`; tested).
+  - Right-click a subfolder → "Move to the vault's top level": it moves to the top (the next
+    free name if its own is taken; `files::move_folder_to_top`, tested), right after the
+    folder it was in, keeping the colour it showed; its notes' histories go along, and the
+    open note follows.
+  - Checked live: Gamma dragged above Alpha; Beta/Sub moved up comes right after Beta.
+

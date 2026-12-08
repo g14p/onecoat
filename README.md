@@ -377,6 +377,11 @@ formatting the part of a line, the line keys, dragging text) follows rules kept 
 `src/flowrules.rs`, each a value that can be changed, with a table there of every rule, its
 default and its INTENTIONS entry. The ones worth turning off are settings (Settings → Text).
 
+Folders are sorted by dragging them up or down the folder list (never into another folder);
+the order is kept in `.onecoat/note-display-order.json`. A subfolder (made by another client)
+moves to the vault's top level with right-click → "Move to the vault's top level". New folders
+take OneNote's section colours in turn.
+
 ## Saving and syncing
 
 **Smart sync** (the default) saves about a second after the last change, and when you switch notes

@@ -175,3 +175,18 @@ fn a_deletion_is_undone_from_the_trash() {
     assert_eq!(fs::read(d.join("lib/B.xnote")).unwrap(), b"new");
     assert_eq!(fs::read(&back).unwrap(), b"b");
 }
+
+#[test]
+fn a_subfolder_moves_to_the_vault_top_with_its_notes_and_a_free_name() {
+    let d = std::env::temp_dir().join(format!("onecoat-files-moveup-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("Chemie/Organik")).unwrap();
+    std::fs::create_dir_all(d.join("Organik")).unwrap();
+    std::fs::write(d.join("Chemie/Organik/A.xnote"), b"note").unwrap();
+    let to = onecoat_viewer::files::move_folder_to_top(&d.join("Chemie/Organik"), &d).unwrap();
+    assert_eq!(to, d.join("Organik 2"), "the name is taken: the next free one");
+    assert_eq!(std::fs::read(to.join("A.xnote")).unwrap(), b"note");
+    assert!(!d.join("Chemie/Organik").exists());
+    // A folder at the top already stays where it is.
+    assert_eq!(onecoat_viewer::files::move_folder_to_top(&d.join("Organik"), &d).unwrap(), d.join("Organik"));
+}
