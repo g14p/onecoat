@@ -2,7 +2,7 @@
 //! preloading notes of a folder only in the time left over; the size a page is rendered at.
 
 use onecoat_viewer::note::Note;
-use onecoat_viewer::pdfwork::{note_key, render_size, Job, PdfWorker, Preload, Queue, Task};
+use onecoat_viewer::pdfwork::{ahead_count, ahead_order, note_key, render_size, Job, PdfWorker, Preload, Queue, Task};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ fn order(q: &mut Queue) -> Vec<String> {
         out.push(match t {
             Task::Show(j) => format!("show {} {}", j.key, j.note_page),
             Task::Preload(p) => format!("pre {}", p.path.display()),
+            Task::Ahead(j) => format!("ahead {} {}", j.key, j.note_page),
         });
     }
     out
@@ -139,4 +140,55 @@ fn a_page_asked_for_the_screen_is_rendered() {
     let got = collect(&w, 1);
     assert_eq!(got.len(), 1);
     assert!(!got[0].preload && got[0].page == 1 && got[0].width == 80 && got[0].height == 60);
+}
+
+#[test]
+fn ahead_the_next_ten_pages_go_first_then_three_back_then_outward() {
+    // Resting on page 50 of 200 (counted from 0).
+    let o = ahead_order(50, 200, 200);
+    assert_eq!(&o[..10], &[51, 52, 53, 54, 55, 56, 57, 58, 59, 60]);
+    assert_eq!(&o[10..13], &[49, 48, 47]);
+    assert_eq!(&o[13..17], &[61, 46, 62, 45]);
+    // Every other page once, never the current one: the whole PDF, nearest first.
+    let mut all = o.clone();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), 199);
+    assert!(!o.contains(&50));
+    // At the ends and capped.
+    assert_eq!(ahead_order(198, 200, 200)[..3], [199, 197, 196]);
+    assert_eq!(ahead_order(0, 3, 200), [1, 2]);
+    assert_eq!(ahead_order(10, 200, 5), [11, 12, 13, 14, 15]);
+    assert!(ahead_order(0, 1, 10).is_empty());
+}
+
+#[test]
+fn ahead_takes_at_most_half_the_memory() {
+    // A page of 1000 × 1400 px is 5.6 MB: 1 GiB holds about 95 of them ahead.
+    let n = ahead_count(1000 * 1400 * 4, 1 << 30);
+    assert!((90..=100).contains(&n), "{n}");
+    // Small pages: the whole 200-page PDF; enormous pages: still the next one or two.
+    assert!(ahead_count(300 * 400 * 4, 1 << 30) >= 200);
+    assert!(ahead_count(16_000_000 * 4, 1 << 30) >= 1);
+}
+
+#[test]
+fn pages_ahead_come_after_the_screen_and_before_other_notes_and_are_replaced() {
+    let mut q = Queue::default();
+    q.preload_first(vec![pre("a", 4)]);
+    q.set_ahead(vec![job(1, 5, 100), job(1, 6, 100)]);
+    q.set_ahead(vec![job(1, 8, 100), job(1, 9, 100)]);
+    q.ask(job(1, 7, 100));
+    assert_eq!(order(&mut q), ["show 1 7", "ahead 1 8", "ahead 1 9", "pre a"]);
+}
+
+#[test]
+fn a_page_ahead_is_rendered_and_marked_as_ahead() {
+    let note = Note::open(PathBuf::from(FIX).join("pdf.xnote")).unwrap();
+    let bytes = note.pdf.clone().unwrap();
+    let w = PdfWorker::start(eframe::egui::Context::default(), 1);
+    w.set_ahead(vec![Job { key: 7, bytes, note_page: 0, pdf_page: 0, turn: 0, width: 60, height: 80 }]);
+    let done = collect(&w, 1);
+    assert_eq!(done.len(), 1);
+    assert!(done[0].ahead && !done[0].preload);
 }

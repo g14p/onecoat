@@ -58,6 +58,7 @@ is updated.
 | **conflict copy** | A copy a sync client (Nextcloud, Syncthing, …) made when two devices changed a note; OneCoat merges it. | |
 | **input log** | The debug recording of touchpad, wheel and view events (Settings → Debug). | |
 | **debug build** | The program compiled quickly without optimizing (Cargo's `dev` profile): `cargo run`, `cargo test`, `nix run .#debug`. Runs slower. | **release build**: optimized, what `nix run .` builds. |
+| **pages ahead** | The pages of the open note's PDF rendered while you rest on one: the next 10, then 3 back, then the rest outward, as far as half the PDF memory holds. | **preloading** (other notes' first pages) |
 | **preloading** | Rendering the first pages of notes before they are clicked (4 pages of each note in the folder shown; 1 page of every note when a vault is opened). | **kept notes**: notes already opened, held as they were. |
 | **kept notes** | The last 8 notes opened, held in memory so going back to one is instant. | |
 | **request / accepted change** | The two parts of every entry in INTENTIONS.md: what the owner asked, and the change the owner accepted, with concrete values. A change not tried yet is marked "awaiting the owner's test". | |

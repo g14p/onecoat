@@ -183,8 +183,14 @@ nearest the screen first, on several threads at once.
   on screen waits, so clicking a note shows its PDF right away.
 * When you **open a vault** (File → Open vault), the **first page of every note** in it and in
   all its folders is rendered ahead too, after the folder shown.
-* Rendered PDF pages are kept within 1 GB; the pages seen longest ago make room. Pages rendered
-  ahead only take room that is free, so they never push out pages you have looked at.
+* **Paging through a long PDF** (J, Page Down, scrolling): while you read a page, the pages
+  around it are rendered ahead, nearest first: the next 10, then the 3 before, then the rest of
+  the PDF outward from where you are, as long as they fit in half of the 1 GB below (a 200-page
+  PDF at a normal zoom fits whole). Pages on screen always go first. After a zoom they are
+  rendered again at the new size, once the zoom has settled.
+* Rendered PDF pages are kept within 1 GB; the pages seen longest ago make room. First pages of
+  other notes rendered ahead only take room that is free, so they never push out pages you have
+  looked at.
 
 Why a big PDF can still take a moment: OneCoat draws PDF pages itself, in software (hayro, pure
 Rust), at the size they appear on screen: 40–110 ms for a simple page, more for scans and

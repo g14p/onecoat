@@ -299,6 +299,11 @@ pub struct App {
     pdf_pool: crate::pagepool::Pool<egui::TextureHandle>,
     /// PDF pages asked for and not back yet: (note key, note page, pixel width).
     pdf_inflight: std::collections::HashSet<(u64, usize, usize)>,
+    /// The scale (pixels per PDF unit) the pages on screen were last drawn at, while not zooming:
+    /// the pages around the one in view are rendered ahead at it ([App::render_ahead]).
+    ahead_px: Option<f32>,
+    /// What the pages ahead were last asked for: (note's PDF key, page in view, scale).
+    ahead_for: Option<(u64, usize, u32)>,
     /// Notes shown before, kept as they were (newest last), so going back to one is instant.
     kept: Vec<Shown>,
     /// What was last preloaded: the root opened (first pages of every note) and the folder shown
@@ -633,6 +638,8 @@ impl App {
             pdf: crate::pdfwork::PdfWorker::start(cc.egui_ctx.clone(), crate::pdfwork::threads()),
             pdf_pool: crate::pagepool::Pool::new(PDF_MEMORY),
             pdf_inflight: Default::default(),
+            ahead_px: None,
+            ahead_for: None,
             kept: vec![],
             preloaded_root: PathBuf::new(),
             preloaded_folder: PathBuf::new(),
@@ -987,6 +994,8 @@ impl App {
         for done in self.pdf.finished() {
             let bytes = done.width * done.height * 4;
             self.pdf_inflight.remove(&(done.key, done.page, done.width));
+            // A page ahead of the open note takes room like one on screen: ahead_count keeps them
+            // to half the pool. A preload of another note only takes room that is free.
             if done.preload && !self.pdf_pool.takes(done.key, done.page, bytes) {
                 continue;
             }
@@ -997,6 +1006,49 @@ impl App {
                 self.pdf_pool.put(done.key, done.page, done.width, bytes, tex);
             }
         }
+    }
+
+    /// Render the pages of the open note around the one in view ahead, so paging on (J, Page
+    /// Down, scrolling) shows them at once: the next 10, then 3 back, then the rest of the PDF
+    /// outward, as far as half the pool holds (pdfwork::ahead_order, ahead_count). Asked again
+    /// when the page in view, the note or the zoom changes; never while zooming.
+    fn render_ahead(&mut self) {
+        let pdf = self.open.as_ref().filter(|s| s.note.pdf.is_some());
+        let (Some(px), Some(shown)) = (self.ahead_px, pdf) else {
+            // No PDF in view (closed, another note): what was asked ahead is dropped.
+            if self.ahead_for.take().is_some() {
+                self.pdf.set_ahead(vec![]);
+            }
+            return;
+        };
+        let Some(bytes) = &shown.note.pdf else { return };
+        let (key, current) = (shown.pdf_key, self.current_page());
+        let wanted = (key, current, px.to_bits());
+        if self.ahead_for == Some(wanted) {
+            return;
+        }
+        self.ahead_for = Some(wanted);
+        let pages = &shown.note.pages;
+        let size = |p: &crate::note::Page| {
+            let (sw, sh) = p.source_size();
+            crate::pdfwork::render_size(sw, sh, px)
+        };
+        let page_bytes = pages.get(current).map_or(1, |p| {
+            let (w, h) = size(p);
+            w * h * 4
+        });
+        let max = crate::pdfwork::ahead_count(page_bytes, PDF_MEMORY);
+        let jobs = crate::pdfwork::ahead_order(current, pages.len(), max)
+            .into_iter()
+            .filter_map(|i| {
+                let page = &pages[i];
+                let pdf_page = page.pdf_page?;
+                let (width, height) = size(page);
+                (self.pdf_pool.width(key, i) != Some(width)).then(|| crate::pdfwork::Job { key, bytes: bytes.clone(), note_page: i, pdf_page, turn: page.pdf_turn, width, height })
+            })
+            .collect();
+        self.pdf.share_held(self.pdf_pool.held());
+        self.pdf.set_ahead(jobs);
     }
 
     /// Render ahead the first pages of the notes about to be opened: when a root is opened, the first
@@ -1326,6 +1378,7 @@ impl eframe::App for App {
         }
         self.take_pdf_pages(ctx);
         self.preload(ctx);
+        self.render_ahead();
         // Write the edits shortly after the last one, but not in the middle of a gesture.
         if let Some(t) = self.save_at {
             if Instant::now() >= t && self.gesture.is_none() {
@@ -2921,6 +2974,7 @@ impl App {
                 };
                 let sel_items: Vec<usize> = self.sel.as_ref().map(|x| x.items.clone()).unwrap_or_default();
                 let sel_page = self.sel.as_ref().map(|x| x.page);
+                self.ahead_px = (!zooming).then_some(s * ppp);
                 for (pi, page) in shown.note.pages.iter().enumerate() {
                     // The paper (the page and its margins) and, inside it, the page's own content box,
                     // where its content and its PDF page are (PageMargins.kt: margins add paper outside).

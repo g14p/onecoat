@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Renders PDF pages on threads of their own, so a slow page never stalls the window.
 //!
-//! Two kinds of work: pages of the note on screen ([Job], newest asked first) and preloading the
-//! first pages of other notes ([Preload], in the order given), which only runs when no page on
-//! screen is waiting. Several threads render at once, as a page takes tens to hundreds of
+//! Three kinds of work: pages of the note on screen ([Job], newest asked first); pages of the
+//! open note around the one in view, rendered ahead ([Queue::set_ahead], see [ahead_order]); and
+//! preloading the first pages of other notes ([Preload], in the order given). Each runs only when
+//! nothing before it waits. Several threads render at once, as a page takes tens to hundreds of
 //! milliseconds in software.
 
 use crate::note::Note;
@@ -52,13 +53,48 @@ pub struct Done {
     pub height: usize,
     /// Made into an image here, off the window's thread (a 16-megapixel page took a frame's time).
     pub image: eframe::egui::ColorImage,
-    /// Rendered ahead of time, not asked for by the screen.
+    /// Rendered ahead of time for another note, not asked for by the screen.
     pub preload: bool,
+    /// A page of the open note rendered ahead, near the one in view.
+    pub ahead: bool,
+}
+
+/// How many pages the open note renders ahead of the one in view: the next ones first.
+pub const AHEAD_NEXT: usize = 10;
+/// Then this many before it (paging back).
+pub const AHEAD_BACK: usize = 3;
+
+/// The pages of a note of [pages] pages to render ahead while page [current] is in view, at most
+/// [max]: the next [AHEAD_NEXT], then the [AHEAD_BACK] before it, then the rest outward by
+/// distance (after before before), so the whole note gets done, nearest first.
+pub fn ahead_order(current: usize, pages: usize, max: usize) -> Vec<usize> {
+    let mut out: Vec<usize> = (current + 1..pages).take(AHEAD_NEXT).collect();
+    out.extend((0..current).rev().take(AHEAD_BACK));
+    let (mut after, mut before) = (current + AHEAD_NEXT + 1, current.checked_sub(AHEAD_BACK + 1));
+    while after < pages || before.is_some() {
+        if after < pages {
+            out.push(after);
+            after += 1;
+        }
+        if let Some(b) = before {
+            out.push(b);
+            before = b.checked_sub(1);
+        }
+    }
+    out.truncate(max);
+    out
+}
+
+/// How many pages of [page_bytes] each may be rendered ahead: at most half of the [budget] the
+/// renders are kept in, so pages already seen are not pushed out; at least one.
+pub fn ahead_count(page_bytes: usize, budget: usize) -> usize {
+    (budget / 2 / page_bytes.max(1)).max(1)
 }
 
 /// What a render thread does next.
 pub enum Task {
     Show(Job),
+    Ahead(Job),
     Preload(Preload),
 }
 
@@ -67,6 +103,7 @@ pub enum Task {
 #[derive(Default)]
 pub struct Queue {
     show: VecDeque<Job>,
+    ahead: VecDeque<Job>,
     preload: VecDeque<Preload>,
 }
 
@@ -98,12 +135,23 @@ impl Queue {
         self.preload.clear();
     }
 
-    pub fn take(&mut self) -> Option<Task> {
-        self.show.pop_back().map(Task::Show).or_else(|| self.preload.pop_front().map(Task::Preload))
+    /// The pages to render ahead, nearest first; they replace the ones asked before (the page in
+    /// view moved on).
+    pub fn set_ahead(&mut self, jobs: Vec<Job>) {
+        self.ahead = jobs.into();
     }
 
+    pub fn take(&mut self) -> Option<Task> {
+        self.show
+            .pop_back()
+            .map(Task::Show)
+            .or_else(|| self.ahead.pop_front().map(Task::Ahead))
+            .or_else(|| self.preload.pop_front().map(Task::Preload))
+    }
+
+    /// Pages of the open note wait (for the screen or ahead): a preload of another note gives way.
     fn has_show(&self) -> bool {
-        !self.show.is_empty()
+        !self.show.is_empty() || !self.ahead.is_empty()
     }
 }
 
@@ -190,6 +238,12 @@ impl PdfWorker {
         self.with(Queue::clear_preloads);
     }
 
+    /// Render these pages of the open note ahead (see [Queue::set_ahead]); pages already kept
+    /// are skipped.
+    pub fn set_ahead(&self, jobs: Vec<Job>) {
+        self.with(|q| q.set_ahead(jobs));
+    }
+
     /// Pages finished since the last call.
     pub fn finished(&self) -> Vec<Done> {
         self.done.try_iter().collect()
@@ -223,7 +277,14 @@ fn run(q: Shared, tx: Sender<Done>, ctx: eframe::egui::Context, held: Arc<Mutex<
         let sent = match task {
             Task::Show(job) => {
                 let Some(doc) = doc_for(&mut open, job.key, || job.bytes.to_vec()) else { continue };
-                render(doc, &job, false, &tx)
+                render(doc, &job, Kind::Show, &tx)
+            }
+            Task::Ahead(job) => {
+                if held.lock().unwrap().lock().unwrap().contains(&(job.key, job.note_page, job.width)) {
+                    continue;
+                }
+                let Some(doc) = doc_for(&mut open, job.key, || job.bytes.to_vec()) else { continue };
+                render(doc, &job, Kind::Ahead, &tx)
             }
             Task::Preload(p) => preload(&p, &q, &held, &tx, &stop),
         };
@@ -250,11 +311,26 @@ fn doc_for(open: &mut VecDeque<(u64, PdfDoc)>, key: u64, bytes: impl FnOnce() ->
     open.front().map(|o| &o.1)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Show,
+    Ahead,
+    Preload,
+}
+
 /// Render [job] and send it; false when nobody listens any more.
-fn render(doc: &PdfDoc, job: &Job, preload: bool, tx: &Sender<Done>) -> bool {
+fn render(doc: &PdfDoc, job: &Job, kind: Kind, tx: &Sender<Done>) -> bool {
     match doc.render(job.pdf_page, job.turn, job.width, job.height) {
         Some(r) => tx
-            .send(Done { key: job.key, page: job.note_page, width: r.width, height: r.height, image: eframe::egui::ColorImage::from_rgba_premultiplied([r.width, r.height], &r.rgba), preload })
+            .send(Done {
+                key: job.key,
+                page: job.note_page,
+                width: r.width,
+                height: r.height,
+                image: eframe::egui::ColorImage::from_rgba_premultiplied([r.width, r.height], &r.rgba),
+                preload: kind == Kind::Preload,
+                ahead: kind == Kind::Ahead,
+            })
             .is_ok(),
         None => true,
     }
@@ -279,7 +355,7 @@ fn preload(p: &Preload, q: &Shared, held: &Arc<Mutex<Held>>, tx: &Sender<Done>, 
             return false;
         }
         if i > p.from && q.0.lock().unwrap().has_show() {
-            // The screen waits: the remaining pages of this note go first among the preloads.
+            // The open note waits: the remaining pages of this note go first among the preloads.
             q.0.lock().unwrap().preload_first(vec![Preload { from: i, ..p.clone() }]);
             return true;
         }
@@ -288,7 +364,7 @@ fn preload(p: &Preload, q: &Shared, held: &Arc<Mutex<Held>>, tx: &Sender<Done>, 
         }
         let Some(d) = &doc else { return true };
         let job = Job { key, bytes: bytes.clone(), note_page: i, pdf_page, turn: page.pdf_turn, width, height };
-        if !render(d, &job, true, tx) {
+        if !render(d, &job, Kind::Preload, tx) {
             return false;
         }
     }

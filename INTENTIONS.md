@@ -1734,3 +1734,19 @@ the direction, not current work.
   that is written down may be someone's choice; it can be turned on in the settings. Replaces
   "off by default" in 70.
 
+## 78. A long PDF renders ahead while you read (Dec 8)
+
+- **Request** (Dec 8): "when in a 200 page pdf i can page through the pdf but each page loads
+  only when i click on j so that feels slow. Can you make it preload the next 10 pages while i
+  am resting on one of the pages, Should we maybe even load the whole pdf like firefox does
+  while the user is reading? (prioritizing pages close to the current one)"; then "its all the
+  time just rendering pdf pages thats annoying for the user"
+- **Change (awaiting the owner's test)**: yes, the whole PDF, nearest first. While a page is in
+  view the open note renders ahead: the next 10 pages, then the 3 before, then the rest outward
+  (one after, one before) (`pdfwork::ahead_order`, tested). They wait behind the pages on screen
+  and go before the first pages of other notes. They are kept to half of the 1 GB PDF memory
+  (`ahead_count`, tested): a 200-page PDF at a normal zoom fits whole, a huge zoom gets fewer.
+  When the page in view, the zoom or the note changes, the list is made anew; not while
+  zooming. Checked live: a 200-page PDF of 2,500 lines a page, after 6 s of rest, showed each
+  of 8 pages paged with J within a quarter second, never "Rendering PDF page…".
+
