@@ -1888,3 +1888,13 @@ the direction, not current work.
   - Checked live: Ctrl+W h twice to the folders, j to the next folder, ciw opens the rename
     field, Ctrl+W l to the notes, j picks the next note, h on a subfolder moves it to the top.
 
+## 86. Renaming in the lists looks like OneNote's (Dec 8)
+
+- **Request** (Dec 8): a screenshot of OneNote for Windows 11 renaming a section: "in onenote
+  windows 11 desktop renaming a section (corresponds to renaming a folder in onecoat) looks like
+  this. can you make it more similar?"
+- **Change (awaiting the owner's test)**: the name field in the folder and notes lists is a plain
+  white box with square corners and a thin grey line (no rounded corners, no blue focus ring),
+  the name at its place in the row and selected in light blue, the row behind it unshaded; the
+  colour mark of a folder stays beside it. Renaming the title above a note is unchanged.
+

@@ -540,6 +540,10 @@ struct Find {
     found_for: Option<(String, usize)>,
 }
 
+/// The line around the name being edited in the lists, and its selection (OneNote's).
+const RENAME_LINE: Color32 = Color32::from_rgb(0x7a, 0x7a, 0x7a);
+const RENAME_SELECTED: Color32 = Color32::from_rgb(0x99, 0xc9, 0xef);
+
 /// A row of the folder list: depth, name, path, colour shown, its first note, a subfolder.
 type FolderRow = (usize, String, PathBuf, Option<[u8; 4]>, Option<PathBuf>, bool);
 
@@ -2041,7 +2045,10 @@ impl App {
                         help_marked = true;
                         resp = helpui::mark("folders.row", resp);
                     }
-                    if sel {
+                    // Being renamed: no shade behind the name field, as in OneNote (INTENTIONS 86).
+                    let in_rename = self.renaming.as_ref().is_some_and(|r| r.path == path && !r.heading);
+                    if in_rename {
+                    } else if sel {
                         ui.painter().rect_filled(rect, 0.0, if self.folder_focus { LIST_FOCUSED } else { LIST_SHOWN });
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
@@ -2056,7 +2063,7 @@ impl App {
                         ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 6.0), Vec2::new(4.0, 20.0)), 2.0, bar);
                     }
                     if self.renaming.as_ref().is_some_and(|r| r.path == path) {
-                        self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(indent - 4.0, 3.0), rect.max - Vec2::new(8.0, 3.0)), 14.0);
+                        self.rename_box(ui, Rect::from_min_max(rect.min + Vec2::new(indent - 4.0, 6.0), rect.max - Vec2::new(10.0, 6.0)));
                         continue;
                     }
                     // Only the name: the notes it holds show in the list beside it (INTENTIONS 56).
@@ -2362,7 +2369,7 @@ impl App {
                         resp = helpui::mark("notes.second", resp);
                     }
                     placed.push((i, rect));
-                    if marked || shown {
+                    if (marked || shown) && !self.renaming.as_ref().is_some_and(|r| r.path == n.path && !r.heading) {
                         // Picked or shown: OneNote's grey, a little darker while the list has the
                         // keyboard; no bar before it, which would make it look like a folder.
                         ui.painter().rect_filled(rect, 0.0, if marked && self.list_focus && !self.folder_focus { LIST_FOCUSED } else { LIST_SHOWN });
@@ -2372,7 +2379,7 @@ impl App {
                     let inset = 18.0 * row.level as f32;
                     let text_x = rect.left() + 14.0 + inset + if f.subnotes { 14.0 } else { 0.0 };
                     if self.renaming.as_ref().is_some_and(|r| r.path == n.path && !r.heading) {
-                        self.rename_field(ui, Rect::from_min_max(Pos2::new(text_x - 4.0, rect.top() + 4.0), rect.max - Vec2::new(8.0, 4.0)), 14.0);
+                        self.rename_box(ui, Rect::from_min_max(Pos2::new(text_x - 4.0, rect.top() + 6.0), rect.max - Vec2::new(10.0, 6.0)));
                         continue;
                     }
                     if f.subnotes && row.parent {
@@ -2853,9 +2860,35 @@ impl App {
     }
 
     /// The name being edited, in place of its row: Enter renames, Escape leaves it as it was.
+    /// The name field in the folder and notes lists, as OneNote's for a section: a plain white
+    /// box with square corners and a thin grey line, the name in it at its place in the row,
+    /// selected in light blue (INTENTIONS 86).
+    fn rename_box(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        ui.painter().rect(rect, 0.0, Color32::WHITE, Stroke::new(1.0, RENAME_LINE), egui::StrokeKind::Inside);
+        ui.scope(|ui| {
+            let v = &mut ui.style_mut().visuals;
+            v.selection.bg_fill = RENAME_SELECTED;
+            v.selection.stroke = Stroke::new(1.0, LIST_TEXT);
+            v.text_cursor.stroke = Stroke::new(1.0, LIST_TEXT);
+            v.extreme_bg_color = Color32::WHITE;
+            for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+                w.bg_stroke = Stroke::NONE;
+                w.corner_radius = egui::CornerRadius::ZERO;
+            }
+            v.widgets.inactive.bg_stroke = Stroke::NONE;
+            self.rename_edit(ui, rect.shrink2(Vec2::new(3.0, 1.0)), 14.0, false);
+        });
+    }
+
     fn rename_field(&mut self, ui: &mut egui::Ui, rect: Rect, size: f32) {
+        self.rename_edit(ui, rect, size, true);
+    }
+
+    fn rename_edit(&mut self, ui: &mut egui::Ui, rect: Rect, size: f32, frame: bool) {
         let Some(r) = self.renaming.as_mut() else { return };
-        let resp = ui.put(rect, egui::TextEdit::singleline(&mut r.text).font(FontId::proportional(size)));
+        let edit = egui::TextEdit::singleline(&mut r.text).font(FontId::proportional(size)).text_color(LIST_TEXT);
+        let edit = if frame { edit } else { edit.frame(egui::Frame::NONE).margin(egui::Margin::symmetric(0, 0)) };
+        let resp = ui.put(rect, edit);
         if std::mem::take(&mut r.focus) {
             resp.request_focus();
             // Select the whole name, ready to be typed over.
