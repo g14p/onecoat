@@ -1965,3 +1965,12 @@ the direction, not current work.
   folder chosen when the search opened (shown only when that is not the vault's top). A match in
   a note's text or PDF names its folder beside the place ("Work · PDF page 2").
   (`finder::scope_for`, tested; checked live.)
+
+## 91. C opens the colours (Dec 8)
+
+- **Request** (Dec 8): "the shortcut c should btw activate the color selection (from typical
+  onenote palette and from the colors that are in the note already)".
+- **Change (awaiting the owner's test)**: C opens the colour menu of the pen in hand: OneNote's
+  colours, the note's own ("In this note", for the pen) and the widths. With no drawing tool in
+  hand it takes the pen first and shows the Draw tab. Not while typing; in the lists vim's ciw
+  keeps its c. Changeable in Settings → Shortcuts like every shortcut. Checked live.

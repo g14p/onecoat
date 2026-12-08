@@ -393,6 +393,8 @@ pub struct App {
     icon_tex: HashMap<(Icon, u32, [u8; 3], [u8; 3]), egui::TextureHandle>,
     /// Each icon's drawing: its file in the icon folder, else OneCoat's own (INTENTIONS 89).
     icon_svgs: HashMap<Icon, String>,
+    /// C was pressed: the colour menu opens with the next frame.
+    open_colors: bool,
     /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
     brushes: [Brush; 3],
     sel: Option<Selection>,
@@ -751,6 +753,7 @@ impl App {
             // The very first start shows the "New here" tab, where the customize mode starts.
             ribbon: if Settings::default_file().is_some_and(|f| !f.exists()) { Ribbon::NewHere } else { Ribbon::Draw },
             icon_tex: HashMap::new(),
+            open_colors: false,
             icon_svgs: {
                 // Missing icons are written into the icon folder; what is there stays.
                 let dir = crate::icons::find_dir();
@@ -5060,7 +5063,8 @@ impl App {
         let german = self.settings.language == crate::when::Language::German;
         let (t_colors, t_note, t_width) = (self.tr("Colours", "Farben"), self.tr("In this note", "In dieser Notiz"), self.tr("Width", "Stärke"));
         let mut chosen: Option<Brush> = None;
-        egui::Popup::menu(&resp).show(|ui| {
+        let open_now = std::mem::take(&mut self.open_colors).then_some(egui::SetOpenCommand::Bool(true));
+        egui::Popup::menu(&resp).open_memory(open_now).show(|ui| {
             ui.set_min_width(230.0);
             ui.label(egui::RichText::new(t_colors).strong());
             let named: Vec<([u8; 3], String)> = kind.colors().iter().map(|(c, en, de)| (*c, (if german { *de } else { *en }).to_string())).collect();
@@ -5259,6 +5263,16 @@ impl App {
                 self.rebinding = None;
             }
             Action::Palette => self.toggle_palette(),
+            // C: the colours of the pen in hand (the pen, when no drawing tool is), as if its
+            // colour button were clicked (INTENTIONS 91).
+            Action::Colors if has_note => {
+                if !matches!(self.tool, Tool::Draw(_)) {
+                    self.commit_typing();
+                    self.tool = Tool::Draw(Kind::Pen);
+                }
+                self.ribbon = Ribbon::Draw;
+                self.open_colors = true;
+            }
             Action::Help => self.toggle_ask(),
             Action::Fullscreen => {
                 let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));

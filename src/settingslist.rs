@@ -123,7 +123,7 @@ impl Item {
             let (settings, shortcuts): (Vec<Item>, Vec<Item>) = match t {
                 Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], sc(&[A::Undo, A::Redo, A::Save])),
                 Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::VimPaging)], sc(&[A::ScrollDown, A::ScrollUp, A::ScrollLeft, A::ScrollRight, A::Fullscreen, A::ToggleSidebar])),
-                Topic::Tools => (vec![Item::Toggle(Toggle::GpuStrokes)], sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser])),
+                Topic::Tools => (vec![Item::Toggle(Toggle::GpuStrokes)], sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::Colors])),
                 Topic::Pages => (vec![], sc(&[A::InsertPicture, A::InsertPage, A::DeletePage])),
                 Topic::Typing => (
                     vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
@@ -155,7 +155,7 @@ impl Item {
             Item::Shortcut(a) => match a {
                 Action::Undo | Action::Redo | Action::Save => Topic::Saving,
                 Action::ScrollDown | Action::ScrollUp | Action::ScrollLeft | Action::ScrollRight | Action::Fullscreen | Action::ToggleSidebar => Topic::Moving,
-                Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser => Topic::Tools,
+                Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser | Action::Colors => Topic::Tools,
                 Action::InsertPicture | Action::InsertPage | Action::DeletePage => Topic::Pages,
                 Action::NewNote | Action::NewFolder => Topic::Notes,
                 Action::Search | Action::SearchSlash | Action::FindNotes => Topic::Search,

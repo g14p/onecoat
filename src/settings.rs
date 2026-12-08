@@ -36,6 +36,8 @@ pub enum Action {
     Pencil,
     Highlighter,
     Eraser,
+    /// The pen's colours and widths (the OneNote palette and the note's own colours).
+    Colors,
     Help,
     Palette,
     // Formatting while typing into the flow ([Action::in_flow]).
@@ -50,7 +52,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 35] = [
+    pub const ALL: [Action; 36] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -76,6 +78,7 @@ impl Action {
         Action::Pencil,
         Action::Highlighter,
         Action::Eraser,
+        Action::Colors,
         Action::Help,
         Action::Palette,
         Action::Heading1,
@@ -124,6 +127,7 @@ impl Action {
             Action::Pencil => "pencil",
             Action::Highlighter => "highlighter",
             Action::Eraser => "eraser",
+            Action::Colors => "colors",
             Action::Help => "help",
             Action::Palette => "palette",
             Action::Heading1 => "heading_1",
@@ -165,6 +169,7 @@ impl Action {
             Action::Pencil => "Pencil",
             Action::Highlighter => "Highlighter",
             Action::Eraser => "Stroke eraser",
+            Action::Colors => "Pen colours and width",
             Action::Help => "Help",
             Action::Palette => "Search settings",
             Action::Heading1 => "Heading 1 (text)",
@@ -206,6 +211,7 @@ impl Action {
             Action::Pencil => "Bleistift",
             Action::Highlighter => "Textmarker",
             Action::Eraser => "Radierer",
+            Action::Colors => "Stiftfarben und Stärke",
             Action::Help => "Hilfe",
             Action::Palette => "Einstellungen suchen",
             Action::Heading1 => "Überschrift 1",
@@ -248,6 +254,7 @@ impl Action {
             Action::Pencil => Binding { key: Key::P, ctrl: false, shift: true, alt: false },
             Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false },
             Action::Eraser => k(Key::E),
+            Action::Colors => k(Key::C),
             Action::Help => k(Key::F1),
             Action::Palette => ctrl(Key::P),
             Action::Heading1 => ctrl(Key::Num1),

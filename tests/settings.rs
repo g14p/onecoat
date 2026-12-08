@@ -20,6 +20,7 @@ fn the_default_shortcuts_are_the_agreed_ones() {
     assert_eq!(b(Action::Fullscreen), "F11");
     assert_eq!([b(Action::Pen), b(Action::Pencil), b(Action::Highlighter)], ["P", "Shift+P", "Shift+H"]);
     assert_eq!(b(Action::Eraser), "E");
+    assert_eq!(b(Action::Colors), "C", "the colour palette (INTENTIONS 91)");
     // No two actions share a key.
     let all: Vec<String> = Action::ALL.iter().map(|a| b(*a)).collect();
     let mut dedup = all.clone();
