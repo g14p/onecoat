@@ -18,6 +18,7 @@ pub mod inputlog;
 pub mod ink;
 pub mod inkwork;
 pub mod library;
+pub mod opener;
 pub mod note;
 pub mod pdf;
 pub mod doc;

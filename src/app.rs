@@ -39,6 +39,10 @@ const BASE: f32 = 96.0 / 150.0;
 const PDF_MEMORY: usize = 1 << 30;
 /// Notes kept as they were shown, for going back to them at once.
 const KEPT_NOTES: usize = 8;
+/// How long a click waits for its note before the window goes on and shows it when it is read.
+const OPEN_WAIT: Duration = Duration::from_millis(40);
+/// How long the mouse rests on a note (or folder) before the note is opened ahead of the click.
+const POINT_DWELL: Duration = Duration::from_millis(120);
 /// Pages preloaded of each note in the folder shown, and of every other note in the root opened.
 const PRELOAD_FOLDER_PAGES: usize = 4;
 const PRELOAD_OTHER_PAGES: usize = 1;
@@ -126,6 +130,16 @@ struct Cluster {
 /// A page's ink: ribbons, which are translucent, and their bounds.
 type PageInk = (Vec<Option<ink::Ribbon>>, Vec<bool>, Vec<[f32; 4]>, Vec<bool>);
 
+/// A note read and its ink shaped on the opener's thread, so showing it takes no time.
+struct Prepared(crate::note::Note, Vec<PageInk>);
+
+/// What [Shown::prepared] takes, made on the opener's thread.
+fn prepare_note(s: &Session) -> Box<dyn std::any::Any + Send> {
+    let note = s.doc().note();
+    let built = note.pages.iter().map(page_ink).collect();
+    Box::new(Prepared(note, built))
+}
+
 fn page_ink(p: &crate::note::Page) -> PageInk {
     let ribbons: Vec<Option<ink::Ribbon>> = p.items.iter().map(|it| if let Item::Stroke(s) = it { Some(ink::ribbon(s)) } else { None }).collect();
     let translucent = p.items.iter().map(|it| matches!(it, Item::Stroke(s) if s.highlighter_alpha.unwrap_or(1.0) * s.rgba[3] as f64 / 255.0 < 0.999)).collect();
@@ -141,8 +155,13 @@ fn page_ink(p: &crate::note::Page) -> PageInk {
 }
 
 impl Shown {
-    fn new(path: &Path, session: Session, gen: u64) -> Shown {
-        let note = session.doc().note();
+    /// With [ready], the note and its ink made on the opener's thread ([prepare_note]).
+    fn prepared(path: &Path, session: Session, gen: u64, ready: Option<Box<dyn std::any::Any + Send>>) -> Shown {
+        let ready = ready.and_then(|b| b.downcast::<Prepared>().ok());
+        let note = match &ready {
+            Some(r) => r.0.clone(),
+            None => session.doc().note(),
+        };
         let pdf_key = crate::pdfwork::note_key(path, &note);
         let mut s = Shown {
             canvas_origin: note.pages.first().map_or([0.0; 2], |p| p.origin),
@@ -171,18 +190,22 @@ impl Shown {
             flow_text: None,
             flow_key: None,
         };
-        s.reshape(None, gen);
+        s.reshape_with(None, gen, ready.map(|r| r.1));
         s
     }
 
     /// Take the session's note again after a change: [pages] are the pages that changed (None: any
     /// may have). Their ink is shaped again and their old shapes are dropped.
     fn reshape(&mut self, pages: Option<&[usize]>, gen: u64) {
-        let note = self.session.doc().note();
+        self.reshape_with(pages, gen, None);
+    }
+
+    fn reshape_with(&mut self, pages: Option<&[usize]>, gen: u64, built: Option<Vec<PageInk>>) {
+        let note = if built.is_some() { self.note.clone() } else { self.session.doc().note() };
         let all = pages.is_none() || note.pages.len() != self.note.pages.len();
         if all {
             self.textures.clear(); // a reloaded file may reuse a picture's name for another picture
-            let built: Vec<PageInk> = note.pages.iter().map(page_ink).collect();
+            let built: Vec<PageInk> = built.unwrap_or_else(|| note.pages.iter().map(page_ink).collect());
             self.ink = Arc::new(built.iter().map(|b| Arc::new(b.0.clone())).collect());
             self.translucent = Arc::new(built.iter().map(|b| Arc::new(b.1.clone())).collect());
             self.pencil = Arc::new(built.iter().map(|b| Arc::new(b.3.clone())).collect());
@@ -382,6 +405,12 @@ pub struct App {
     ask: Option<helpui::Ask>,
     /// The Share window, while open.
     share: Option<shareui::ShareWindow>,
+    /// Opens notes on a thread, for a click and before it (INTENTIONS 82).
+    opener: crate::opener::Opener,
+    /// The note clicked, while it is being opened.
+    opening: Option<PathBuf>,
+    /// The note the mouse rests on in the lists, and since when.
+    hover_note: Option<(PathBuf, Instant)>,
     /// Two files that may be one note, asked about (INTENTIONS 81).
     twin_ask: Option<twinsui::TwinAsk>,
     /// Pairs the user keeps apart ("keep both"), kept on this machine.
@@ -710,6 +739,9 @@ impl App {
             metrics_chart: None,
             ask: None,
             share: None,
+            opener: Default::default(),
+            opening: None,
+            hover_note: None,
             twin_ask: None,
             twins_kept: crate::sync::twins::Kept::load(),
             twins_later: Default::default(),
@@ -747,6 +779,9 @@ impl App {
             input_log: crate::inputlog::InputLog::new(50_000),
             pinch_quiet_until: 0.0,
         };
+        let wake = cc.egui_ctx.clone();
+        app.opener.on_done(move || wake.request_repaint());
+        app.opener.prepare_with(prepare_note);
         if o.chosen {
             app.show_root(&cc.egui_ctx, o.open);
         }
@@ -854,7 +889,7 @@ impl App {
         self.dialog = Some((rx, note));
     }
 
-    fn select(&mut self, ctx: &egui::Context, path: PathBuf) {
+    fn select(&mut self, _ctx: &egui::Context, path: PathBuf) {
         if !self.picks.is_marked(&path) {
             self.picks.only(path.clone());
         }
@@ -873,8 +908,13 @@ impl App {
         let fresh = self.selected.as_ref() != Some(&path);
         self.selected = Some(path.clone());
         self.opened_at = Some(Instant::now());
-        if !self.reopen_kept(&path) {
-            self.load(ctx, &path);
+        let t = Instant::now();
+        let kept = self.reopen_kept(&path);
+        if !kept {
+            self.open_soon(&path);
+        }
+        if debug() {
+            eprintln!("onecoat: {} {:.0} ms on the click ({})", path.file_name().unwrap_or_default().to_string_lossy(), t.elapsed().as_secs_f64() * 1000.0, if kept { "kept" } else { "read" });
         }
         if fresh {
             self.view_canvas_content();
@@ -919,12 +959,88 @@ impl App {
     /// (Re)open the selected note. A file that does not parse while it is being synced keeps the
     /// old picture on screen and is tried again shortly.
     fn load(&mut self, _ctx: &egui::Context, path: &Path) {
-        match Session::open_with(Box::new(FileStore::new(path)), History::for_note(path), self.sync_mode()) {
+        self.opening = None;
+        let opened = Session::open_with(Box::new(FileStore::new(path)), History::for_note(path), self.sync_mode());
+        self.install(path, opened);
+    }
+
+    /// Open the clicked note on a thread: shown at once when it is small (or was opened while
+    /// pointed at), else as soon as it is read; the window goes on meanwhile.
+    fn open_soon(&mut self, path: &Path) {
+        if !self.opener.busy_with(path) {
+            self.opener.ask(path, self.sync_mode());
+        }
+        match self.opener.wait_for(path, OPEN_WAIT) {
+            Some(opened) => {
+                self.opening = None;
+                self.install_prepared(path, opened.session, opened.prepared);
+            }
+            None => {
+                self.open = None;
+                self.opening = Some(path.to_path_buf());
+            }
+        }
+    }
+
+    /// Notes opened on a thread: the clicked one is shown, ones pointed at are kept for the
+    /// click.
+    fn take_opened(&mut self, ctx: &egui::Context) {
+        for o in self.opener.finished() {
+            if self.opening.as_ref() == Some(&o.path) {
+                self.opening = None;
+                if self.selected.as_ref() == Some(&o.path) {
+                    self.install_prepared(&o.path, o.session, o.prepared);
+                    ctx.request_repaint();
+                }
+                continue;
+            }
+            let Ok(session) = o.session else { continue };
+            let open = self.open.as_ref().is_some_and(|s| s.path == o.path);
+            if open || self.kept.iter().any(|k| k.path == o.path) || session.mode() != self.sync_mode() {
+                continue;
+            }
+            self.ink_gen += 1;
+            self.kept.push(Shown::prepared(&o.path, session, self.ink_gen, o.prepared));
+            if self.kept.len() > KEPT_NOTES {
+                self.kept.remove(0);
+            }
+        }
+    }
+
+    /// The mouse rests on the row of the note at [path] (or of a folder whose first note it is):
+    /// after a moment it is opened ahead of the click.
+    fn pointed_at(&mut self, ctx: &egui::Context, path: &Path) {
+        let known = self.open.as_ref().is_some_and(|s| s.path == path) || self.kept.iter().any(|k| k.path == path) || self.opener.busy_with(path);
+        if known {
+            return;
+        }
+        match &self.hover_note {
+            Some((p, since)) if p == path => {
+                if since.elapsed() >= POINT_DWELL {
+                    self.opener.ask(path, self.sync_mode());
+                }
+            }
+            _ => {
+                self.hover_note = Some((path.to_path_buf(), Instant::now()));
+                ctx.request_repaint_after(POINT_DWELL);
+            }
+        }
+    }
+
+    /// Show the note [opened] from [path] (or say why it cannot be).
+    fn install(&mut self, path: &Path, opened: Result<Session, String>) {
+        self.install_prepared(path, opened, None);
+    }
+
+    fn install_prepared(&mut self, path: &Path, opened: Result<Session, String>, ready: Option<Box<dyn std::any::Any + Send>>) {
+        match opened {
             Ok(mut session) => {
                 // Conflict copies a sync client left next to the note are merged in (§7).
                 let merged = if session.mode() == SyncMode::Smart { session.merge_copies() } else { vec![] };
                 self.ink_gen += 1;
-                self.open = Some(Shown::new(path, session, self.ink_gen));
+                // What the thread made is of the note before conflict copies were merged in.
+                let ready = if merged.is_empty() { ready } else { None };
+                self.open = Some(Shown::prepared(path, session, self.ink_gen, ready));
                 self.status.clear();
                 self.retry_at = None;
                 self.sel = None;
@@ -957,7 +1073,7 @@ impl App {
         self.lib = scan(&self.root);
         // One note come back in two places is made one again first (INTENTIONS 81).
         self.find_twins();
-        if self.open.is_none() && self.selected.as_ref().is_some_and(|p| p.exists()) {
+        if self.open.is_none() && self.opening.is_none() && self.selected.as_ref().is_some_and(|p| p.exists()) {
             let p = self.selected.clone().unwrap();
             self.load(ctx, &p);
         }
@@ -970,6 +1086,9 @@ impl App {
             self.folder = first_with_notes(&self.lib).unwrap_or(&self.lib).path.clone();
         }
         let Some(sel) = self.selected.clone() else { return };
+        if self.opening.as_ref() == Some(&sel) {
+            return; // being opened from the file as it is now
+        }
         if self.busy() {
             // Checked once the stroke or the text box is finished (§8.2).
             self.retry_at = Some(Instant::now() + Duration::from_millis(300));
@@ -1428,6 +1547,7 @@ impl eframe::App for App {
                 ctx.request_repaint_after(t - Instant::now());
             }
         }
+        self.take_opened(ctx);
         self.take_pdf_pages(ctx);
         self.preload(ctx);
         self.render_ahead();
@@ -1965,6 +2085,11 @@ impl App {
                             }
                         });
                     }
+                    if resp.hovered() {
+                        if let Some(n) = &first {
+                            self.pointed_at(ctx, n);
+                        }
+                    }
                     if resp.clicked() {
                         self.count("show_folder", false);
                         picked = Some((path.clone(), first));
@@ -2204,6 +2329,9 @@ impl App {
                         (false, true) => self.tr("Double-click to rename. Ctrl+click or Shift+click picks several. Tab makes a subnote.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere. Tab macht eine Unterseite."),
                         (false, false) => self.tr("Double-click to rename. Ctrl+click or Shift+click picks several.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere."),
                     };
+                    if resp.hovered() {
+                        self.pointed_at(ctx, &n.path);
+                    }
                     if resp.on_hover_text(format!("{}\n{hint}", n.path.display())).clicked() {
                         self.count("show_note", false);
                         self.list_focus = true;
@@ -2661,7 +2789,7 @@ impl App {
                 ui.label(egui::RichText::new(format!("  {status}")).color(if good { Color32::from_rgb(0x1e, 0x7a, 0x34) } else { Color32::from_rgb(0xa4, 0x26, 0x2c) }));
             }
             let Some(shown) = self.open.as_ref() else {
-                ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Open your OneCoat vault, the folder with your notes and folders: File → Open vault, or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this vault yet.\nThis view updates as soon as one arrives." } else { "Pick a page on the left." }).size(16.0).color(Color32::from_gray(90))));
+                ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Open your OneCoat vault, the folder with your notes and folders: File → Open vault, or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this vault yet.\nThis view updates as soon as one arrives." } else { if self.opening.is_some() { "Opening…" } else { "Pick a page on the left." } }).size(16.0).color(Color32::from_gray(90))));
                 return;
             };
             // Everything on the canvas scales with the zoom, so zooming about a point is exact.

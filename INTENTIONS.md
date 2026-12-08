@@ -1808,3 +1808,21 @@ the direction, not current work.
   - Looked for when the vault is opened and whenever it changes, once a file has been still for
     5 s (a sync client writes in parts). Only with smart sync.
 
+## 82. Clicking a folder or note reacts at once, also on a cold start (Dec 8)
+
+- **Request** (Dec 8): "sometimes especially on cold start clicking on a folder or a note takes
+  quite long for onecoat to react. Is that due to preloading notes? Can we make this feel more
+  fast somehow? Maybe resorting the loading order in a way that loads already before clicking
+  the respective folder or at least loads the first and preselected note very quick when
+  clicking on a folder. Fix it somehow please."
+- **Found**: not the PDF preloading. Opening a note ran on the window's thread: a big
+  handwritten note (14 MB of strokes) froze the window for 2.1 s on its first click (unpacking,
+  remembering a version in the history, shaping the ink).
+- **Change (awaiting the owner's test)**:
+  - Notes open on a thread (`src/opener.rs`, 5 tests), the note and its ink shaped there too.
+    A click waits at most 40 ms (small notes show at once); otherwise the list shows the
+    choice, the page says "Opening…", and the window goes on. Worst frame on that note:
+    2119 ms → 42 ms.
+  - Resting the mouse 0.12 s on a note, or on a folder (its first note), opens it before the
+    click; the click then shows it in 0 ms (checked live).
+
