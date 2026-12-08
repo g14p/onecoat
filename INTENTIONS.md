@@ -1626,3 +1626,20 @@ the direction, not current work.
     `usage.json` keeps only when a shortcut was learnt and last recalled. The counts of an
     older usage.json go into the metrics once, at start. With the metrics off the reminders
     stop, and the setting says so for the Rentner.
+
+## 71. Help as a question field that shows the way by clicking through it (Dec 8)
+
+- **Request** (Dec 8): "the help window should be a lean "Type your question:" command palette
+  like window with an answers field below. It should appear centrally in onecoat around 33%
+  screenwidth and screenheight. for example i type "How to Insert PdF" and it offers below
+  "Inserting a PDF into a new note (Not possible with existing ones, No Shortcut exists)" and
+  some other results. When I click it it simulates a mouse clicking its way through the correct
+  buttons showing if its doing rightclick or left click in a speed of (0.6 seconds per click)
+  highlighting the last button for 1 second in yellow and then closing again what it has
+  opened. Is that feasible? Especially what about the possibility of writing a question in the
+  search bar and getting actual results without having a big llm in there?"
+- **Backlog** (proposed, not built yet): a catalogue of how-tos (English and German, with
+  synonyms and what is not possible), matched without an LLM (filler words dropped, synonyms,
+  typos forgiven); each how-to names the buttons on its way, which a painted pointer clicks
+  through in OneCoat's own window (never the real mouse); the last button is only shown, never
+  pressed.
