@@ -1861,3 +1861,30 @@ the direction, not current work.
     open note follows.
   - Checked live: Gamma dragged above Alpha; Beta/Sub moved up comes right after Beta.
 
+## 85. Vim's window keys between the panes; vim keys in the lists; vim off for Rentner and Winlover (Dec 8)
+
+- **Request** (Dec 8): "for the vim paging mode Ctrl+w h should navigate one tab to the left and
+  Ctrl+w l one to the right between the 3 tabs (folder , note , content tab)"; then "also i
+  want to be able to use jk to browse thru the notes and folder, typing ciw or ( F2 key for non
+  vim mode) for a rename and i want h and l to indent an dedent folders and notes in vim page
+  mode. There is two different vim keybind modes: the vim page mode when active does all the
+  nice things like paging with jk plus what i just said before and the vim edit mode does
+  things like jk to move a line down or up (what is already implemented). with mode i just mean
+  a collection of keybinds. All vim modes are deactivated for the Rentner and Winlover"; and
+  "default mode is developer mode tho".
+- **Change (awaiting the owner's test)**:
+  - With "Vim keys on the page": Ctrl+W h / Ctrl+W l move between the three panes, folder list
+    ← notes list ← page, stopping at the ends as vim does (`src/panes.rs`, tested). The pane
+    with the keyboard shows its row in the darker focus grey. Not while typing; in the flow only
+    in vim's normal mode. A hidden sidebar opens.
+  - In the folder and notes lists: j k (and the arrows) browse, opening what they land on; h
+    takes a level out, l one in: a note becomes a subnote and back (with "Subnotes" on); a
+    subfolder goes to the vault's top, and l does nothing on folders (none go into another,
+    INTENTIONS 84); ciw renames; F2 renames also without vim keys (`panes::ListKeys`,
+    tested).
+  - Both vim modes are off for the Rentner and the Winlover (before: page keys on for all), on
+    for the Developer and by default for a new install (the developer's settings). A settings
+    file that already says which stays as it is.
+  - Checked live: Ctrl+W h twice to the folders, j to the next folder, ciw opens the rename
+    field, Ctrl+W l to the notes, j picks the next note, h on a subfolder moves it to the top.
+

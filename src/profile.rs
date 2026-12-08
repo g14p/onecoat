@@ -236,12 +236,12 @@ static DEVELOPER_STEPS: [Step; 1] = [Step::Say(t(
     "So you are at home with programming – then you type here with vim keys.\n\nWhile writing in the text and in text boxes, Escape goes to normal mode: h j k l move the caret, and commands such as 5jdd, ciw, yy and p work as you know them; i, a or o write on, u undoes. On the page, J and K go page by page, / searches.\n\nBoth can be switched off in the settings (Ctrl + ,).",
 ))];
 
-/// Settings every preset starts from: the default keys, vim's typing keys off, notes as made
-/// and on one level.
+/// Settings every preset starts from: the default keys, both vim modes off (the Rentner and
+/// the Winlover get none, INTENTIONS 85), notes as made and on one level.
 fn base(s: &mut Settings) {
     s.reset_keys();
     s.vim_editing = false;
-    s.vim_paging = true;
+    s.vim_paging = false;
     s.note_order = false;
     s.subnotes = false;
     // The usage metrics stay as they are (on by default): a profile does not turn them off.

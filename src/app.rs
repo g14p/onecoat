@@ -31,6 +31,7 @@ mod metricsui;
 mod helpui;
 mod shareui;
 mod twinsui;
+mod panekeys;
 use metricsui::MetricsChart;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
@@ -289,6 +290,14 @@ pub struct App {
     display: crate::noteorder::DisplayOrder,
     /// The notes-list row being dragged (an index into all rows, folded ones too).
     note_drag: Option<usize>,
+    /// The folder list has the keyboard (INTENTIONS 85).
+    folder_focus: bool,
+    /// Ctrl+W, waiting for h or l.
+    pane_chord: crate::panes::Chord,
+    /// The lists' keys (j k h l ciw F2).
+    list_vim: crate::panes::ListKeys,
+    /// What those asked of the notes list, done in [App::list_keys].
+    list_cmds: Vec<crate::panes::ListCmd>,
     /// The folder being dragged in the folder list.
     folder_drag: Option<PathBuf>,
     /// The notes list was clicked last: arrow keys, Ctrl+C/X/V and Delete are its.
@@ -659,6 +668,10 @@ impl App {
             picks: Default::default(),
             display: if o.chosen { crate::noteorder::DisplayOrder::load(&o.root) } else { Default::default() },
             note_drag: None,
+            folder_focus: false,
+            pane_chord: Default::default(),
+            list_vim: Default::default(),
+            list_cmds: vec![],
             folder_drag: None,
             list_focus: false,
             list_rect: Rect::NOTHING,
@@ -1636,6 +1649,7 @@ impl eframe::App for App {
                 self.status = format!("{} is not a folder, an .xnote file or a picture", p.display());
             }
         }
+        self.pane_keys(ctx);
         self.list_keys(ctx);
         self.flow_check();
         self.flow_keys(ctx);
@@ -2028,7 +2042,7 @@ impl App {
                         resp = helpui::mark("folders.row", resp);
                     }
                     if sel {
-                        ui.painter().rect_filled(rect, 0.0, LIST_SHOWN);
+                        ui.painter().rect_filled(rect, 0.0, if self.folder_focus { LIST_FOCUSED } else { LIST_SHOWN });
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
                     }
@@ -2116,6 +2130,7 @@ impl App {
                         self.count("show_folder", false);
                         picked = Some((path.clone(), first));
                         self.list_focus = true; // Ctrl+V right after pastes into this subfolder
+                        self.folder_focus = true; // j k browse the folders (INTENTIONS 85)
                     }
                 }
                 self.drag_folders(ui, &placed);
@@ -2350,7 +2365,7 @@ impl App {
                     if marked || shown {
                         // Picked or shown: OneNote's grey, a little darker while the list has the
                         // keyboard; no bar before it, which would make it look like a folder.
-                        ui.painter().rect_filled(rect, 0.0, if marked && self.list_focus { LIST_FOCUSED } else { LIST_SHOWN });
+                        ui.painter().rect_filled(rect, 0.0, if marked && self.list_focus && !self.folder_focus { LIST_FOCUSED } else { LIST_SHOWN });
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, 0.0, LIST_HOVER);
                     }
@@ -2617,7 +2632,8 @@ impl App {
         if ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !self.list_rect.contains(p)) {
             self.list_focus = false;
         }
-        if !self.list_focus || !self.sidebar || self.find.is_some() || ctx.memory(|m| m.focused().is_some()) || self.renaming.is_some() {
+        let cmds = std::mem::take(&mut self.list_cmds);
+        if !self.list_focus || self.folder_focus || !self.sidebar || self.find.is_some() || ctx.memory(|m| m.focused().is_some()) || self.renaming.is_some() {
             return;
         }
         let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
@@ -2665,6 +2681,17 @@ impl App {
                 !mine
             });
         });
+        // j k h l ciw F2 (crate::panes::ListKeys).
+        for c in cmds {
+            match c {
+                crate::panes::ListCmd::Down => steps.push((1, crate::notepick::How::Only)),
+                crate::panes::ListCmd::Up => steps.push((-1, crate::notepick::How::Only)),
+                crate::panes::ListCmd::In if self.settings.subnotes => indent = Some(true),
+                crate::panes::ListCmd::Out if self.settings.subnotes => indent = Some(false),
+                crate::panes::ListCmd::Rename => rename = true,
+                _ => {}
+            }
+        }
         for (d, how) in steps {
             if let Some(p) = self.picks.step(&seen, d, how) {
                 if how == crate::notepick::How::Only {

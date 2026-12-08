@@ -248,8 +248,16 @@ how to add one, is in [profile.md](profile.md).
 text boxes, Escape goes to normal mode, where the caret is a block on its letter. Then
 `h j k l`, `w b e`, `0 ^ $`, `gg G`, `f t` move; `d c y > <` work with them (`dw`, `ciw`,
 `5jdd`, `yy`); `x p P J r`, `u` and Ctrl+R as in vim; `v` and `V` select; `i a o` and the like
-write on; Escape again stops typing. **Vim keys on the page** (h l, J K page by page, /) can be
-switched off beside it. Details in [profile.md](profile.md).
+write on; Escape again stops typing.
+
+**Vim keys on the page** (when not typing): h l scroll sideways, J K go page by page, / searches.
+**Ctrl+W h** and **Ctrl+W l** move to the pane on the left or right: the folder list, the notes
+list, the page. In the folder and notes lists `j k` browse, `h` takes a level out (a subnote
+becomes a note, a subfolder goes to the vault's top), `l` one in (a note becomes a subnote;
+folders never go into folders), and `ciw` renames (F2 also without vim keys).
+
+The two are switched on and off apart. Both are on by default and for the Developer profile,
+both off for the Rentner and the Winlover. Details in [profile.md](profile.md).
 
 ## Editing
 

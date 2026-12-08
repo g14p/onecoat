@@ -116,8 +116,10 @@ The Developer's preset turns on both vim modes (Settings → Text, each can be t
 | Select | v, V, then a motion and d c y > < J p r, o for the other end |
 
 - **Vim keys on the page** (`vim_paging`): h and l scroll sideways, J and K go page by page, /
-  searches. On by default for everyone, as before.
-- Not there: the command line (`:`), windows, registers by name, macros, `.`. INTENTIONS 64.
+  searches. Ctrl+W h / Ctrl+W l move between the folder list, the notes list and the page; in
+  the lists j k browse, h l take a level out or in, ciw renames (INTENTIONS 85).
+- Both vim modes are on for the Developer and by default; off for the Rentner and the Winlover.
+- Not there: the command line (`:`), registers by name, macros, `.`. INTENTIONS 64.
 
 ## Everyone, in the "Neu hier" tab
 

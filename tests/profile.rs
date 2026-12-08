@@ -64,7 +64,7 @@ fn the_developer_gets_vim_keys_and_the_others_do_not() {
     for other in ["rentner", "winlover"] {
         (profile(other).unwrap().preset)(&mut s);
         assert!(!s.vim_editing, "{other}: no vim keys while typing (also after going back from the developer)");
-        assert!(s.vim_paging, "{other}: h j k l on the page as before");
+        assert!(!s.vim_paging, "{other}: no vim keys on the page either (INTENTIONS 85)");
     }
 }
 

@@ -159,8 +159,9 @@ fn the_profile_and_the_tutorial_place_are_kept() {
 #[test]
 fn the_two_vim_switches_are_kept_and_page_keys_follow_theirs() {
     let s = Settings::default();
-    assert!(!s.vim_editing, "vim keys while typing: off unless chosen");
-    assert!(s.vim_paging, "h j k l on the page: on, as before");
+    // The default is the developer's: both vim modes on (INTENTIONS 85).
+    assert!(s.vim_editing, "vim keys while typing: on, as for the developer");
+    assert!(s.vim_paging, "h j k l on the page: on");
     assert_eq!(s.action_for(Key::J, Modifiers::NONE), Some(Action::ScrollDown));
     let mut s = s;
     s.vim_editing = true;

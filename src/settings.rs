@@ -397,7 +397,8 @@ impl Default for Settings {
             language: crate::when::Language::system(),
             profile: None,
             tutorial: None,
-            vim_editing: false,
+            // As the developer's profile, the default one (INTENTIONS 85).
+            vim_editing: true,
             vim_paging: true,
             note_order: false,
             subnotes: false,
