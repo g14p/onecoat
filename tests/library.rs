@@ -41,7 +41,10 @@ fn builds_a_tree_of_folders_that_hold_notes() {
     let b = &lib.children[2];
     assert_eq!(names(b), ["Section 1"], "Section 2 has no notes");
     let s1 = &b.children[0];
-    assert_eq!(s1.notes.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["A page", "b"]);
+    // Listed as made (tests/noteorder.rs); these two are made a moment apart, in either order.
+    let mut titles: Vec<&str> = s1.notes.iter().map(|n| n.title.as_str()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["A page", "b"]);
     assert_eq!(names(s1), ["Deeper"]);
     assert_eq!(lib.count(), 5);
 }
