@@ -122,6 +122,14 @@ like a OneNote page, or a **note with pages** (`.xnote`): sheets stacked one und
 a PDF's pages are. **+ Add note** makes a note with one landscape A4 page, for typing and
 drawing; its right-click menu makes an upright A4 note or a canvas, or imports a PDF. The terms are listed in [GLOSSARY.md](GLOSSARY.md).
 
+Notes are listed as they were made, oldest first. Two settings (Settings → Notes list, both on
+for the Winlover) make the list your own, as in OneNote: **Sort notes by dragging**, and
+**Subnotes** (Tab indents the picked notes under the note above, Shift+Tab takes them back out,
+the triangle before a note folds its subnotes away; picking a note picks its subnotes). Both
+are kept in `.onecoat/note-display-order.json` at the top of the vault, which syncs with it and
+holds nothing of the notes: the `.xnote` format is not touched. Notes renamed or deleted are
+followed (a deleted note's place is kept 30 days, for Ctrl+Z).
+
 ## What it shows
 
 * **Ink:** pen, pencil, calligraphy and taper strokes, shaped like the xnotes app shapes them,

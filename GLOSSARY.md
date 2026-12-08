@@ -87,3 +87,7 @@ is updated.
 | **learnt shortcut** | A shortcut the Rentner tutorial took from the combination pressed: Ctrl or Alt with a key, or a function key, not one needed for writing or one everyone expects (copy, undo …). | A default shortcut. |
 | **shortcut log** | `usage.json` beside settings.json: how often and when each shortcut was used, and when it was learnt. A learnt shortcut not used for a while is recalled (after 1 day, then 2, 4 … up to 32 days the more it is used). | |
 | **shortcut sheet** | The PDF "Shortcuts ausdrucken" writes and opens to print. | |
+| **display order** | The order of the notes list once notes were dragged (Settings → "Sort notes by dragging"), kept in `.onecoat/note-display-order.json` at the vault's top. Without it: the order notes were made in. | The notes themselves, which never hold it. |
+| **subnote** | A note indented under the note above it in the notes list (Tab, Shift+Tab, right-click → Make subnote); its **parent** is the first note above with a lower level. Up to two levels. Only a matter of the list: the files stay side by side. | A subfolder. |
+| **`.onecoat` folder** | The hidden folder at the vault's top where OneCoat keeps what is about showing the vault (now only the display order), never anything of the notes. | settings.json, which is per computer, not per vault. |
+

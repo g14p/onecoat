@@ -137,6 +137,12 @@ pub(crate) fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Where the file dialog for importing a PDF opens (INTENTIONS 65): the computer's home folder
+/// ([home], `$HOME`), else [fallback] (the folder the note will go into).
+pub fn pdf_dialog_start(home: Option<std::path::PathBuf>, fallback: &std::path::Path) -> std::path::PathBuf {
+    home.filter(|h| h.is_dir()).unwrap_or_else(|| fallback.to_path_buf())
+}
+
 /// Picture files the editor inserts (by extension).
 pub fn is_picture(p: &std::path::Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "webp"].contains(&e.to_ascii_lowercase().as_str()))

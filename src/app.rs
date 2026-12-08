@@ -256,6 +256,10 @@ pub struct App {
     selected: Option<PathBuf>,
     /// The notes picked in the notes list (one or several), see notepick.rs.
     picks: crate::notepick::Picks,
+    /// The notes list's own order and subnotes, `.onecoat/note-display-order.json` (INTENTIONS 66).
+    display: crate::noteorder::DisplayOrder,
+    /// The notes-list row being dragged (an index into all rows, folded ones too).
+    note_drag: Option<usize>,
     /// The notes list was clicked last: arrow keys, Ctrl+C/X/V and Delete are its.
     list_focus: bool,
     /// Where the notes list is on screen.
@@ -568,6 +572,8 @@ impl App {
             open: None,
             selected: None,
             picks: Default::default(),
+            display: if o.chosen { crate::noteorder::DisplayOrder::load(&o.root) } else { Default::default() },
+            note_drag: None,
             list_focus: false,
             list_rect: Rect::NOTHING,
             note_clip: None,
@@ -717,6 +723,7 @@ impl App {
         self.watch = Some(Self::watcher(ctx, &dir, self.mode, self.poll, &self.changed));
         self.root = dir.clone();
         self.lib = scan(&dir);
+        self.display = crate::noteorder::DisplayOrder::load(&dir);
         self.open = None;
         self.selected = None;
         self.status.clear();
@@ -731,7 +738,7 @@ impl App {
             .as_ref()
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| first_with_notes(&self.lib).unwrap_or(&self.lib).path.clone());
-        let first = open.or_else(|| self.lib.find(&self.folder).and_then(|f| f.notes.first()).map(|n| n.path.clone()));
+        let first = open.or_else(|| self.listed(&self.folder).into_iter().next());
         if let Some(p) = first {
             self.select(ctx, p);
         }
@@ -873,6 +880,8 @@ impl App {
 
     fn refresh(&mut self, ctx: &egui::Context) {
         self.lib = scan(&self.root);
+        // Another computer's order arrives with the vault.
+        self.display = crate::noteorder::DisplayOrder::load(&self.root);
         // Kept current even while the magnifier is closed (only changed notes are read again).
         self.finder.update(&self.root);
         self.refreshed = clock();
@@ -909,7 +918,7 @@ impl App {
                 return;
             }
             self.open = None;
-            self.selected = self.lib.find(&self.folder).and_then(|f| f.notes.first()).map(|n| n.path.clone());
+            self.selected = self.listed(&self.folder).into_iter().next();
             if let Some(p) = self.selected.clone() {
                 self.load(ctx, &p);
             }
@@ -956,7 +965,7 @@ impl App {
         }
         if self.preloaded_folder != self.folder {
             self.preloaded_folder = self.folder.clone();
-            let notes: Vec<PathBuf> = self.lib.find(&self.folder).map(|f| f.notes.iter().map(|n| n.path.clone()).collect()).unwrap_or_default();
+            let notes: Vec<PathBuf> = self.listed(&self.folder);
             self.pdf.preload_first(notes.into_iter().map(|p| crate::pdfwork::Preload::new(p, PRELOAD_FOLDER_PAGES, px_per_pt)).collect());
         }
     }
@@ -1621,7 +1630,7 @@ impl App {
                     .filter(|r| r.depth > 0 || !r.folder.notes.is_empty() || r.folder.children.is_empty() || self.folder == r.folder.path)
                     .map(|r| {
                         let f = r.folder;
-                        (r.depth, if r.depth == 0 { quick.clone() } else { f.name.clone() }, f.path.clone(), r.color, f.notes.first().map(|n| n.path.clone()), r.sub)
+                        (r.depth, if r.depth == 0 { quick.clone() } else { f.name.clone() }, f.path.clone(), r.color, self.listed(&f.path).into_iter().next(), r.sub)
                     })
                     .collect();
                 let clip = self.clipboard_notes();
@@ -1712,6 +1721,51 @@ impl App {
         });
     }
 
+    /// Which parts of the notes list's own arrangement are switched on (INTENTIONS 66).
+    fn note_features(&self) -> crate::noteorder::Features {
+        crate::noteorder::Features { order: self.settings.note_order, subnotes: self.settings.subnotes }
+    }
+
+    /// The notes of [folder] in the list's order, folded subnotes too.
+    fn listed(&self, folder: &Path) -> Vec<PathBuf> {
+        let Some(f) = self.lib.find(folder) else { return vec![] };
+        let key = crate::noteorder::DisplayOrder::key(&self.root, folder);
+        self.display.arrange(&key, &f.notes, self.note_features()).iter().map(|r| f.notes[r.note].path.clone()).collect()
+    }
+
+    /// Write `.onecoat/note-display-order.json`.
+    fn save_display(&mut self) {
+        if let Err(e) = self.display.save(&self.root) {
+            self.status = format!("Cannot keep the order of the notes: {e}");
+        }
+    }
+
+    /// Rows [which] of the shown folder's notes list a level deeper (Tab), or higher.
+    fn indent_notes(&mut self, which: &[usize], more: bool) {
+        let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
+        let key = crate::noteorder::DisplayOrder::key(&self.root, &self.folder);
+        if self.display.indent(&key, &notes, self.settings.note_order, which, more, crate::noteorder::now_ms()) {
+            self.save_display();
+        }
+    }
+
+    /// The rows of the picked notes, in the list's order.
+    fn picked_rows(&self) -> Vec<usize> {
+        self.listed(&self.folder).iter().enumerate().filter(|(_, p)| self.picks.is_marked(p)).map(|(k, _)| k).collect()
+    }
+
+    /// After a click on row [at]: its subnotes are picked (or let go) with it.
+    fn spread_pick(&mut self, at: usize) {
+        if !self.settings.subnotes {
+            return;
+        }
+        let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
+        let key = crate::noteorder::DisplayOrder::key(&self.root, &self.folder);
+        let rows = self.display.arrange(&key, &notes, self.note_features());
+        let list: Vec<PathBuf> = rows.iter().map(|r| notes[r.note].path.clone()).collect();
+        self.picks.spread(&list, at, crate::noteorder::subtree(&rows, at));
+    }
+
     fn pages(&mut self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
         let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
@@ -1749,31 +1803,71 @@ impl App {
             if notes.is_empty() {
                 ui.label(egui::RichText::new(format!("   {}", self.tr("No notes in this folder", "Keine Notizen in diesem Ordner"))).color(Color32::from_gray(110)));
             }
-            let list: Vec<PathBuf> = notes.iter().map(|n| n.path.clone()).collect();
+            // The list's own order and subnotes (INTENTIONS 66); entries of notes renamed or
+            // deleted since are brought up to date first.
+            let f = self.note_features();
+            let key = crate::noteorder::DisplayOrder::key(&self.root, &self.folder);
+            if self.display.tidy(&key, &notes, crate::noteorder::now_ms()) {
+                self.save_display();
+            }
+            let rows = self.display.arrange(&key, &notes, f);
+            let list: Vec<PathBuf> = rows.iter().map(|r| notes[r.note].path.clone()).collect();
             self.picks.keep(&list);
             let clip = self.clipboard_notes();
             let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+            let picked_rows: Vec<usize> = list.iter().enumerate().filter(|(_, p)| self.picks.is_marked(p)).map(|(k, _)| k).collect();
+            let mut indent: Option<bool> = None;
+            let mut fold: Option<usize> = None;
+            let mut spread: Option<usize> = None;
+            let mut drop: Option<(usize, usize)> = None;
             egui::ScrollArea::vertical().show(ui, |ui| {
-                for (i, n) in notes.iter().enumerate() {
+                let mut placed: Vec<(usize, Rect)> = Vec::new();
+                for (i, row) in rows.iter().enumerate() {
+                    if row.hidden {
+                        continue;
+                    }
+                    let n = &notes[row.note];
                     let marked = self.picks.is_marked(&n.path);
                     let shown = self.selected.as_ref() == Some(&n.path);
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
-                    if marked {
-                        // Picked: a darker grey, darker still while the list has the keyboard.
-                        let g = if self.list_focus { 0xd2 } else { 0xde };
+                    let sense = if f.order { Sense::click_and_drag() } else { Sense::click() };
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), sense);
+                    placed.push((i, rect));
+                    if marked || shown {
+                        // Picked or shown: a darker grey, darker still while the list has the
+                        // keyboard; no bar before it, which would make it look like a folder.
+                        let g = if !marked { 0xe6 } else if self.list_focus { 0xd2 } else { 0xde };
                         ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(g, g - 2, g - 4));
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(12));
                     }
-                    if shown {
-                        // The note on the right: a bar at the row's left edge.
-                        ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 7.0), Vec2::new(3.0, 20.0)), 1.5, Color32::from_rgb(0x7a, 0x3e, 0xb8));
-                    }
+                    let inset = 18.0 * row.level as f32;
+                    let text_x = rect.left() + 14.0 + inset + if f.subnotes { 14.0 } else { 0.0 };
                     if self.renaming.as_ref().is_some_and(|r| r.path == n.path && !r.heading) {
-                        self.rename_field(ui, Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(8.0, 4.0)), 14.0);
+                        self.rename_field(ui, Rect::from_min_max(Pos2::new(text_x - 4.0, rect.top() + 4.0), rect.max - Vec2::new(8.0, 4.0)), 14.0);
                         continue;
                     }
-                    ui.painter().text(rect.left_center() + Vec2::new(14.0, 0.0), egui::Align2::LEFT_CENTER, &n.title, FontId::proportional(14.0), Color32::from_gray(30));
+                    if f.subnotes && row.parent {
+                        // A triangle that folds the subnotes away, as in OneNote.
+                        let c = Pos2::new(rect.left() + 13.0 + inset, rect.center().y);
+                        let hit = ui.interact(Rect::from_center_size(c, Vec2::splat(18.0)), ui.scope_id().with(("note-fold", i)), Sense::click());
+                        let col = if hit.hovered() { Color32::from_gray(40) } else { Color32::from_gray(110) };
+                        let pts = if row.collapsed {
+                            vec![c + Vec2::new(-3.0, -5.0), c + Vec2::new(4.0, 0.0), c + Vec2::new(-3.0, 5.0)]
+                        } else {
+                            vec![c + Vec2::new(-5.0, -3.0), c + Vec2::new(5.0, -3.0), c + Vec2::new(0.0, 4.0)]
+                        };
+                        ui.painter().add(egui::Shape::convex_polygon(pts, col, egui::Stroke::NONE));
+                        let tip = if row.collapsed { self.tr("Show the subnotes", "Unterseiten zeigen") } else { self.tr("Fold the subnotes away", "Unterseiten einklappen") };
+                        if hit.on_hover_text(tip).clicked() {
+                            fold = Some(i);
+                        }
+                    }
+                    let dragged = self.note_drag == Some(i);
+                    let ink = if dragged { Color32::from_gray(150) } else { Color32::from_gray(30) };
+                    ui.painter().text(Pos2::new(text_x, rect.center().y), egui::Align2::LEFT_CENTER, &n.title, FontId::proportional(14.0), ink);
+                    if f.order && resp.drag_started() {
+                        self.note_drag = Some(i);
+                    }
                     if resp.double_clicked() && !ctrl && !shift {
                         self.start_rename(n.path.clone(), false, &n.title);
                     }
@@ -1781,9 +1875,11 @@ impl App {
                         self.list_focus = true;
                         if !marked {
                             self.picks.click(&list, i, crate::notepick::How::Only);
+                            spread = Some(i);
                         }
                     }
                     let picked = self.picks.marked.clone();
+                    let (can_in, can_out) = (f.subnotes && i > 0, f.subnotes && (row.level > 0 || picked_rows.iter().any(|&k| rows[k].level > 0)));
                     resp.context_menu(|ui| {
                         let many = picked.len() > 1;
                         if !many && ui.button(self.tr("Rename…", "Umbenennen…")).clicked() {
@@ -1804,22 +1900,83 @@ impl App {
                             self.paste_notes(ctx, &clip.0, clip.1, &here);
                             ui.close();
                         }
+                        if can_in || can_out {
+                            ui.separator();
+                        }
+                        if can_in && ui.button(format!("{}    Tab", self.tr("Make subnote", "Zur Unterseite machen"))).clicked() {
+                            indent = Some(true);
+                            ui.close();
+                        }
+                        if can_out && ui.button(format!("{}    {}", self.tr("Make it less of a subnote", "Eine Ebene höher"), self.tr("Shift+Tab", "Umschalt+Tab"))).clicked() {
+                            indent = Some(false);
+                            ui.close();
+                        }
                         ui.separator();
                         if ui.button(format!("{}{k}    {}", self.tr("Delete", "Löschen"), self.tr("Del", "Entf"))).clicked() {
                             self.delete_picked();
                             ui.close();
                         }
                     });
-                    if resp.on_hover_text(format!("{}\n{}", n.path.display(), self.tr("Double-click to rename. Ctrl+click or Shift+click picks several.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere."))).clicked() {
+                    let hint = match (f.order, f.subnotes) {
+                        (true, true) => self.tr("Double-click to rename. Ctrl+click or Shift+click picks several. Drag to sort; Tab makes a subnote.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere. Ziehen zum Sortieren; Tab macht eine Unterseite."),
+                        (true, false) => self.tr("Double-click to rename. Ctrl+click or Shift+click picks several. Drag to sort.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere. Ziehen zum Sortieren."),
+                        (false, true) => self.tr("Double-click to rename. Ctrl+click or Shift+click picks several. Tab makes a subnote.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere. Tab macht eine Unterseite."),
+                        (false, false) => self.tr("Double-click to rename. Ctrl+click or Shift+click picks several.", "Doppelklick: umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere."),
+                    };
+                    if resp.on_hover_text(format!("{}\n{hint}", n.path.display())).clicked() {
                         self.list_focus = true;
                         let how = crate::notepick::How::from(ctrl, shift);
                         self.picks.click(&list, i, how);
+                        if how != crate::notepick::How::Range {
+                            spread = Some(i);
+                        }
                         if how == crate::notepick::How::Only {
                             self.select(ctx, n.path.clone());
                         }
                     }
                 }
+                // Dragging a note: a line where it would go; let go, it goes there (with its
+                // subnotes).
+                if let (Some(from), Some(p)) = (self.note_drag, ui.ctx().pointer_interact_pos()) {
+                    // Let go outside the list: nothing moves.
+                    if !ui.clip_rect().expand(24.0).contains(p) {
+                        if ui.input(|i| i.pointer.any_released()) {
+                            self.note_drag = None;
+                        }
+                        return;
+                    }
+                    let to = placed.iter().find(|(_, r)| p.y < r.center().y).map(|(k, _)| *k).unwrap_or(rows.len());
+                    let y = placed.iter().find(|(k, _)| *k == to).map(|(_, r)| r.top()).or_else(|| placed.last().map(|(_, r)| r.bottom()));
+                    if let Some(y) = y {
+                        let x = placed.iter().find(|(k, _)| *k == to).map_or(0.0, |(k, _)| 18.0 * rows[*k].level as f32);
+                        ui.painter().hline(ui.max_rect().left() + 8.0 + x..=ui.max_rect().right() - 8.0, y, egui::Stroke::new(2.0, Color32::from_rgb(0x7a, 0x3e, 0xb8)));
+                    }
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    if ui.input(|i| i.pointer.any_released()) {
+                        drop = Some((from, to));
+                    }
+                } else if self.note_drag.is_some() && ui.input(|i| !i.pointer.any_down()) {
+                    self.note_drag = None;
+                }
             });
+            if let Some(i) = spread {
+                self.spread_pick(i);
+            }
+            if let Some(i) = fold {
+                if self.display.toggle_collapsed(&key, &notes, f.order, i, crate::noteorder::now_ms()) {
+                    self.save_display();
+                }
+            }
+            if let Some(more) = indent {
+                let which = self.picked_rows();
+                self.indent_notes(&which, more);
+            }
+            if let Some((from, to)) = drop {
+                self.note_drag = None;
+                if self.display.drag(&key, &notes, f, from, to, crate::noteorder::now_ms()) {
+                    self.save_display();
+                }
+            }
             self.list_rect = self.list_rect.union(ui.max_rect());
         });
     }
@@ -1896,7 +2053,7 @@ impl App {
         self.picks.clear();
         let n = made.len();
         if let Some(first) = made.first().cloned() {
-            let list: Vec<PathBuf> = self.lib.find(dir).map(|f| f.notes.iter().map(|n| n.path.clone()).collect()).unwrap_or_default();
+            let list: Vec<PathBuf> = self.listed(dir);
             for (i, p) in list.iter().enumerate() {
                 if made.contains(p) {
                     self.picks.click(&list, i, crate::notepick::How::Toggle);
@@ -1936,7 +2093,25 @@ impl App {
         if !self.list_focus || !self.sidebar || self.find.is_some() || ctx.memory(|m| m.focused().is_some()) || self.renaming.is_some() {
             return;
         }
-        let list: Vec<PathBuf> = self.lib.find(&self.folder).map(|f| f.notes.iter().map(|n| n.path.clone()).collect()).unwrap_or_default();
+        let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
+        let key = crate::noteorder::DisplayOrder::key(&self.root, &self.folder);
+        let rows = self.display.arrange(&key, &notes, self.note_features());
+        let list: Vec<PathBuf> = rows.iter().map(|r| notes[r.note].path.clone()).collect();
+        // The arrows step over folded subnotes.
+        let seen: Vec<PathBuf> = rows.iter().filter(|r| !r.hidden).map(|r| notes[r.note].path.clone()).collect();
+        // Tab and Shift+Tab: the picked notes a level deeper or higher, as in OneNote.
+        let mut indent: Option<bool> = None;
+        if self.settings.subnotes {
+            self.tabs.retain(|e| match e {
+                egui::Event::Key { key: egui::Key::Tab, pressed, modifiers, .. } if !modifiers.command && !modifiers.alt => {
+                    if *pressed {
+                        indent = Some(!modifiers.shift);
+                    }
+                    false
+                }
+                _ => true,
+            });
+        }
         use egui::{Key, Modifiers as M};
         let mut steps: Vec<(isize, crate::notepick::How)> = Vec::new();
         let (mut all, mut delete, mut rename) = (false, false, false);
@@ -1964,11 +2139,18 @@ impl App {
             });
         });
         for (d, how) in steps {
-            if let Some(p) = self.picks.step(&list, d, how) {
+            if let Some(p) = self.picks.step(&seen, d, how) {
                 if how == crate::notepick::How::Only {
+                    if let Some(at) = list.iter().position(|x| *x == p) {
+                        self.spread_pick(at);
+                    }
                     self.select(ctx, p);
                 }
             }
+        }
+        if let Some(more) = indent {
+            let which = self.picked_rows();
+            self.indent_notes(&which, more);
         }
         if all {
             for i in 0..list.len() {
@@ -2084,7 +2266,7 @@ impl App {
                 self.folder = first;
             } else {
                 self.folder = first.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
-                let list: Vec<PathBuf> = self.lib.find(&self.folder).map(|f| f.notes.iter().map(|n| n.path.clone()).collect()).unwrap_or_default();
+                let list: Vec<PathBuf> = self.listed(&self.folder);
                 for (i, p) in list.iter().enumerate() {
                     if back.contains(p) {
                         self.picks.click(&list, i, crate::notepick::How::Toggle);
@@ -2151,6 +2333,16 @@ impl App {
                 if !r.folder {
                     self.picks.moved(&r.path, &new);
                 }
+                // The notes list's order and subnotes follow the new name.
+                let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let parent = |p: &Path| p.parent().map(Path::to_path_buf).unwrap_or_default();
+                if r.folder {
+                    let (old, now) = (crate::noteorder::DisplayOrder::key(&self.root, &r.path), crate::noteorder::DisplayOrder::key(&self.root, &new));
+                    self.display.folder_renamed(&old, &now);
+                } else {
+                    self.display.renamed(&crate::noteorder::DisplayOrder::key(&self.root, &parent(&r.path)), &name(&r.path), &name(&new));
+                }
+                self.save_display();
                 if let Some(shown) = self.open.as_mut() {
                     if let Some(p) = moved(&shown.path) {
                         shown.session.moved(Box::new(FileStore::new(&p)));
@@ -3184,7 +3376,11 @@ impl App {
                 Some(Some(p))
             }
             Ok((None, took)) if took < Duration::from_millis(700) => {
-                self.browser = Some(Browser::picking(self.target_folder(), pick));
+                let start = match pick {
+                    Pick::Pdf => crate::editor::pdf_dialog_start(std::env::var_os("HOME").map(PathBuf::from), &self.target_folder()),
+                    _ => self.target_folder(),
+                };
+                self.browser = Some(Browser::picking(start, pick));
                 self.status.clear();
                 Some(None)
             }
@@ -4460,7 +4656,7 @@ impl App {
 
     /// Right-click on "+ Add note": a note showing a PDF, picked in the desktop's file dialog.
     fn ask_pdf(&mut self) {
-        let start = self.target_folder();
+        let start = crate::editor::pdf_dialog_start(std::env::var_os("HOME").map(PathBuf::from), &self.target_folder());
         let title = self.tr("Import PDF", "PDF importieren");
         self.pdf_dialog = self.file_dialog(start, title, "PDF", Pick::Pdf);
     }
@@ -4866,6 +5062,16 @@ impl App {
                 changed |= ui
                     .checkbox(&mut self.settings.vim_paging, "Vim keys on the page")
                     .on_hover_text("When not typing: h and l scroll sideways, J and K go page by page, / searches. Off: these keys do nothing.")
+                    .changed();
+                ui.add_space(8.0);
+                ui.heading("Notes list");
+                changed |= ui
+                    .checkbox(&mut self.settings.note_order, "Sort notes by dragging")
+                    .on_hover_text("Drag a note up or down the list. Off: the notes are listed as they were made, oldest first. The order is kept in .onecoat/note-display-order.json at the top of the vault, never in the notes.")
+                    .changed();
+                changed |= ui
+                    .checkbox(&mut self.settings.subnotes, "Subnotes")
+                    .on_hover_text("Tab (or right-click → Make subnote) puts the picked notes under the note above them, Shift+Tab takes them back out; the triangle before a note folds its subnotes away. Kept in the same file as the order.")
                     .changed();
                 ui.add_space(8.0);
                 ui.heading("Debug");

@@ -98,3 +98,18 @@ fn clipboard_round_trip_with_odd_names() {
     assert!(from_clipboard(&format!("{}\n/etc/passwd", a.display())).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_parent_takes_its_subnotes_along() {
+    let list: Vec<PathBuf> = ["a", "a1", "a2", "b"].iter().map(PathBuf::from).collect();
+    let mut p = Picks::default();
+    p.click(&list, 0, How::Only);
+    p.spread(&list, 0, 1..3);
+    assert_eq!(p.marked, list[..3].to_vec(), "picking a parent picks its subnotes");
+    p.click(&list, 3, How::Toggle);
+    p.click(&list, 0, How::Toggle);
+    p.spread(&list, 0, 1..3);
+    assert_eq!(p.marked, vec![list[3].clone()], "letting it go lets them go");
+    p.spread(&list, 9, 1..3);
+    assert_eq!(p.marked.len(), 1, "a row not there changes nothing");
+}

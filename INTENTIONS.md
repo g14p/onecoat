@@ -1443,3 +1443,73 @@ the direction, not current work.
     on) and "Vim keys on the page" (h l, J K page by page, /; on by default as before; off:
     those keys do nothing). The Developer's step now says both are on and where to switch
     them off; other presets switch vim keys while typing off again.
+
+## 65. Importing a PDF starts in the home folder (Dec 8)
+
+- **Request** (Dec 8): "when making a new note from pdf it opens the folder dialogue. i want it
+  to open per default the home folder of my computer"
+- **Change (awaiting the owner's test)**: the file dialog of Import PDF… (right-click on + Add
+  note) starts in `$HOME`; only when that is not a folder does it start in the folder shown, as
+  before (`editor::pdf_dialog_start`).
+
+## 66. Notes sorted by dragging, and subnotes, kept outside the notes (Dec 8)
+
+- **Request** (Dec 8): "in the notes tab i want to be able to sort notes by drag and drop while
+  notes order is per default the creation order". A first idea, a sidecar file next to the
+  notes, was rejected: "no sidecar file, is there no date embedded in .xnote format? its
+  priority that we do not extend the format". Then: "build it with such a
+  note-display-order.json file but outside of the xnote folder. it should be located at root
+  level of the onecoat vault in a .onecoat folder. the file stores the drag drop order and
+  stores which note is a subnote of another note so that all subnotes of a note can be
+  collapsed like its the case in onenote. this json is not to store anything file content
+  specific and explicitly only is there to enable onecoat to display the notes folder in a
+  more organized way. These features can be toggled in the settings per default switched off
+  in developer mode and rentner profile only winlover has them on per default. A note can be
+  made a subnote by rightclick -> make subnote and automatically belongs to the first note
+  above it that has a lower indent. when selecting a parent note the subnotes are selected
+  with. Instead of rightclicking there is a "Tab" and "Shift Tab" shortcut to indent selected
+  notes per shortcut. […] Remember that the json has to deal with events such as notes being
+  deleted or renamed (even to names that once belonged to formerly deleted notes!)"
+- **Change (awaiting the owner's test)** (`src/noteorder.rs`, the notes list in `src/app.rs`):
+  - **The format is not extended.** Nothing is written into a note. The creation time is the
+    `created` field the phone already writes into every note's `manifest.json`
+    (`library::manifest_created`); a note without one (older files, copies made elsewhere)
+    counts as made when its file was (its birth time, else its last change).
+  - **Default order** (both switches off, or a folder never sorted): oldest note first; notes
+    made at the same moment by name.
+  - **The file**: `<vault>/.onecoat/note-display-order.json`, written atomically. Per folder
+    (key: its path inside the vault with `/`, `""` for Quick notes) a list of entries:
+    `file` (the file name), `created` (the manifest time, to know the note again), `level`
+    (0 top, 1 subnote, 2 sub-subnote; no deeper), `collapsed`, and for a note gone `gone`
+    (when it went). An `about` line says it holds nothing of the notes and may be deleted.
+    The `.onecoat` folder starts with a dot, so the phone and file managers leave it alone;
+    it syncs along with the vault, so the order is the same on every computer.
+  - **Knowing notes again**: a note is its entry when name and `created` time agree; a note
+    renamed outside OneCoat is found by its `created` time; renamed in OneCoat, its entry is
+    renamed with it (also a note with no time). Folder renames take their entries along.
+  - **Deleted notes** keep their entry for 30 days, marked `gone`, so an undone delete (Ctrl+Z)
+    puts the note back in its place and level. A new note that gets a deleted note's name is
+    a different note (its `created` time differs): it does not take the old place, and the
+    old entry is dropped when a note is renamed to that name.
+  - **New notes** (and notes the file does not name) come last, in creation order.
+  - **Settings → Notes list**: "Sort notes by dragging" and "Subnotes", each on its own; off
+    by default and in the Rentner and Developer presets, on in the Winlover preset. Off, the
+    file is kept but not used: switched on again, the order is back.
+  - **Dragging** (when sorting is on): a note is dragged up or down; a purple line shows where
+    it lands; it takes its subnotes along. Let go outside the list: nothing moves.
+  - **Subnotes** (when on): Tab makes the picked notes subnotes, Shift+Tab takes them a level
+    back out (also right-click → "Make subnote" / "Make it less of a subnote"). A subnote
+    belongs to the first note above it with a lower level; it can be at most one level deeper
+    than the note above. Subnotes are indented 18 points a level. A note with subnotes has a
+    triangle before it that folds them away (kept in the file); the arrow keys step over
+    folded notes. Clicking a parent picks its subnotes with it (Ctrl+click lets them go with
+    it), so copying, moving or deleting it takes them along.
+
+## 67. No bar before the shown note (Dec 8)
+
+- **Request** (Dec 8): "in notes tab the selected note should be in a darker grey tone yes but
+  not have a purple bar icon in front of its name. That kind of decoration suggests the note is
+  a folder which confuses users."
+- **Change (awaiting the owner's test)**: the purple bar at the left of the shown note's row is
+  gone. Picked notes are grey `#dedcda` (`#d2d0ce` while the list has the keyboard); the shown
+  note, when not picked, `#e6e4e2`.

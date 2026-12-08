@@ -71,3 +71,14 @@ fn a_pasted_file_path_or_uri_is_recognised() {
     assert_eq!(pasted_path("just some words"), None);
     assert_eq!(pasted_path("/no/such/file.png"), None);
 }
+
+#[test]
+fn importing_a_pdf_starts_in_the_home_folder() {
+    use onecoat_viewer::editor::pdf_dialog_start;
+    use std::path::{Path, PathBuf};
+    let home = std::env::temp_dir();
+    let vault = Path::new("/no/such/vault/folder");
+    assert_eq!(pdf_dialog_start(Some(home.clone()), vault), home, "the computer's home folder");
+    assert_eq!(pdf_dialog_start(None, vault), PathBuf::from(vault), "no HOME: the note folder, as before");
+    assert_eq!(pdf_dialog_start(Some(PathBuf::from("/no/such/home")), vault), PathBuf::from(vault), "a HOME that is not there: the note folder");
+}

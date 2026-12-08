@@ -43,6 +43,7 @@ Anyone who already has a settings.json can import it right there and skip the re
 | Reminders of shortcuts not used for a while | yes | no | no |
 | Printed shortcut sheet | offered in the tutorial | in the "Neu hier" tab | in the "Neu hier" tab |
 | Vim keys while typing | no | no | yes (below) |
+| Notes sorted by dragging, subnotes | no | yes | no |
 
 ### Why
 
@@ -54,7 +55,8 @@ Anyone who already has a settings.json can import it right there and skip the re
   ("Tutorial fortsetzen" in the "Neu hier" tab).
 - **Winlover** knows Windows software and wants it to behave as they are used to. They get
   OneNote's shortcuts straight away, no teaching, and are pointed to the settings (Ctrl+,)
-  for the rest.
+  for the rest. Their notes list works as OneNote's pages list: notes are sorted by dragging
+  and Tab makes subnotes.
 - **Developer** lives in an editor. No tutorial: one message that vim keys are on while
   typing and on the page, and that the settings (Ctrl+,) switch them off.
 

@@ -69,6 +69,18 @@ fn the_developer_gets_vim_keys_and_the_others_do_not() {
 }
 
 #[test]
+fn only_the_winlover_gets_the_notes_order_and_subnotes() {
+    let mut s = Settings::default();
+    assert!(!s.note_order && !s.subnotes, "off unless a profile turns them on");
+    for (id, on) in [("winlover", true), ("rentner", false), ("developer", false), ("winlover", true)] {
+        (profile(id).unwrap().preset)(&mut s);
+        assert_eq!((s.note_order, s.subnotes), (on, on), "{id}");
+    }
+    let back = Settings::from_json(&s.to_json());
+    assert!(back.note_order && back.subnotes, "kept in settings.json");
+}
+
+#[test]
 fn the_winlover_gets_onenote_shortcuts() {
     let mut s = Settings::default();
     (profile("winlover").unwrap().preset)(&mut s);

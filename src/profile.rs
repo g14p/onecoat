@@ -227,8 +227,8 @@ static RENTNER_STEPS: [Step; 8] = [
 ];
 
 static WINLOVER_STEPS: [Step; 1] = [Step::Say(t(
-    "Du – abtrünniger Windows-User, willkommen auf meiner App. Du willst wahrscheinlich einfach Windows-Verhalten + ein paar eigene Ideen.\n\nIch richte dir die Shortcuts so ein, dass es sehr ähnlich wie OneNote funktioniert. In den Einstellungen (Strg + ,) kannst du eigene Präferenzen ändern.",
-    "You – renegade Windows user, welcome to my app. You probably just want Windows behaviour plus a few ideas of your own.\n\nI set up the shortcuts to work very much like OneNote. In the settings (Ctrl + ,) you can change your own preferences.",
+    "Du – abtrünniger Windows-User, willkommen auf meiner App. Du willst wahrscheinlich einfach Windows-Verhalten + ein paar eigene Ideen.\n\nIch richte dir die Shortcuts so ein, dass es sehr ähnlich wie OneNote funktioniert, und die Notizliste auch: Notizen in deine eigene Reihenfolge ziehen, Tab macht eine Unterseite. In den Einstellungen (Strg + ,) kannst du eigene Präferenzen ändern.",
+    "You – renegade Windows user, welcome to my app. You probably just want Windows behaviour plus a few ideas of your own.\n\nI set up the shortcuts to work very much like OneNote, and the notes list too: drag notes into your own order, Tab makes a subnote. In the settings (Ctrl + ,) you can change your own preferences.",
 ))];
 
 static DEVELOPER_STEPS: [Step; 1] = [Step::Say(t(
@@ -236,11 +236,14 @@ static DEVELOPER_STEPS: [Step; 1] = [Step::Say(t(
     "So you are at home with programming – then you type here with vim keys.\n\nWhile writing in the text and in text boxes, Escape goes to normal mode: h j k l move the caret, and commands such as 5jdd, ciw, yy and p work as you know them; i, a or o write on, u undoes. On the page, J and K go page by page, / searches.\n\nBoth can be switched off in the settings (Ctrl + ,).",
 ))];
 
-/// Settings every preset starts from: the default keys, vim's typing keys off.
+/// Settings every preset starts from: the default keys, vim's typing keys off, notes as made
+/// and on one level.
 fn base(s: &mut Settings) {
     s.reset_keys();
     s.vim_editing = false;
     s.vim_paging = true;
+    s.note_order = false;
+    s.subnotes = false;
 }
 
 fn rentner_preset(s: &mut Settings) {
@@ -256,6 +259,9 @@ fn bind(s: &mut Settings, a: Action, b: &str) {
 /// OneNote for Windows' shortcuts where OneCoat has the same thing.
 fn winlover_preset(s: &mut Settings) {
     base(s);
+    // As OneNote: pages in an order of one's own, and subpages.
+    s.note_order = true;
+    s.subnotes = true;
     bind(s, Action::Heading1, "Ctrl+Alt+1");
     bind(s, Action::Heading2, "Ctrl+Alt+2");
     bind(s, Action::Heading3, "Ctrl+Alt+3");

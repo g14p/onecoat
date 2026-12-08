@@ -68,3 +68,4 @@ pub mod flowpaint;
 pub mod flowtype;
 pub mod flowview;
 pub mod vimkeys;
+pub mod noteorder;

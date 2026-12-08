@@ -13,6 +13,12 @@ pub struct NoteRef {
     /// The file name without `.xnote`.
     pub title: String,
     pub path: PathBuf,
+    /// When it was made (ms since 1970): the `created` its manifest holds, as xnotes writes it;
+    /// without one, the file's own times. Notes are listed in this order (INTENTIONS 66).
+    pub created: i64,
+    /// The manifest's own `created`, when it has one: with the file name, it tells this note
+    /// from another that later took the same name ([crate::noteorder]).
+    pub born: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -148,9 +154,12 @@ fn scan_dir(dir: &Path, name: String, color: Option<[u8; 4]>) -> Folder {
             }
         } else if is_note(&p) {
             let title = title_of(&p.file_name().unwrap().to_string_lossy());
-            notes.push(NoteRef { title, path: p });
+            let (created, born) = created_ms(&p);
+            notes.push(NoteRef { title, path: p, created, born });
         }
     }
+    // Oldest first, as made; the same time (or none): by title.
+    notes.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
     Folder { name, path: dir.to_path_buf(), color, notes, children }
 }
 
@@ -171,7 +180,7 @@ pub fn fingerprint(root: &Path) -> u64 {
             p.hash(&mut h);
             return;
         }
-        let interesting = is_note(p) || p.file_name().is_some_and(|n| n == "colors.json");
+        let interesting = is_note(p) || p.file_name().is_some_and(|n| n == "colors.json" || n == crate::noteorder::FILE_NAME);
         if interesting {
             if let Ok(m) = std::fs::metadata(p) {
                 p.hash(&mut h);
@@ -187,8 +196,9 @@ fn walk(dir: &Path, f: &mut dyn FnMut(&Path)) {
     for p in entries(dir) {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if p.is_dir() {
-            // Hidden folders are skipped, except the xnotes sidecar that holds colors.json.
-            if !name.starts_with('.') || name == ".xnote" {
+            // Hidden folders are skipped, except the xnotes sidecar that holds colors.json and
+            // OneCoat's own (the notes' display order).
+            if !name.starts_with('.') || name == ".xnote" || name == crate::noteorder::DIR_NAME {
                 f(&p);
                 walk(&p, f);
             }
@@ -196,4 +206,55 @@ fn walk(dir: &Path, f: &mut dyn FnMut(&Path)) {
             f(&p);
         }
     }
+}
+
+/// When the note at [path] was made, in ms since 1970: its manifest's `created` (xnotes writes it
+/// into every note and canvas), else the file's creation time, else its last change. Read once per
+/// file version (path, size, modified time). Also the manifest's own time, when it has one.
+pub fn created_ms(path: &Path) -> (i64, Option<i64>) {
+    use std::sync::{Mutex, OnceLock};
+    type Key = (PathBuf, u64, Option<std::time::SystemTime>);
+    type Made = (i64, Option<i64>);
+    static CACHE: OnceLock<Mutex<HashMap<Key, Made>>> = OnceLock::new();
+    let meta = std::fs::metadata(path).ok();
+    let key = (path.to_path_buf(), meta.as_ref().map_or(0, |m| m.len()), meta.as_ref().and_then(|m| m.modified().ok()));
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().ok().and_then(|c| c.get(&key).copied()) {
+        return v;
+    }
+    let ms = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let born = manifest_created(path);
+    let v = (born.or_else(|| meta.as_ref().and_then(|m| m.created().ok()).map(ms)).or_else(|| key.2.map(ms)).unwrap_or(0), born);
+    if let Ok(mut c) = cache.lock() {
+        c.insert(key, v);
+    }
+    v
+}
+
+/// The `created` in a note's manifest.json (RFC 3339), in ms. Only the manifest's start is read
+/// (xnotes and OneCoat write it before the pages, which can be large).
+pub fn manifest_created(path: &Path) -> Option<i64> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).ok()?;
+    let mut z = zip::ZipArchive::new(f).ok()?;
+    let m = z.by_name("manifest.json").ok()?;
+    let mut head = Vec::new();
+    m.take(64 * 1024).read_to_end(&mut head).ok()?;
+    created_in(&String::from_utf8_lossy(&head))
+}
+
+/// The top-level `"created": "…"` in the start of a manifest's JSON text, in ms.
+pub fn created_in(json: &str) -> Option<i64> {
+    let mut rest = json;
+    while let Some(i) = rest.find("\"created\"") {
+        let after = rest[i + 9..].trim_start();
+        if let Some(v) = after.strip_prefix(':').map(str::trim_start).and_then(|v| v.strip_prefix('"')) {
+            let end = v.find('"')?;
+            if let Ok(t) = chrono::DateTime::parse_from_rfc3339(&v[..end]) {
+                return Some(t.timestamp_millis());
+            }
+        }
+        rest = &rest[i + 9..];
+    }
+    None
 }

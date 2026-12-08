@@ -103,6 +103,19 @@ impl Picks {
         self.cursor.clone()
     }
 
+    /// Row [at] of [list] and the rows [under] it go together: all picked if it is, else none.
+    pub fn spread(&mut self, list: &[PathBuf], at: usize, under: std::ops::Range<usize>) {
+        let Some(p) = list.get(at) else { return };
+        let on = self.is_marked(p);
+        for q in list.get(under).unwrap_or_default() {
+            match (on, self.is_marked(q)) {
+                (true, false) => self.marked.push(q.clone()),
+                (false, true) => self.marked.retain(|m| m != q),
+                _ => {}
+            }
+        }
+    }
+
     /// Forget notes no longer in [list] (deleted, moved away, another subfolder shown).
     pub fn keep(&mut self, list: &[PathBuf]) {
         self.marked.retain(|m| list.contains(m));

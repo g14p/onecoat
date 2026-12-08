@@ -1,0 +1,285 @@
+//! The notes list's order and subnotes (INTENTIONS 66): as made by default; as dragged and
+//! indented once that is done, kept in `.onecoat/note-display-order.json` at the vault's top.
+
+use onecoat_viewer::library::{created_in, scan, NoteRef};
+use onecoat_viewer::noteorder::{subtree, DisplayOrder, Features, Shown, DIR_NAME, FILE_NAME};
+use std::path::{Path, PathBuf};
+
+const NOW: i64 = 1_800_000_000_000;
+const DAY: i64 = 24 * 3600 * 1000;
+
+/// Notes as a scan gives them: [name, created] in the order made.
+fn notes(list: &[(&str, Option<i64>)]) -> Vec<NoteRef> {
+    list.iter().enumerate().map(|(k, (t, c))| NoteRef { title: t.to_string(), path: PathBuf::from(format!("/v/F/{t}.xnote")), created: c.unwrap_or(k as i64), born: *c }).collect()
+}
+
+fn abc() -> Vec<NoteRef> {
+    notes(&[("A", Some(1)), ("B", Some(2)), ("C", Some(3)), ("D", Some(4))])
+}
+
+/// The rows as "title/level", hidden ones in brackets.
+fn show(o: &DisplayOrder, n: &[NoteRef], f: Features) -> Vec<String> {
+    o.arrange("F", n, f).iter().map(|s| {
+        let t = format!("{}{}", n[s.note].title, if s.level > 0 { format!("/{}", s.level) } else { String::new() });
+        if s.hidden { format!("({t})") } else { t }
+    }).collect()
+}
+
+fn all(o: &DisplayOrder, n: &[NoteRef]) -> Vec<String> {
+    show(o, n, Features::ALL)
+}
+
+#[test]
+fn without_an_order_notes_are_listed_as_made_on_one_level() {
+    let o = DisplayOrder::default();
+    assert_eq!(all(&o, &abc()), ["A", "B", "C", "D"]);
+}
+
+#[test]
+fn dragging_moves_a_note_and_the_order_stays() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    assert!(o.drag("F", &n, Features::ALL, 3, 0, NOW), "D to the top");
+    assert_eq!(all(&o, &n), ["D", "A", "B", "C"]);
+    assert!(o.drag("F", &n, Features::ALL, 0, 4, NOW), "and to the end");
+    assert_eq!(all(&o, &n), ["A", "B", "C", "D"]);
+    assert!(o.drag("F", &n, Features::ALL, 0, 2, NOW), "A below B");
+    assert_eq!(all(&o, &n), ["B", "A", "C", "D"]);
+    assert!(!o.drag("F", &n, Features::ALL, 1, 1, NOW), "onto itself: nothing");
+    assert!(!o.drag("F", &n, Features::ALL, 1, 2, NOW), "just below itself: nothing");
+    assert!(!o.drag("F", &n, Features::ALL, 9, 0, NOW), "no such row: nothing");
+}
+
+#[test]
+fn switched_off_the_order_shows_as_made_but_is_kept() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.drag("F", &n, Features::ALL, 3, 0, NOW);
+    o.indent("F", &n, true, &[1], true, NOW);
+    assert_eq!(show(&o, &n, Features { order: false, subnotes: false }), ["A", "B", "C", "D"]);
+    assert_eq!(show(&o, &n, Features { order: true, subnotes: false }), ["D", "A", "B", "C"], "subnotes off: one level");
+    assert_eq!(all(&o, &n), ["D", "A/1", "B", "C"], "on again: as it was");
+}
+
+#[test]
+fn tab_makes_subnotes_and_they_belong_to_the_note_above_with_a_lower_level() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    assert!(!o.indent("F", &n, true, &[0], true, NOW), "the first note cannot be a subnote");
+    assert!(o.indent("F", &n, true, &[1], true, NOW));
+    assert_eq!(all(&o, &n), ["A", "B/1", "C", "D"]);
+    assert!(o.indent("F", &n, true, &[2], true, NOW));
+    assert!(o.indent("F", &n, true, &[2], true, NOW));
+    assert_eq!(all(&o, &n), ["A", "B/1", "C/2", "D"], "C is B's subnote");
+    assert!(!o.indent("F", &n, true, &[2], true, NOW), "two levels at most");
+    o.indent("F", &n, true, &[3], true, NOW);
+    assert_eq!(all(&o, &n), ["A", "B/1", "C/2", "D/1"], "one level under C's: D belongs to A");
+    let rows = o.arrange("F", &n, Features::ALL);
+    assert_eq!(subtree(&rows, 0), 1..4, "A's subnotes: B, C, D");
+    assert_eq!(subtree(&rows, 1), 2..3, "B's: C");
+    assert!(rows[0].parent && rows[1].parent && !rows[2].parent);
+    assert!(o.indent("F", &n, true, &[1], false, NOW), "Shift+Tab");
+    assert_eq!(all(&o, &n), ["A", "B", "C/1", "D/1"], "C stays B's subnote, a level higher");
+    assert!(o.indent("F", &n, true, &[2, 3], false, NOW), "several at once");
+    assert_eq!(all(&o, &n), ["A", "B", "C", "D"]);
+}
+
+#[test]
+fn a_note_and_its_subnotes_fold_away_and_move_together() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.indent("F", &n, true, &[1, 2], true, NOW);
+    assert_eq!(all(&o, &n), ["A", "B/1", "C/1", "D"]);
+    assert!(o.toggle_collapsed("F", &n, true, 0, NOW));
+    assert_eq!(all(&o, &n), ["A", "(B/1)", "(C/1)", "D"]);
+    assert!(!o.toggle_collapsed("F", &n, true, 3, NOW), "D has no subnotes");
+    assert!(o.drag("F", &n, Features::ALL, 0, 4, NOW), "A dragged below D");
+    assert_eq!(all(&o, &n), ["D", "A", "(B/1)", "(C/1)"], "its subnotes came along, still folded");
+    o.toggle_collapsed("F", &n, true, 1, NOW);
+    assert_eq!(all(&o, &n), ["D", "A", "B/1", "C/1"]);
+    assert!(!o.drag("F", &n, Features::ALL, 1, 3, NOW), "into its own subnotes: nothing");
+    // With subnotes off, a drag moves the note alone; its subnotes go to the note above.
+    assert!(o.drag("F", &n, Features { order: true, subnotes: false }, 1, 0, NOW));
+    assert_eq!(all(&o, &n), ["A", "D", "B/1", "C/1"]);
+}
+
+#[test]
+fn a_folded_note_shows_none_of_its_subnotes_until_unfolded() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.indent("F", &n, true, &[1], true, NOW);
+    o.indent("F", &n, true, &[2], true, NOW);
+    o.indent("F", &n, true, &[2], true, NOW);
+    o.toggle_collapsed("F", &n, true, 1, NOW);
+    assert_eq!(all(&o, &n), ["A", "B/1", "(C/2)", "D"]);
+    o.toggle_collapsed("F", &n, true, 0, NOW);
+    assert_eq!(all(&o, &n), ["A", "(B/1)", "(C/2)", "D"]);
+    o.toggle_collapsed("F", &n, true, 0, NOW);
+    assert_eq!(all(&o, &n), ["A", "B/1", "(C/2)", "D"], "B is still folded");
+}
+
+#[test]
+fn new_notes_come_last_and_a_deleted_one_leaves_no_gap() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.drag("F", &n, Features::ALL, 3, 0, NOW);
+    let more = notes(&[("A", Some(1)), ("B", Some(2)), ("C", Some(3)), ("D", Some(4)), ("E", Some(5))]);
+    assert_eq!(all(&o, &more), ["D", "A", "B", "C", "E"]);
+    let fewer = notes(&[("A", Some(1)), ("C", Some(3)), ("D", Some(4))]);
+    assert_eq!(all(&o, &fewer), ["D", "A", "C"]);
+}
+
+#[test]
+fn a_deleted_note_brought_back_returns_to_its_place() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.drag("F", &n, Features::ALL, 3, 0, NOW);
+    o.indent("F", &n, true, &[2], true, NOW);
+    assert_eq!(all(&o, &n), ["D", "A", "B/1", "C"]);
+    let without_b = notes(&[("A", Some(1)), ("C", Some(3)), ("D", Some(4))]);
+    assert!(o.tidy("F", &without_b, NOW), "B noted as gone");
+    assert!(!o.tidy("F", &without_b, NOW + 1), "nothing new");
+    assert_eq!(all(&o, &without_b), ["D", "A", "C"]);
+    assert_eq!(all(&o, &n), ["D", "A", "B/1", "C"], "undo of the delete: B is back where it was");
+    o.tidy("F", &without_b, NOW + 40 * DAY);
+    assert_eq!(all(&o, &n), ["D", "A", "C", "B"], "gone for more than 30 days: forgotten");
+}
+
+#[test]
+fn a_new_note_with_a_deleted_notes_name_does_not_take_its_place() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.drag("F", &n, Features::ALL, 3, 0, NOW);
+    o.indent("F", &n, true, &[2], true, NOW);
+    o.toggle_collapsed("F", &n, true, 1, NOW);
+    // B deleted; later a new note is called "B" (made later: another time).
+    let new_b = notes(&[("A", Some(1)), ("C", Some(3)), ("D", Some(4)), ("B", Some(99))]);
+    o.tidy("F", &notes(&[("A", Some(1)), ("C", Some(3)), ("D", Some(4))]), NOW);
+    assert_eq!(all(&o, &new_b), ["D", "A", "C", "B"], "the new B is new: last, not a subnote");
+    // Renamed to a gone note's name: the same.
+    let c_now_b = notes(&[("A", Some(1)), ("B", Some(3)), ("D", Some(4))]);
+    assert_eq!(all(&o, &c_now_b), ["D", "A", "B"], "C renamed to B keeps C's place");
+}
+
+#[test]
+fn a_note_renamed_anywhere_keeps_its_place() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.drag("F", &n, Features::ALL, 3, 0, NOW);
+    o.indent("F", &n, true, &[2], true, NOW);
+    let renamed = notes(&[("A", Some(1)), ("Bee", Some(2)), ("C", Some(3)), ("D", Some(4))]);
+    assert_eq!(all(&o, &renamed), ["D", "A", "Bee/1", "C"], "found by its created time");
+    assert!(o.tidy("F", &renamed, NOW));
+    assert_eq!(all(&o, &renamed), ["D", "A", "Bee/1", "C"]);
+    // Two notes renamed so they swap names: each keeps its own place.
+    let swapped = notes(&[("C", Some(1)), ("Bee", Some(2)), ("A", Some(3)), ("D", Some(4))]);
+    assert_eq!(all(&o, &swapped), ["D", "C", "Bee/1", "A"]);
+}
+
+#[test]
+fn notes_without_a_created_time_go_by_name_and_follow_renames_made_here() {
+    let n = notes(&[("A", None), ("B", None), ("C", None)]);
+    let mut o = DisplayOrder::default();
+    o.drag("F", &n, Features::ALL, 2, 0, NOW);
+    assert_eq!(all(&o, &n), ["C", "A", "B"]);
+    o.renamed("F", "A.xnote", "Ay.xnote");
+    let n2 = notes(&[("Ay", None), ("B", None), ("C", None)]);
+    assert_eq!(all(&o, &n2), ["C", "Ay", "B"]);
+}
+
+#[test]
+fn a_renamed_folder_keeps_its_notes_order() {
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.drag("F", &n, Features::ALL, 3, 0, NOW);
+    o.drag("F/Sub", &n, Features::ALL, 2, 0, NOW);
+    o.folder_renamed("F", "G");
+    assert_eq!(o.arrange("G", &n, Features::ALL).iter().map(|s| n[s.note].title.clone()).collect::<Vec<_>>(), ["D", "A", "B", "C"]);
+    assert_eq!(o.arrange("G/Sub", &n, Features::ALL)[0].note, 2);
+    assert_eq!(all(&o, &n), ["A", "B", "C", "D"], "nothing left under the old name");
+}
+
+#[test]
+fn copies_with_the_same_time_are_told_apart_by_name() {
+    let n = notes(&[("A", Some(1)), ("A copy", Some(1)), ("B", Some(2))]);
+    let mut o = DisplayOrder::default();
+    o.drag("F", &n, Features::ALL, 2, 0, NOW);
+    o.indent("F", &n, true, &[2], true, NOW);
+    assert_eq!(all(&o, &n), ["B", "A", "A copy/1"]);
+}
+
+#[test]
+fn levels_are_kept_sound_whatever_the_file_says() {
+    let n = abc();
+    let v = serde_json::json!({"folders": {"F": {"notes": [
+        {"file": "B.xnote", "created": 2, "level": 2},
+        {"file": "A.xnote", "created": 1, "level": 7},
+        {"file": "../x.xnote", "level": 1},
+        {"file": 5},
+        {"level": 1}
+    ]}}});
+    let o = DisplayOrder::from_json(&v);
+    assert_eq!(all(&o, &n), ["B", "A/1", "C", "D"], "the first on top, none deeper than one under the one above");
+    assert_eq!(DisplayOrder::from_json(&serde_json::json!("nonsense")), DisplayOrder::default());
+}
+
+#[test]
+fn the_file_is_at_the_vaults_top_and_holds_only_the_display() {
+    let root = std::env::temp_dir().join(format!("onecoat-display-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("Work")).unwrap();
+    let n = abc();
+    let mut o = DisplayOrder::default();
+    o.drag(&DisplayOrder::key(&root, &root.join("Work")), &n, Features::ALL, 3, 0, NOW);
+    o.save(&root).unwrap();
+    let file = root.join(DIR_NAME).join(FILE_NAME);
+    assert_eq!(DisplayOrder::file(&root), file);
+    assert!(file.is_file(), "{}", file.display());
+    assert_eq!(DisplayOrder::load(&root), o, "read back as written");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\"Work\"") && text.contains("D.xnote"));
+    for word in ["items", "pages", "text", "strokes"] {
+        assert!(!text.contains(&format!("\"{word}\"")), "no note content ({word})");
+    }
+    assert_eq!(DisplayOrder::key(&root, &root), "");
+    assert_eq!(DisplayOrder::key(&root, &root.join("Work").join("Deep")), "Work/Deep");
+    std::fs::write(&file, "{ broken").unwrap();
+    assert_eq!(DisplayOrder::load(&root), DisplayOrder::default(), "a broken file: notes as made");
+    // The hidden folder is no folder of the vault.
+    let lib = scan(&root);
+    assert!(lib.children.iter().all(|c| c.name != DIR_NAME));
+}
+
+#[test]
+fn the_created_time_is_read_from_the_manifests_start() {
+    assert_eq!(created_in(r#"{"format":"xnote","created":"1970-01-01T00:00:01Z","pages":[]}"#), Some(1000));
+    assert_eq!(created_in(r#"{"created" : "1970-01-01T00:00:02.5Z"}"#), Some(2500));
+    assert_eq!(created_in(r#"{"format":"xnote","pages":[]}"#), None);
+    assert_eq!(created_in(r#"{"created":"yesterday"}"#), None);
+    assert_eq!(created_in(r#"{"created":"#), None, "cut off: nothing, no panic");
+}
+
+#[test]
+fn scanned_notes_are_listed_as_made_not_by_name() {
+    use std::io::Write;
+    let d = std::env::temp_dir().join(format!("onecoat-made-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let note = |title: &str, created: &str| {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(d.join(format!("{title}.xnote"))).unwrap());
+        z.start_file("manifest.json", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(format!(r#"{{"format":"xnote","writer":"xnotes","created":"{created}","pages":[]}}"#).as_bytes()).unwrap();
+        z.finish().unwrap();
+    };
+    note("Zebra", "2026-01-01T10:00:00Z");
+    note("Apple", "2026-03-01T10:00:00Z");
+    note("Mango", "2026-02-01T10:00:00.123Z");
+    std::fs::write(d.join("Broken.xnote"), b"not a zip").unwrap();
+    let lib = scan(&d);
+    let t: Vec<&str> = lib.notes.iter().map(|n| n.title.as_str()).collect();
+    assert_eq!(t, ["Zebra", "Mango", "Apple", "Broken"], "the broken one goes by its file's time (now)");
+    assert_eq!(lib.notes[0].born, Some(1_767_261_600_000));
+    assert_eq!(lib.notes[3].born, None);
+    let _ = Path::new("");
+    let _: Option<Shown> = None;
+}

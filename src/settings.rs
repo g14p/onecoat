@@ -366,6 +366,10 @@ pub struct Settings {
     pub vim_editing: bool,
     /// Vim keys on the page, not typing: h j k l (J and K page by page) and / ([Action::is_vim]).
     pub vim_paging: bool,
+    /// The notes list in the order notes were dragged into (else: as made), and with subnotes
+    /// (INTENTIONS 66). Off by default; the Winlover's preset turns both on.
+    pub note_order: bool,
+    pub subnotes: bool,
     keys: BTreeMap<Action, Binding>,
 }
 
@@ -386,6 +390,8 @@ impl Default for Settings {
             tutorial: None,
             vim_editing: false,
             vim_paging: true,
+            note_order: false,
+            subnotes: false,
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
     }
@@ -453,6 +459,8 @@ impl Settings {
             "tutorial": self.tutorial.as_ref().map(|(p, n)| json!({"profile": p, "step": n})),
             "vim_editing": self.vim_editing,
             "vim_paging": self.vim_paging,
+            "note_order": self.note_order,
+            "subnotes": self.subnotes,
             "shortcuts": keys,
         })
     }
@@ -481,6 +489,12 @@ impl Settings {
         }
         if let Some(b) = v.get("vim_paging").and_then(Value::as_bool) {
             s.vim_paging = b;
+        }
+        if let Some(b) = v.get("note_order").and_then(Value::as_bool) {
+            s.note_order = b;
+        }
+        if let Some(b) = v.get("subnotes").and_then(Value::as_bool) {
+            s.subnotes = b;
         }
         s.profile = v.get("profile").and_then(Value::as_str).map(str::to_string);
         s.tutorial = v.get("tutorial").and_then(|t| Some((t.get("profile")?.as_str()?.to_string(), t.get("step")?.as_u64()? as usize)));
