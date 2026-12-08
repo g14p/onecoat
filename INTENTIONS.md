@@ -1955,3 +1955,13 @@ the direction, not current work.
     strip under these buttons is gone: the icon shows the colour.
   - What we think: the files cost about 10 KB in all; they make the look of OneCoat easy to
     find and change without Rust, which helps artists and new contributors.
+
+## 90. The magnifier searches the whole vault (Dec 8)
+
+- **Request** (Dec 8): "the search button on the left should per default btw search in all
+  folders of a vault not just in the selected one".
+- **Change (awaiting the owner's test)**: the magnifier in the rail (and its shortcut) searches
+  every folder of the vault. Below the field a tick box "Only in "<folder>"" narrows it to the
+  folder chosen when the search opened (shown only when that is not the vault's top). A match in
+  a note's text or PDF names its folder beside the place ("Work · PDF page 2").
+  (`finder::scope_for`, tested; checked live.)

@@ -364,3 +364,9 @@ impl Finder {
         self.version.load(Ordering::SeqCst)
     }
 }
+
+/// Where the magnifier searches: the whole vault [root], or only the folder chosen [folder] when
+/// that is asked for (INTENTIONS 90).
+pub fn scope_for(root: &Path, folder: &Path, only_here: bool) -> PathBuf {
+    if only_here { folder } else { root }.to_path_buf()
+}

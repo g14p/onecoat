@@ -168,3 +168,19 @@ fn a_pdf_note_added_later_is_found_after_the_next_update() {
     let doc = docs.iter().find(|x| x.path.ends_with("Imported.xnote")).expect("indexed");
     assert!(!doc.pdf.is_empty(), "its PDF text was read");
 }
+
+/// The magnifier searches the whole vault unless "only in this folder" is ticked (INTENTIONS 90).
+#[test]
+fn the_search_covers_the_whole_vault_by_default() {
+    use onecoat_viewer::finder::scope_for;
+    let (root, folder) = (Path::new("/v"), Path::new("/v/Work"));
+    assert_eq!(scope_for(root, folder, false), root);
+    assert_eq!(scope_for(root, folder, true), folder);
+    let d = library("vault");
+    let mut idx = Index::default();
+    idx.refresh(&d);
+    let docs = idx.docs();
+    let from_top = search(&docs, &scope_for(&d, &d.join("Work"), false), "vermieter", 50);
+    assert_eq!(titles(&from_top), ["Groceries"], "found outside the folder chosen");
+    assert!(search(&docs, &scope_for(&d, &d.join("Work"), true), "vermieter", 50).is_empty());
+}

@@ -536,8 +536,11 @@ struct Search {
 struct Find {
     text: String,
     focus: bool,
-    /// Where the search looks: the folder chosen when it opened.
+    /// Where the search looks: the whole vault, or [here] when only that is asked for.
     scope: PathBuf,
+    /// The folder chosen when the search opened.
+    here: PathBuf,
+    only_here: bool,
     hits: Vec<crate::finder::Hit>,
     /// What [hits] were found for: the text and the index's version.
     found_for: Option<(String, usize)>,
@@ -5441,12 +5444,13 @@ impl App {
         }
     }
 
-    /// The magnifier in the rail: find notes in the folder chosen.
+    /// The magnifier in the rail: find notes in the whole vault (INTENTIONS 90).
     fn open_find(&mut self) {
         match &mut self.find {
             Some(f) => f.focus = true,
             None => {
-                self.find = Some(Find { text: String::new(), focus: true, scope: self.target_folder(), hits: vec![], found_for: None });
+                let here = self.target_folder();
+                self.find = Some(Find { text: String::new(), focus: true, scope: crate::finder::scope_for(&self.root, &here, false), here, only_here: false, hits: vec![], found_for: None });
                 self.finder.update(&self.root);
             }
         }
@@ -5485,6 +5489,8 @@ impl App {
         let hint = format!("{} {scope_name}", self.tr("Search in", "Suchen in"));
         let (in_name, in_pdf) = (self.tr("name", "Name"), self.tr("PDF page", "PDF-Seite"));
         let (one, many) = (self.tr("note", "Notiz"), self.tr("notes", "Notizen"));
+        let only = self.tr("Only in", "Nur in");
+        let vault = self.root.clone();
         let mut open: Option<crate::finder::Hit> = None;
         let mut close = false;
         let Some(find) = self.find.as_mut() else { return };
@@ -5498,6 +5504,14 @@ impl App {
                     close = true;
                 } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     open = find.hits.first().cloned();
+                }
+            }
+            // The whole vault by default; a tick narrows it to the folder chosen.
+            if find.here != vault {
+                let name = find.here.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if ui.checkbox(&mut find.only_here, format!("{only} \"{name}\"")).changed() {
+                    find.scope = crate::finder::scope_for(&vault, &find.here, find.only_here);
+                    find.found_for = None;
                 }
             }
             let key = (find.text.clone(), version);
@@ -5529,6 +5543,13 @@ impl App {
                         crate::finder::Place::Name => in_name.to_string(),
                         crate::finder::Place::Text => "Text".to_string(),
                         crate::finder::Place::Pdf(n) => format!("{in_pdf} {}", n + 1),
+                    };
+                    // Which folder it is in, as the search spans the vault.
+                    let folder = h.path.parent().and_then(|d| d.strip_prefix(&vault).ok()).map(|r| r.to_string_lossy().into_owned()).filter(|r| !r.is_empty());
+                    // (A match in the name shows the folder below it already.)
+                    let place = match folder {
+                        Some(f) if h.place != crate::finder::Place::Name => format!("{f} · {place}"),
+                        _ => place,
                     };
                     p.text(rect.right_top() + Vec2::new(-8.0, 9.0), egui::Align2::RIGHT_TOP, place, FontId::proportional(11.0), ACCENT);
                     p.text(rect.min + Vec2::new(8.0, 28.0), egui::Align2::LEFT_TOP, &h.snippet, FontId::proportional(12.0), grey);
