@@ -362,7 +362,9 @@ pub struct App {
     reminder_shown: Option<Action>,
     reminder_checked: Option<Instant>,
     settings_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
-    export_dialog: Option<Receiver<Option<Result<PathBuf, String>>>>,
+    /// A message the user should see whatever the debug setting: what came of something they
+    /// asked for (a file written, and where).
+    notice: Option<Notice>,
     settings_open: bool,
     /// The help window (F1).
     help_open: bool,
@@ -487,6 +489,16 @@ struct Renaming {
 }
 
 /// Wait this long after the last edit before writing the note.
+/// How long a notice ([App::tell]) stays: long enough to read a path in peace.
+const NOTICE_TIME: Duration = Duration::from_secs(15);
+
+/// A notice at the bottom of the window.
+struct Notice {
+    text: String,
+    folder: Option<PathBuf>,
+    until: Instant,
+}
+
 const SAVE_DELAY: Duration = Duration::from_millis(800);
 
 /// What the system file dialog picked (none: cancelled or unavailable), and how long it was open.
@@ -651,7 +663,7 @@ impl App {
             reminder_shown: None,
             reminder_checked: None,
             settings_dialog: None,
-            export_dialog: None,
+            notice: None,
             settings_open: false,
             help_open: false,
             tabs: Vec::new(),
@@ -753,15 +765,16 @@ impl App {
     /// to ask, so the built-in browser opens instead; a dialog that comes back empty at once (the
     /// portal has no file chooser) is answered the same way, see [App::ui].
     fn ask(&mut self, note: bool) {
+        // Every file dialog starts in the home folder (INTENTIONS 68).
+        let start = crate::platform::dialog_start(crate::platform::home(), &self.root);
         if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
-            self.browser = Some(Browser::at(self.root.clone()));
+            self.browser = Some(Browser::at(start));
             return;
         }
         if debug() {
             eprintln!("onecoat: asking the desktop for a {} (DBUS_SESSION_BUS_ADDRESS is set)", if note { "note" } else { "folder" });
         }
         let (tx, rx) = channel();
-        let start = self.root.clone();
         std::thread::spawn(move || {
             let t = Instant::now();
             let d = rfd::FileDialog::new().set_directory(start);
@@ -1045,6 +1058,45 @@ impl App {
         self.after_sync(outcome);
     }
 
+    /// Show [text] at the bottom of the window for a while; with [folder], a button opens it.
+    fn tell(&mut self, text: String, folder: Option<PathBuf>) {
+        self.notice = Some(Notice { text, folder, until: Instant::now() + NOTICE_TIME });
+    }
+
+    /// The notice [tell] gave, at the bottom of the window, until its time is up or it is closed.
+    fn notice_box(&mut self, ctx: &egui::Context) {
+        let Some(n) = self.notice.as_ref() else { return };
+        let left = n.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            self.notice = None;
+            return;
+        }
+        ctx.request_repaint_after(left);
+        let (text, folder) = (n.text.clone(), n.folder.clone());
+        let open = self.tr("Open folder", "Ordner öffnen").to_string();
+        let mut close = false;
+        egui::Area::new(egui::Id::unique("onecoat-notice")).anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -28.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+                ui.set_max_width(560.0);
+                ui.add(egui::Label::new(egui::RichText::new(text).size(15.0).color(Color32::from_gray(30))).wrap());
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if let Some(f) = &folder {
+                        if ui.button(&open).clicked() {
+                            ctx.open_url(egui::OpenUrl::new_tab(crate::platform::file_url(f)));
+                        }
+                    }
+                    if ui.button(self.tr("Close", "Schließen")).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+        if close {
+            self.notice = None;
+        }
+    }
+
     /// The sync notices of the open note (what a merge did) go into the status line.
     fn show_notices(&mut self) {
         let Some(shown) = self.open.as_mut() else { return };
@@ -1272,7 +1324,7 @@ impl eframe::App for App {
                 Ok((None, took)) if took < Duration::from_millis(700) => {
                     self.dialog = None;
                     self.status = "The desktop file dialog is not available (xdg-desktop-portal has no file chooser here), so the built-in browser opened.".into();
-                    self.browser = Some(Browser::at(self.root.clone()));
+                    self.browser = Some(Browser::at(crate::platform::dialog_start(crate::platform::home(), &self.root)));
                 }
                 Ok((None, _)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.dialog = None; // cancelled
@@ -1350,6 +1402,7 @@ impl eframe::App for App {
         self.browser_window(ctx);
         self.settings_window(ctx);
         self.help_window(ctx);
+        self.notice_box(ctx);
         self.customize_window(ctx);
         self.reminder(ctx);
         self.pending_dialog(ctx);
@@ -1398,7 +1451,7 @@ impl App {
                     }
                     if ui.button("Browse for a vault or note…").on_hover_text("The built-in browser (works without a desktop file dialog, e.g. in Docker)").clicked() {
                         ui.close();
-                        self.browser = Some(Browser::at(self.root.clone()));
+                        self.browser = Some(Browser::at(crate::platform::dialog_start(crate::platform::home(), &self.root)));
                     }
                     let recent: Vec<PathBuf> = self.recent.folders.iter().filter(|f| f.is_dir() && **f != self.root).cloned().collect();
                     ui.add_enabled_ui(!recent.is_empty(), |ui| {
@@ -3348,6 +3401,8 @@ impl App {
     /// The desktop's file dialog for one file of kind [pick], on a thread; without one, the
     /// built-in browser. The answer comes back with how long it took (see [App::dialog_answer]).
     fn file_dialog(&mut self, start: PathBuf, title: &'static str, filter: &'static str, pick: Pick) -> Option<Receiver<(Option<PathBuf>, Duration)>> {
+        // In the home folder, whatever is picked (INTENTIONS 68); [start] without one.
+        let start = crate::platform::dialog_start(crate::platform::home(), &start);
         if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
             self.browser = Some(Browser::picking(start, pick));
             return None;
@@ -3376,10 +3431,7 @@ impl App {
                 Some(Some(p))
             }
             Ok((None, took)) if took < Duration::from_millis(700) => {
-                let start = match pick {
-                    Pick::Pdf => crate::editor::pdf_dialog_start(std::env::var_os("HOME").map(PathBuf::from), &self.target_folder()),
-                    _ => self.target_folder(),
-                };
+                let start = crate::platform::dialog_start(crate::platform::home(), &self.target_folder());
                 self.browser = Some(Browser::picking(start, pick));
                 self.status.clear();
                 Some(None)

@@ -30,3 +30,12 @@ fn odd_characters_do_not_break_it() {
     let doc = PdfDoc::open(cheat_sheet("x", &rows)).unwrap();
     assert!(doc.page_text(0).text.contains("a (b) \\ c"));
 }
+
+#[test]
+fn the_sheet_asks_to_be_printed_when_opened() {
+    let bytes = cheat_sheet("T", &[("a".to_string(), "b".to_string())]);
+    let s = String::from_utf8_lossy(&bytes);
+    assert!(s.contains("/OpenAction") && s.contains("this.print"), "browsers' PDF viewers open the print dialog");
+    let doc = PdfDoc::open(bytes).expect("still a readable PDF");
+    assert_eq!(doc.page_count(), 1);
+}

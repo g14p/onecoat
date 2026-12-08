@@ -436,40 +436,54 @@ impl App {
             .collect();
         let title = if de { "Meine Tastenkürzel in OneCoat" } else { "My OneCoat shortcuts" };
         let pdf = crate::shortcutpdf::cheat_sheet(title, &rows);
-        let Some(path) = Settings::default_file().map(|f| f.with_file_name(if de { "Tastenkuerzel.pdf" } else { "shortcuts.pdf" })) else { return };
-        let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, pdf));
+        // Into Downloads, where people look for what they saved; an older sheet is not
+        // written over ("… 2.pdf").
+        let Some(dir) = crate::platform::downloads().or_else(|| Settings::default_file().and_then(|f| f.parent().map(Path::to_path_buf))) else { return };
+        let path = dir.join(crate::create::free_name(&dir, if de { "OneCoat Tastenkürzel" } else { "OneCoat shortcuts" }, ".pdf"));
+        let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, pdf));
         match written {
             Ok(()) => {
-                ctx.open_url(egui::OpenUrl::new_tab(format!("file://{}", path.display())));
-                self.status = format!("{} {}", self.tr("Shortcuts written to", "Tastenkürzel gespeichert unter"), path.display());
+                // In the default browser, which opens the print dialog (the sheet asks for it);
+                // without one found, whatever opens PDFs here.
+                let shown_in = match crate::platform::open_in_browser(&path) {
+                    Ok(name) => name,
+                    Err(e) => {
+                        if debug() {
+                            eprintln!("onecoat: shortcut sheet: {e}; opening it the usual way");
+                        }
+                        ctx.open_url(egui::OpenUrl::new_tab(crate::platform::file_url(&path)));
+                        self.tr("the PDF viewer", "dem PDF-Programm").to_string()
+                    }
+                };
+                // Firefox opens the print dialog by itself; Chrome and its kin do not for a file.
+                let text = if de {
+                    format!("Tastenkürzel gespeichert unter {}, geöffnet in {shown_in}. Geht der Druckdialog nicht von selbst auf: Strg + P drücken.", crate::platform::shown_path(&path, crate::platform::home().as_deref()))
+                } else {
+                    format!("Shortcuts saved to {}, opened in {shown_in}. If the print dialog does not open by itself, press Ctrl+P.", crate::platform::shown_path(&path, crate::platform::home().as_deref()))
+                };
+                self.tell(text, Some(dir));
             }
-            Err(e) => self.status = format!("Cannot write {}: {e}", path.display()),
+            Err(e) => self.tell(format!("{} {}: {e}", self.tr("Cannot write", "Konnte nicht speichern:"), crate::platform::shown_path(&path, crate::platform::home().as_deref())), None),
         }
     }
 
-    /// settings.json to a file of one's choice (the desktop's save dialog; without one, the home folder).
+    /// settings.json into Downloads ("onecoat-settings.json", "… 2.json" beside an older one),
+    /// and a notice says where.
     pub(super) fn export_settings(&mut self) {
         let json = serde_json::to_vec_pretty(&self.settings.to_json()).unwrap_or_default();
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| self.root.clone());
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || std::env::var_os("ONECOAT_NO_PORTAL").is_some() {
-            let path = home.join(crate::create::free_name(&home, "onecoat-settings", ".json"));
-            self.status = match std::fs::write(&path, &json) {
-                Ok(()) => format!("{} {}", self.tr("Settings exported to", "Einstellungen exportiert nach"), path.display()),
-                Err(e) => format!("Cannot write {}: {e}", path.display()),
-            };
+        let Some(dir) = crate::platform::downloads() else {
+            self.tell(self.tr("Cannot export the settings: no home folder", "Einstellungen nicht exportiert: kein Home-Ordner").into(), None);
             return;
+        };
+        let path = dir.join(crate::create::free_name(&dir, "onecoat-settings", ".json"));
+        match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &json)) {
+            Ok(()) => self.tell(format!("{} {}", self.tr("Settings exported to", "Einstellungen exportiert nach"), crate::platform::shown_path(&path, crate::platform::home().as_deref())), Some(dir)),
+            Err(e) => self.tell(format!("{} {}: {e}", self.tr("Cannot write", "Konnte nicht speichern:"), crate::platform::shown_path(&path, crate::platform::home().as_deref())), None),
         }
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let p = rfd::FileDialog::new().set_directory(home).set_file_name("onecoat-settings.json").add_filter("JSON", &["json"]).save_file();
-            let result = p.map(|p| std::fs::write(&p, &json).map(|_| p).map_err(|e| e.to_string()));
-            let _ = tx.send(result);
-        });
-        self.export_dialog = Some(rx);
     }
 
     pub(super) fn ask_import_settings(&mut self) {
-        let start = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| self.root.clone());
+        let start = crate::platform::home().unwrap_or_else(|| self.root.clone());
         let title = self.tr("Import settings", "Einstellungen importieren");
         self.settings_dialog = self.file_dialog(start, title, "JSON", Pick::Settings);
     }
@@ -482,13 +496,13 @@ impl App {
                 self.settings = Settings::from_json(&v);
                 self.save_settings();
                 self.apply_settings();
-                self.status = format!("{} {}", self.tr("Settings imported from", "Einstellungen importiert aus"), path.display());
+                self.tell(format!("{} {}", self.tr("Settings imported from", "Einstellungen importiert aus"), crate::platform::shown_path(&path, crate::platform::home().as_deref())), None);
                 if let Some(c) = self.customize.as_mut() {
                     c.wizard = Wizard::new();
                     c.wizard.stage = Stage::Done;
                 }
             }
-            Err(e) => self.status = format!("{} {}: {e}", self.tr("Cannot import", "Kann nicht importieren:"), path.display()),
+            Err(e) => self.tell(format!("{} {}: {e}", self.tr("Cannot import", "Kann nicht importieren:"), crate::platform::shown_path(&path, crate::platform::home().as_deref())), None),
         }
     }
 
@@ -499,17 +513,6 @@ impl App {
                 None => self.settings_dialog = Some(rx),
                 Some(Some(p)) => self.import_settings(&p),
                 Some(None) => {}
-            }
-        }
-        if let Some(rx) = self.export_dialog.take() {
-            match rx.try_recv() {
-                Ok(Some(Ok(p))) => self.status = format!("{} {}", self.tr("Settings exported to", "Einstellungen exportiert nach"), p.display()),
-                Ok(Some(Err(e))) => self.status = format!("Cannot export the settings: {e}"),
-                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    self.export_dialog = Some(rx);
-                    ctx.request_repaint_after(Duration::from_millis(100));
-                }
             }
         }
     }

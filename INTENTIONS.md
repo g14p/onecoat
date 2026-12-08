@@ -1521,3 +1521,34 @@ the direction, not current work.
 - **Change (awaiting the owner's test)**: the purple bar at the left of the shown note's row is
   gone. Picked notes are grey `#dedcda` (`#d2d0ce` while the list has the keyboard); the shown
   note, when not picked, `#e6e4e2`.
+
+## 68. Printing the shortcuts, exporting settings, file dialogs at home (Dec 8)
+
+- **Request** (Dec 8): "Shortcuts ausdrücken should be storing the PDF under Downloads and then
+  focus the default Browser and open the PDF in the default browser and open the print
+  dialog". On Safari: only Linux for now, "but in future we may also support mac and windows.
+  Keep that in mind when developing functions and handling paths maybe to keep a list of things
+  that need change once we support other platforms." Then: "einstellungen exportieren doesnt
+  do anything rn btw it seems. At least no message or anything where the file was created. It
+  would be nice if it stores it in Downlaods folder and says so." And: "whenever the file
+  selection dialogue is called f.e. for selecting a vault or for for importing settings the
+  default folder should be the home folder."
+- **Change (awaiting the owner's test)**:
+  - Everything that depends on the operating system goes into `src/platform.rs`;
+    `PLATFORMS.md` lists it and every other Linux-only place, with what macOS and Windows need.
+  - **Print shortcuts**: the PDF goes into Downloads (the folder `user-dirs.dirs` names, else
+    `~/Downloads`) as "OneCoat Tastenkürzel.pdf" / "OneCoat shortcuts.pdf" ("… 2.pdf" next to an
+    older one), and opens in the default web browser (the `https` handler's desktop entry),
+    which comes to the front. The PDF asks to be printed when opened (`/OpenAction` with
+    `this.print(…)`): Firefox opens the print dialog by itself (checked with Firefox 161);
+    Chrome/Chromium show the PDF but do not run the request for a file, so the notice says to
+    press Ctrl+P. No browser found: the PDF opens as before.
+  - **Export settings**: no dialog any more; `onecoat-settings.json` ("… 2.json" next to an
+    older one) goes into Downloads.
+  - **Notices**: the status line only shows in debug mode, which is why export looked like it
+    did nothing. What comes of something asked for (exported, imported, printed, and errors of
+    those) is now shown in a box at the bottom of the window, whatever the debug setting, for
+    15 s, with "Open folder" and "Close"; paths under home read `~/…`.
+  - **File dialogs** (open vault, open note, import PDF, import settings, insert picture, and
+    the built-in browser) start in the home folder (`platform::dialog_start`).
+

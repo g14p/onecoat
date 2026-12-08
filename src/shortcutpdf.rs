@@ -9,6 +9,8 @@ const MARGIN: f32 = 56.0;
 const TITLE_PT: f32 = 22.0;
 const ROW_PT: f32 = 14.0;
 const ROW_GAP: f32 = 24.0;
+/// The script the sheet runs when opened: the print dialog, the page shrunk to fit if need be.
+const PRINT_ON_OPEN: &str = "this.print({bUI: true, bSilent: false, bShrinkToFit: true});";
 
 /// [c] in WinAnsi (Windows-1252); what it lacks prints as "?".
 fn win_ansi(c: char) -> u8 {
@@ -72,7 +74,12 @@ pub fn cheat_sheet(title: &str, rows: &[(String, String)]) -> Vec<u8> {
     // Objects: 1 catalog, 2 pages, 3 and 4 the fonts, then a page and its content per page.
     let mut objs: Vec<Vec<u8>> = vec![];
     let kids: Vec<String> = (0..pages.len()).map(|i| format!("{} 0 R", 5 + 2 * i)).collect();
-    objs.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+    // Opened in a browser (Firefox, Chrome and the like run a PDF's JavaScript), the sheet
+    // opens the print dialog at once; other viewers ignore it.
+    let mut catalog = b"<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS ".to_vec();
+    catalog.extend(literal(PRINT_ON_OPEN));
+    catalog.extend_from_slice(b" >> >>");
+    objs.push(catalog);
     objs.push(format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages.len()).into_bytes());
     objs.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_vec());
     objs.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".to_vec());

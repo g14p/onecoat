@@ -140,7 +140,7 @@ pub(crate) fn percent_decode(s: &str) -> String {
 /// Where the file dialog for importing a PDF opens (INTENTIONS 65): the computer's home folder
 /// ([home], `$HOME`), else [fallback] (the folder the note will go into).
 pub fn pdf_dialog_start(home: Option<std::path::PathBuf>, fallback: &std::path::Path) -> std::path::PathBuf {
-    home.filter(|h| h.is_dir()).unwrap_or_else(|| fallback.to_path_buf())
+    crate::platform::dialog_start(home, fallback)
 }
 
 /// Picture files the editor inserts (by extension).
