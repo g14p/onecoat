@@ -170,10 +170,33 @@ pub fn hit(items: &[Item], values: &[Value], p: P, tol: f64) -> Option<usize> {
 /// Smallest side an image can be resized to, in content px.
 const MIN_SIDE: f64 = 4.0;
 
-/// Box `[x, y, w, h]` with corner [corner] (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left)
-/// dragged to [to] and the opposite corner left in place. [keep_aspect]: the box keeps its shape,
-/// following whichever way the pointer pulls further.
+/// The eight handles of a picture's box [r] (x, y, w, h): its corners 0–3 clockwise from the top
+/// left, then the middles of its top (4), right (5), bottom (6) and left (7) edges.
+pub fn handles(r: [f64; 4]) -> [P; 8] {
+    let (x0, y0, x1, y1) = (r[0], r[1], r[0] + r[2], r[1] + r[3]);
+    let (mx, my) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [mx, y0], [x1, my], [mx, y1], [x0, my]]
+}
+
+/// Box `[x, y, w, h]` with handle [corner] (see [handles]) dragged to [to]. A corner (0–3) moves
+/// from the opposite corner left in place; [keep_aspect]: the box keeps its shape, following
+/// whichever way the pointer pulls further. An edge (4–7) moves only its side, stretching the
+/// picture one way.
 pub fn resize(r: [f64; 4], corner: usize, to: P, keep_aspect: bool) -> [f64; 4] {
+    // An edge handle (4–7) moves that one side: the other axis stays as it is.
+    match corner {
+        4 => {
+            let h = (r[1] + r[3] - to[1]).max(MIN_SIDE);
+            return [r[0], r[1] + r[3] - h, r[2], h];
+        }
+        5 => return [r[0], r[1], (to[0] - r[0]).max(MIN_SIDE), r[3]],
+        6 => return [r[0], r[1], r[2], (to[1] - r[1]).max(MIN_SIDE)],
+        7 => {
+            let w = (r[0] + r[2] - to[0]).max(MIN_SIDE);
+            return [r[0] + r[2] - w, r[1], w, r[3]];
+        }
+        _ => {}
+    }
     let fixed = match corner % 4 {
         0 => [r[0] + r[2], r[1] + r[3]],
         1 => [r[0], r[1] + r[3]],

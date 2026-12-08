@@ -266,6 +266,7 @@ what works is in the bar; text is formatted with a right-click while typing (see
 | **+ Add folder** (Ctrl+Shift+N) | A new folder in the vault (never inside another folder), its name ready to be typed. Subfolders made by other apps show indented, their colour mark tilted 30° and in the colour of the folder above |
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch). The pointer shows resize arrows over a selected picture's corner, a move cross over the selection |
+| Drag a picture's edge handle | Stretches it one way: the middle of the top or bottom edge changes only the height, the middle of the left or right edge only the width |
 | Right-click a picture (or a selection) | Copy picture (Ctrl+C), Cut picture (Ctrl+X), Delete. A copied picture goes to the system clipboard: Ctrl+V pastes it here or in other programs |
 | Delete / Backspace | Deletes the selection |
 | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z | Undo, redo (changes in the note, and deleting notes or folders) |

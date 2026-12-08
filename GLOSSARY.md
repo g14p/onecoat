@@ -50,6 +50,7 @@ is updated.
 | **PDF note** | A paged note made by importing a PDF: a page per PDF page, the PDF kept inside the note. | The PDF file itself. |
 | **template** | An `.xtemplate`: a page background (ruling, planner layout, cover) carried inside a note. | The built-in rulings (lines, dots, grid). |
 | **item** | One thing on a page or canvas: a stroke, text box, picture, shape, tape. | |
+| **handle** | One of the eight small white squares on a picture selected alone: the four corners resize it (keeping its shape unless Shift is held), the middles of the four edges stretch it one way (only wider or only taller). | |
 | **rail** | The narrow bar at the far left with the book icon (show/hide the lists) and the magnifier (find notes). | |
 | **finder** | The magnifier's search: notes in the chosen folder (or the whole vault) by name, text, or PDF text. | **search** (Ctrl+F / `/`): inside the open note. |
 | **Live / smart sync** | Saving each change at once and merging changes another device made to the same file. | **manual saving**: Ctrl+S only. |

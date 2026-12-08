@@ -96,6 +96,27 @@ fn dragging_an_image_corner_resizes_from_the_opposite_corner() {
 }
 
 #[test]
+fn an_image_has_eight_handles_and_the_edge_ones_stretch_one_way() {
+    use onecoat_viewer::select::{handles, resize};
+    let r = [100.0, 100.0, 400.0, 200.0];
+    // Corners 0–3 clockwise from the top left, then the middles of the top, right, bottom, left.
+    assert_eq!(
+        handles(r),
+        [[100.0, 100.0], [500.0, 100.0], [500.0, 300.0], [100.0, 300.0], [300.0, 100.0], [500.0, 200.0], [300.0, 300.0], [100.0, 200.0]]
+    );
+    // The right edge (5) changes the width alone, whatever the pointer's height, aspect or not.
+    assert_eq!(resize(r, 5, [700.0, 900.0], true), [100.0, 100.0, 600.0, 200.0]);
+    // The bottom edge (6): the height alone.
+    assert_eq!(resize(r, 6, [0.0, 250.0], true), [100.0, 100.0, 400.0, 150.0]);
+    // The top (4) and left (7) edges move that side; the opposite one stays.
+    assert_eq!(resize(r, 4, [300.0, 50.0], false), [100.0, 50.0, 400.0, 250.0]);
+    assert_eq!(resize(r, 7, [400.0, 0.0], false), [400.0, 100.0, 100.0, 200.0]);
+    // Past the opposite edge: never inside out, never thinner than a few px.
+    let out = resize(r, 7, [900.0, 200.0], false);
+    assert!(out[2] >= 4.0 && out[0] + out[2] == 500.0 && out[1] == 100.0 && out[3] == 200.0, "{out:?}");
+}
+
+#[test]
 fn a_pasted_image_gets_a_sensible_size_on_the_page() {
     use onecoat_viewer::select::place_image;
     // Small: its own pixels, centred where it is put.

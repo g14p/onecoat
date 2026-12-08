@@ -1694,3 +1694,16 @@ the direction, not current work.
   the pointer #F0F0F0, names #333333, the line between the lists (and menu separators) #E0E0E0.
   The colours are together as `LIST_*` in `src/app.rs`.
 
+## 75. A selected picture has eight handles and stretches one way (Dec 8)
+
+- **Request** (Dec 8): "also onenote makes selected images look like this allowing x and y scale
+  independently please add this to onecoat to" (a screenshot of OneNote's selected picture: a
+  dashed frame with eight small white squares)
+- **Change (awaiting the owner's test)**: a picture selected alone shows eight small white square
+  handles on its dashed frame: the four corners and the middles of the four edges
+  (`select::handles`, tested). An edge handle moves only its side, so the picture stretches
+  wider or taller alone (`select::resize` handles 4–7, tested). The corners work as before:
+  they keep the shape, and with Shift they stretch freely. The pointer shows up-down or
+  left-right arrows over an edge handle. Only the picture's box changes, as before, so the
+  format is not extended.
+

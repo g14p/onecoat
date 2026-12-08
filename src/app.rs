@@ -2573,7 +2573,7 @@ impl App {
             let pan = self.edit_input(&resp, ui);
             self.selection_menu(&resp);
             self.flow_menu(&resp);
-            // Over a selected picture's corner or while resizing it: the resize arrows; over the
+            // Over a selected picture's handle or while resizing it: the resize arrows; over the
             // selection or moving it: the move cross.
             let edit_cursor = match &self.gesture {
                 Some(Gesture::Resize { corner, .. }) => Some(Self::resize_cursor(*corner)),
@@ -4165,8 +4165,10 @@ fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &O
             let r = to(b).expand(4.0).translate(shift);
             dashed_rect(p, r, Stroke::new(1.2, ACCENT));
             if single_image(shown, sel).is_some() {
-                for c in [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()] {
-                    p.rect(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, Color32::WHITE, Stroke::new(1.2, ACCENT), StrokeKind::Middle);
+                // OneNote's eight small white squares: the corners and the middles of the edges.
+                for c in crate::select::handles([r.min.x as f64, r.min.y as f64, r.width() as f64, r.height() as f64]) {
+                    let c = Pos2::new(c[0] as f32, c[1] as f32);
+                    p.rect(Rect::from_center_size(c, Vec2::splat(HANDLE)), 1.0, Color32::WHITE, Stroke::new(1.2, ACCENT), StrokeKind::Middle);
                 }
             }
         }
@@ -4207,15 +4209,16 @@ fn single_image(shown: &Shown, sel: &Selection) -> Option<(usize, [f64; 4])> {
 }
 
 impl App {
-    /// The picture selected alone whose corner handle is under [at]: (item, corner 0–3 clockwise
-    /// from the top left, its rect).
+    /// The picture selected alone whose handle is under [at]: (item, handle — corners 0–3
+    /// clockwise from the top left, then the top, right, bottom, left edge middles 4–7 — its rect).
+    /// The nearest handle wins where they crowd on a small picture.
     fn handle_under(&self, at: Pos2) -> Option<(usize, usize, [f64; 4])> {
         let (page, c) = self.page_at(at)?;
         let sel = self.sel.as_ref().filter(|x| x.page == page)?;
         let (item, r) = single_image(self.open.as_ref()?, sel)?;
-        let corners = [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]];
-        let grab = (HANDLE + 4.0) / self.scale;
-        let corner = corners.iter().position(|k| (k[0] - c[0]).abs() as f32 <= grab && (k[1] - c[1]).abs() as f32 <= grab)?;
+        let grab = ((HANDLE + 4.0) / self.scale) as f64;
+        let near = |k: &[f64; 2]| ((k[0] - c[0]).abs() <= grab && (k[1] - c[1]).abs() <= grab).then(|| (k[0] - c[0]).hypot(k[1] - c[1]));
+        let corner = crate::select::handles(r).iter().enumerate().filter_map(|(i, k)| near(k).map(|d| (i, d))).min_by(|a, b| a.1.total_cmp(&b.1))?.0;
         Some((item, corner, r))
     }
 
@@ -4227,12 +4230,13 @@ impl App {
         union(sel.items.iter().filter_map(|&i| item_box(shown, page, i))).is_some_and(|b| c[0] >= b[0] - pad && c[0] <= b[2] + pad && c[1] >= b[1] - pad && c[1] <= b[3] + pad)
     }
 
-    /// The resize cursor for corner [corner] (0 top left, clockwise).
+    /// The resize cursor for handle [corner] (see [crate::select::handles]).
     fn resize_cursor(corner: usize) -> egui::CursorIcon {
-        if corner.is_multiple_of(2) {
-            egui::CursorIcon::ResizeNwSe
-        } else {
-            egui::CursorIcon::ResizeNeSw
+        match corner {
+            4 | 6 => egui::CursorIcon::ResizeVertical,
+            5 | 7 => egui::CursorIcon::ResizeHorizontal,
+            c if c.is_multiple_of(2) => egui::CursorIcon::ResizeNwSe,
+            _ => egui::CursorIcon::ResizeNeSw,
         }
     }
 
@@ -4391,7 +4395,7 @@ impl App {
             let taken = self.erased_at(page, c, c, &[]);
             return Some(Gesture::Erase { page, last: c, taken });
         }
-        // A picture's corner handle: resize it.
+        // A picture's handle: resize it (an edge handle stretches it one way).
         if let Some((item, corner, rect)) = self.handle_under(at) {
             return Some(Gesture::Resize { page, item, corner, rect });
         }
