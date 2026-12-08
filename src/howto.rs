@@ -324,9 +324,7 @@ fn stem(w: &str) -> String {
             3
         } else if n > 5 && (s.ends_with("en") || s.ends_with("ed")) {
             2
-        } else if n > 3 && s.ends_with('s') && !s.ends_with("ss") {
-            1
-        } else if n > 4 && s.ends_with('e') {
+        } else if (n > 3 && s.ends_with('s') && !s.ends_with("ss")) || (n > 4 && s.ends_with('e')) {
             1
         } else {
             0
@@ -367,8 +365,8 @@ fn distance(a: &str, b: &str) -> usize {
     for (i, row) in d.iter_mut().enumerate() {
         row[0] = i;
     }
-    for j in 0..=b.len() {
-        d[0][j] = j;
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
     }
     for i in 1..=a.len() {
         for j in 1..=b.len() {

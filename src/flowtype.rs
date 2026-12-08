@@ -995,6 +995,6 @@ pub const BLINK: f64 = 0.53;
 /// Whether the caret shows [since] seconds after it last moved or text was typed: right away,
 /// then blinking.
 pub fn caret_shown(since: f64) -> bool {
-    (since / BLINK) as u64 % 2 == 0
+    ((since / BLINK) as u64).is_multiple_of(2)
 }
 
