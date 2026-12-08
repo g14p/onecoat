@@ -312,8 +312,8 @@ folder; Print shortcuts opens the sheet in your default web browser (Firefox ope
 dialog by itself; in Chrome press Ctrl+P). Every file dialog starts in your home folder.
 OneCoat runs on Linux; [PLATFORMS.md](PLATFORMS.md) lists what macOS and Windows would need.
 
-**Usage metrics** (off by default; on for the Rentner profile, whose shortcut reminders need
-them) count how often each OneCoat feature is used and on which day last: bold, full screen,
+**Usage metrics** (on by default; Settings → Usage metrics turns them off; the Rentner
+profile's shortcut reminders need them) count how often each OneCoat feature is used and on which day last: bold, full screen,
 new note and so on, never keys, mouse positions or text. They stay in
 `~/.config/onecoat/metrics.json` on this computer. In debug mode, "Show as a chart…" under the
 setting shows them as bars (most used first, same counts on one bar, never-used ones in orange

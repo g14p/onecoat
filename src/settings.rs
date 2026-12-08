@@ -376,8 +376,8 @@ pub struct Settings {
     /// (INTENTIONS 66). Off by default; the Winlover's preset turns both on.
     pub note_order: bool,
     pub subnotes: bool,
-    /// Count how often each OneCoat event is used ([crate::metrics]). Off by default; on for
-    /// the Rentner, whose reminders need it.
+    /// Count how often each OneCoat event is used ([crate::metrics]). On by default (only
+    /// counts, see INTENTIONS 77); the Rentner's reminders need it.
     pub usage_metrics: bool,
     keys: BTreeMap<Action, Binding>,
 }
@@ -401,7 +401,7 @@ impl Default for Settings {
             vim_paging: true,
             note_order: false,
             subnotes: false,
-            usage_metrics: false,
+            usage_metrics: true,
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
     }

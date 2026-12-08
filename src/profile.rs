@@ -244,7 +244,7 @@ fn base(s: &mut Settings) {
     s.vim_paging = true;
     s.note_order = false;
     s.subnotes = false;
-    s.usage_metrics = false;
+    // The usage metrics stay as they are (on by default): a profile does not turn them off.
 }
 
 fn rentner_preset(s: &mut Settings) {

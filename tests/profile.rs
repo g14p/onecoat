@@ -221,12 +221,23 @@ fn only_the_rentner_is_offered_to_print_the_shortcuts() {
 }
 
 #[test]
-fn usage_metrics_are_off_except_for_the_rentner_whose_reminders_need_them() {
+fn usage_metrics_are_on_by_default_and_a_profile_keeps_them_on() {
+    // On by default (INTENTIONS 77); the Rentner's reminders need them.
     let mut s = Settings::default();
-    assert!(!s.usage_metrics);
-    for (id, on) in [("rentner", true), ("winlover", false), ("developer", false), ("rentner", true)] {
+    assert!(s.usage_metrics);
+    for id in ["rentner", "winlover", "developer"] {
         (profile(id).unwrap().preset)(&mut s);
-        assert_eq!(s.usage_metrics, on, "{id}");
+        assert!(s.usage_metrics, "{id}");
     }
-    assert!(Settings::from_json(&s.to_json()).usage_metrics, "kept in settings.json");
+    // Turned off, a profile other than the Rentner leaves them off; the Rentner turns them on.
+    s.usage_metrics = false;
+    (profile("winlover").unwrap().preset)(&mut s);
+    assert!(!s.usage_metrics);
+    assert!(!Settings::from_json(&s.to_json()).usage_metrics, "an off kept in settings.json stays off");
+    (profile("rentner").unwrap().preset)(&mut s);
+    assert!(s.usage_metrics);
+    // A settings.json without the key gets the default.
+    let mut v = s.to_json();
+    v.as_object_mut().unwrap().remove("usage_metrics");
+    assert!(Settings::from_json(&v).usage_metrics);
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Usage metrics (Settings → "Usage metrics", off by default; on for the Rentner, whose
+//! Usage metrics (Settings → "Usage metrics", on by default since 0.31.2; the Rentner's
 //! reminders need it). Whenever a OneCoat event is used ("Bold", "Full screen", "New note" …),
 //! its counter goes up: how often, how often by its shortcut, and the date (no time of day) it
 //! was last used. Nothing else: no keys, no pointer positions, no names of notes or folders, no

@@ -1724,3 +1724,13 @@ the direction, not current work.
   until it is set the window says "coming soon". The question help answers "share my notes"
   with a walk to the button.
 
+## 77. Usage metrics on by default (Dec 8)
+
+- **Request** (Dec 8): "mach nutzungsstatistik per default an"
+- **Change (awaiting the owner's test)**: the usage metrics (70) are on by default; picking a
+  profile no longer turns them off (the Rentner still turns them on). They still count only
+  which OneCoat event was used, how often and on which day, kept on this computer.
+- **Decided**: a settings.json that already holds "usage_metrics": false keeps it, since an off
+  that is written down may be someone's choice; it can be turned on in the settings. Replaces
+  "off by default" in 70.
+
