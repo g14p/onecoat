@@ -1643,3 +1643,6 @@ the direction, not current work.
   typos forgiven); each how-to names the buttons on its way, which a painted pointer clicks
   through in OneCoat's own window (never the real mouse); the last button is only shown, never
   pressed.
+- **Request** (Dec 8): "instead of a left click right click label can you draw a left right
+  clicking mouse icon?" → beside the painted pointer, a small drawn mouse whose left or right
+  button lights up (and dips) on each click, instead of a text label.
