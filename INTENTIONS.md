@@ -1707,3 +1707,20 @@ the direction, not current work.
   left-right arrows over an edge handle. Only the picture's box changes, as before, so the
   format is not extended.
 
+## 76. A Share button at the top right that explains sharing through Nextcloud (Dec 8)
+
+- **Request** (Dec 8): "on the top right add a similar but not exact same button for sharing a
+  onecoat vault. but when you click it. There is just a link to nextcloud on how to share a
+  nextcloud folder with sb else. And screenshots are included. also a link to a video tutorial
+  that i will make on youtube" (with a screenshot of OneNote's purple "Share ⌄" button)
+- **Change (awaiting the owner's test)**: a purple rounded "Share" ("Teilen") button at the far
+  right of the top bar, while a vault is open. Like OneNote's, but with its own sign (three
+  joined dots) and no arrow. It opens the window "Share this vault": five short steps to share
+  the vault's folder in Nextcloud (naming the folder), two of Nextcloud's own screenshots (the
+  share sidebar; the "You received … as a share" notice), a link to Nextcloud's sharing guide
+  and the line for the YouTube video. OneCoat itself shares nothing.
+- **Decided**: the screenshots are from the Nextcloud User Manual (CC BY 3.0), credited under
+  them and in `assets/nextcloud/CREDITS.md`. The video link is `share::VIDEO` in `src/share.rs`;
+  until it is set the window says "coming soon". The question help answers "share my notes"
+  with a walk to the button.
+

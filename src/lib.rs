@@ -48,6 +48,7 @@ pub mod shortcutpdf;
 pub mod platform;
 pub mod settingslist;
 pub mod metrics;
+pub mod share;
 pub mod howto;
 pub mod mascot;
 pub mod zoomtext;

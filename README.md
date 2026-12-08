@@ -326,6 +326,15 @@ it never moves the keyboard focus to a menu (only inside a text field, such as t
 rename, does Tab go to the next field). Tapping **Alt** alone focuses the File menu; Enter or
 Space opens it, the arrows move through it.
 
+## Sharing a vault
+
+The purple **Share** button at the top right opens "Share this vault". OneCoat shares nothing
+itself: a vault is a folder, so it is shared like any folder in Nextcloud. The window lists the
+steps (with the vault's folder name), shows two of Nextcloud's screenshots, and links to
+Nextcloud's sharing guide and to a video tutorial on YouTube. The links live in `src/share.rs`:
+set `VIDEO` to the video's address once it is up (until then the window says "coming soon").
+The screenshots are from the Nextcloud User Manual, CC BY 3.0; see `assets/nextcloud/CREDITS.md`.
+
 ## Help
 
 **F1** (File → Help: ask a question…) opens a small field in the middle of the window: "Type

@@ -29,6 +29,7 @@ mod customize;
 mod settingsui;
 mod metricsui;
 mod helpui;
+mod shareui;
 use metricsui::MetricsChart;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
@@ -369,6 +370,8 @@ pub struct App {
     metrics_chart: Option<MetricsChart>,
     /// The help's question window (F1).
     ask: Option<helpui::Ask>,
+    /// The Share window, while open.
+    share: Option<shareui::ShareWindow>,
     /// The help showing the way to an answer, click by click.
     walk: Option<helpui::Walk>,
     /// A walk just ended: its pointer leaves in the next pass.
@@ -686,6 +689,7 @@ impl App {
             metrics: crate::metrics::Metrics::default_file().map(|f| crate::metrics::Metrics::load(&f)).unwrap_or_default(),
             metrics_chart: None,
             ask: None,
+            share: None,
             walk: None,
             walk_over: false,
             caret_seen: (String::new(), Instant::now()),
@@ -1436,6 +1440,7 @@ impl eframe::App for App {
         self.browser_window(ctx);
         self.settings_window(ctx);
         self.metrics_chart_window(ctx);
+        self.share_window(ctx);
         self.help_window(ctx);
         self.notice_box(ctx);
         self.palette_ui(ctx);
@@ -1546,6 +1551,11 @@ impl App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Sharing the vault, at the far right as in OneNote (INTENTIONS 76).
+                    if self.watch.is_some() {
+                        self.share_button(ui);
+                        ui.add_space(14.0);
+                    }
                     match &self.watch {
                         Some(w) => {
                             let live = if w.events { "Live" } else { "Live (polling)" };

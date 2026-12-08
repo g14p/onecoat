@@ -127,6 +127,7 @@ pub const WRITTEN: &[Written] = &[
     w("open_note", "Opening a single note file", "Eine einzelne Notizdatei öffnen", "open note file xnote", NONE, None, "L top.file > L file.open_note"),
     w("settings", "Opening the settings", "Die Einstellungen öffnen", "settings options preferences", NONE, Some(Action::Settings), "L top.file > L file.settings"),
     w("palette", "Finding a setting by name", "Eine Einstellung über ihren Namen finden", "search settings palette", NONE, Some(Action::Palette), "L top.file > L file.palette"),
+    w("share_vault", "Sharing this vault with someone", "Diesen Tresor mit jemandem teilen", "share vault folder nextcloud someone friend family collaborate together invite", ("Shared through Nextcloud: the window shows how, with screenshots and a video.", "Geteilt wird über Nextcloud: das Fenster zeigt wie, mit Bildern und Video."), None, "L top.share"),
     w("help_pages", "Reading the help pages", "Die Hilfeseiten lesen", "help manual pages read", NONE, None, "L top.file > L file.help_pages"),
     w("print_shortcuts", "Printing the shortcuts", "Die Tastenkürzel ausdrucken", "print shortcuts sheet paper pdf", ("Saved into Downloads and opened in your web browser.", "Wird in Downloads gespeichert und im Webbrowser geöffnet."), None, "L tab.newhere > L newhere.print"),
     w("customize", "Setting OneCoat up for you (tutorial)", "OneCoat für dich einrichten (Tutorial)", "customize setup tutorial profile learn", NONE, None, "L tab.newhere > L newhere.customize"),
@@ -139,7 +140,7 @@ pub const WRITTEN: &[Written] = &[
 
 /// Every button a written how-to may name; each is marked where it is drawn (`help::mark`).
 pub const TARGETS: &[&str] = &[
-    "top.file", "file.open_vault", "file.open_note", "file.settings", "file.palette", "file.help_pages",
+    "top.file", "top.share", "file.open_vault", "file.open_note", "file.settings", "file.palette", "file.help_pages",
     "tab.draw", "tab.insert", "tab.view", "tab.newhere",
     "draw.hand", "draw.lasso", "draw.text", "draw.pen", "draw.pencil", "draw.highlighter", "draw.eraser",
     "insert.picture", "insert.page", "insert.delete_page",

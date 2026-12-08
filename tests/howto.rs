@@ -13,6 +13,8 @@ fn first(q: &str) -> String {
 fn questions_find_their_answer_first() {
     let mut wrong = vec![];
     for (q, want) in [
+        ("how can I share my notes with my wife", "share_vault"),
+        ("Notizen mit jemandem teilen", "share_vault"),
         ("How to Insert PdF", "import_pdf"),
         ("how do i import a pdf", "import_pdf"),
         ("wie füge ich ein PDF ein", "import_pdf"),
@@ -84,7 +86,10 @@ fn every_setting_and_shortcut_is_an_answer_that_follows_the_settings_list() {
 #[test]
 fn written_how_tos_name_known_buttons_marked_in_the_window() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let src: String = ["app.rs", "app/customize.rs", "app/settingsui.rs", "app/helpui.rs"].iter().map(|f| std::fs::read_to_string(dir.join(f)).unwrap()).collect();
+    // app.rs and every file of the window in src/app/.
+    let mut files = vec![dir.join("app.rs")];
+    files.extend(std::fs::read_dir(dir.join("app")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "rs")));
+    let src: String = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
     let mut ids = std::collections::HashSet::new();
     for h in WRITTEN {
         assert!(ids.insert(h.id), "{} twice", h.id);
