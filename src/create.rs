@@ -130,6 +130,32 @@ fn write_file(dir: &Path, title: &str, ext: &str, bytes: &[u8]) -> Result<PathBu
     result
 }
 
+/// The colours OneNote gives new sections, in its order (as one of its notebooks shows them):
+/// each new folder takes the next one, then they start again (INTENTIONS 83).
+pub const SECTION_COLORS: [([u8; 4], &str, &str); 12] = [
+    ([0x4c, 0xae, 0x50, 255], "Green", "Grün"),
+    ([0xf9, 0xc0, 0x00, 255], "Yellow", "Gelb"),
+    ([0x26, 0xc0, 0xa8, 255], "Teal", "Blaugrün"),
+    ([0x7b, 0x3f, 0xa8, 255], "Purple", "Lila"),
+    ([0xf7, 0x6b, 0x15, 255], "Orange", "Orange"),
+    ([0x33, 0xc7, 0xc7, 255], "Cyan", "Cyan"),
+    ([0x1e, 0xa0, 0xe0, 255], "Light blue", "Hellblau"),
+    ([0x5c, 0x2d, 0x91, 255], "Dark purple", "Dunkellila"),
+    ([0xa6, 0xa6, 0xa6, 255], "Silver", "Silber"),
+    ([0xe0, 0x1b, 0x24, 255], "Red", "Rot"),
+    ([0x1f, 0x5f, 0xb0, 255], "Blue", "Blau"),
+    ([0xb4, 0x00, 0x9e, 255], "Magenta", "Magenta"),
+];
+
+/// The colour for a new folder in [root]: the next of [SECTION_COLORS] after as many as there
+/// are folders already (hidden ones not counted).
+pub fn next_section_color(root: &Path) -> [u8; 4] {
+    let n = std::fs::read_dir(root)
+        .map(|d| d.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.')).count())
+        .unwrap_or(0);
+    SECTION_COLORS[n % SECTION_COLORS.len()].0
+}
+
 /// A new empty folder called [name] (or [name] 2, ...) in [parent].
 pub fn new_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
     let name = clean(name, "New folder");

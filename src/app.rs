@@ -5145,8 +5145,13 @@ impl App {
     /// "+ Add folder": an empty folder in the vault, its name ready to be typed. Never inside
     /// another folder: OneCoat makes no subfolders (INTENTIONS 60).
     fn new_folder(&mut self) {
+        let color = crate::create::next_section_color(&self.root);
         match crate::create::new_folder(&self.root, self.tr("New folder", "Neuer Ordner")) {
             Ok(p) => {
+                // OneNote's section colours in turn (INTENTIONS 83).
+                if let Err(e) = crate::files::set_color(&p, Some(color)) {
+                    self.status = format!("Cannot colour the new folder: {e}");
+                }
                 self.lib = scan(&self.root);
                 self.find = None;
                 self.sidebar = true;

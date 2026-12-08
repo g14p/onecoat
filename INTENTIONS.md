@@ -1826,3 +1826,17 @@ the direction, not current work.
   - Resting the mouse 0.12 s on a note, or on a folder (its first note), opens it before the
     click; the click then shows it in 0 ms (checked live).
 
+## 83. New folders take OneNote's section colours in turn (Dec 8)
+
+- **Request** (Dec 8): "right now new folders created get a grey color but i want them to get
+  permutated new color so that the first folder i create is blue, next red, next green , .. ,
+  blue , red , green , ..."; then "make it in the order that onenote uses", with a screenshot
+  of a OneNote notebook's section tabs as "an example of onenote permutation order": green,
+  yellow, teal, purple, orange, cyan, light blue, dark purple, silver, red, blue, magenta.
+- **Change (awaiting the owner's test)**: "+ Add folder" colours the new folder with the next
+  of those twelve (`create::SECTION_COLORS`, `next_section_color`: as many on as there are
+  folders already, hidden ones not counted; tested), then starts again. The colour is written
+  to `.xnote/colors.json` as any colour picked by hand, so xnotes shows it too. The order follows
+  the screenshot, so the first is green, not blue; one line to change if blue should come
+  first.
+

@@ -111,3 +111,27 @@ fn a_blank_note_takes_text_boxes() {
     let back = Note::from_bytes(&doc.to_bytes().unwrap()).unwrap();
     assert_eq!(back.pages[0].items.len(), 1);
 }
+
+#[test]
+fn new_folders_take_onenotes_section_colours_in_turn() {
+    use onecoat_viewer::create::{next_section_color, SECTION_COLORS};
+    let d = tmp("sectioncolors");
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    // OneNote's order: green, yellow, teal, purple, orange, …, then from the start again.
+    let names: Vec<&str> = SECTION_COLORS.iter().map(|c| c.1).collect();
+    assert_eq!(&names[..5], ["Green", "Yellow", "Teal", "Purple", "Orange"]);
+    let mut got = vec![];
+    for _ in 0..SECTION_COLORS.len() + 2 {
+        got.push(next_section_color(&d));
+        new_folder(&d, "New folder").unwrap();
+    }
+    let want: Vec<[u8; 4]> = (0..SECTION_COLORS.len() + 2).map(|i| SECTION_COLORS[i % SECTION_COLORS.len()].0).collect();
+    assert_eq!(got, want);
+    // Hidden folders (".onecoat", ".xnote") and files do not count.
+    let e = tmp("sectioncolors-hidden");
+    let _ = std::fs::remove_dir_all(&e);
+    std::fs::create_dir_all(e.join(".onecoat")).unwrap();
+    std::fs::write(e.join("a.xnote"), b"x").unwrap();
+    assert_eq!(next_section_color(&e), SECTION_COLORS[0].0);
+}
