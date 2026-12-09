@@ -67,6 +67,7 @@ pub const PENCIL_COLORS: &[Swatch] = &[
     ([0x2b, 0x2b, 0x2b], "Soft (6B)", "Weich (6B)"),
     ([0x45, 0x45, 0x45], "Medium (HB)", "Mittel (HB)"),
     ([0x6e, 0x6e, 0x6e], "Hard (2H)", "Hart (2H)"),
+    ([0x9a, 0x9a, 0x9a], "Very hard (4H)", "Sehr hart (4H)"),
 ];
 
 /// Widths offered, content px (at 150 dpi: 1 px ≈ 0.17 mm).

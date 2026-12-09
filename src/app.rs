@@ -1789,7 +1789,7 @@ impl App {
                         });
                     });
                     let export = format!("{}    {}", self.tr("Export as PDF…", "Als PDF exportieren…"), self.settings.binding(Action::ExportPdf).label());
-                    if helpui::mark("file.export_pdf", ui.add_enabled(self.open.is_some(), egui::Button::new(export))).on_hover_text(self.tr("The open note as a PDF in Downloads, pencil grain and all", "Die offene Notiz als PDF in Downloads, mit der Körnung des Bleistifts")).clicked() {
+                    if helpui::mark("file.export_pdf", ui.add_enabled(self.open.is_some(), egui::Button::new(export))).on_hover_text(self.tr("The open note as a PDF in Downloads, its text selectable", "Die offene Notiz als PDF in Downloads, ihr Text auswählbar")).clicked() {
                         ui.close();
                         self.export_pdf(ctx, None);
                     }

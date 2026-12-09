@@ -93,7 +93,7 @@ pub const WRITTEN: &[Written] = &[
       ("Not into an existing note. The file dialog that opens is your desktop's.", "Nicht in eine vorhandene Notiz. Die Dateiauswahl, die aufgeht, ist die deines Desktops."),
       None, "R notes.add > L add.import_pdf"),
     w("new_note", "Adding a new note (A4 landscape)", "Eine neue Notiz anlegen (A4 quer)", "add create note page", NONE, Some(Action::NewNote), "L notes.add"),
-    w("export_pdf", "Exporting a note as a PDF", "Eine Notiz als PDF exportieren", "export pdf print save pencil", NONE, Some(Action::ExportPdf), "L top.file > L file.export_pdf"),
+    w("export_pdf", "Exporting a note as a PDF", "Eine Notiz als PDF exportieren", "export pdf print save selectable text vector", NONE, Some(Action::ExportPdf), "L top.file > L file.export_pdf"),
     w("new_note_upright", "Adding a new note with an upright A4 page", "Eine neue Notiz mit A4 hochkant anlegen", "portrait upright hochformat hochkant note", NONE, None, "R notes.add > L add.upright"),
     w("sort_notes_by", "Sorting the notes alphabetically, by date created or in your own order", "Die Notizen alphabetisch, nach Erstellungsdatum oder in eigener Reihenfolge sortieren", "sort alphabetical alphabetisch abc date datum created erstellt sortieren button", NONE, None, "L notes.sort"),
     w("new_canvas", "Adding a canvas (drawing without typed text)", "Eine Leinwand anlegen (zeichnen ohne getippten Text)", "canvas whiteboard leinwand infinite drawing", NONE, None, "R notes.add > L add.canvas"),

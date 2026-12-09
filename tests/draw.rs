@@ -78,3 +78,12 @@ fn the_notes_own_colours_are_offered_most_used_first() {
     let n = Note::from_bytes(&doc.to_bytes().unwrap()).unwrap();
     assert_eq!(note_colors(&n), vec![[0xff, 0x6b, 0x9a], [0x0f, 0x8a, 0x8a]], "highlighters are not pen colours");
 }
+
+#[test]
+fn the_pencil_offers_a_very_light_lead_lighter_than_2h() {
+    let greys: Vec<u8> = PENCIL_COLORS.iter().map(|(rgb, _, _)| rgb[0]).collect();
+    assert!(greys.windows(2).all(|w| w[0] < w[1]), "soft to hard, dark to light: {greys:?}");
+    let (rgb, en, de) = PENCIL_COLORS.last().unwrap();
+    assert!(rgb[0] > 0x6e + 0x20, "clearly lighter than Hard (2H): {rgb:?}");
+    assert!(en.contains("4H") && de.contains("4H"), "{en} / {de}");
+}

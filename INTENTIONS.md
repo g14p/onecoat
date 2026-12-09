@@ -459,7 +459,7 @@ the direction, not current work.
     E0661A 5E9A0A 0A84C2 6E6E78 8B5A2E 283C8C ECECEC). Widths 1, 2, 3, 5, 8, 12 px; default black 3.
   - **Pencil** (Shift+P): written as an xnotes `pen` stroke (xnotes has no pencil) in grey, alpha
     179 (70 %), width clamped to 1–8 px. Leads: Soft (6B) 2b2b2b, Medium (HB) 454545, Hard (2H)
-    6e6e6e. Widths 1, 2, 3, 5, 8; default HB 2. A colour that is not grey is turned grey (the
+    6e6e6e, and since Dec 9 Very hard (4H) 9a9a9a (INTENTIONS 97). Widths 1, 2, 3, 5, 8; default HB 2. A colour that is not grey is turned grey (the
     channels' mean).
   - **Highlighter** (Shift+H): an xnotes `highlighter` stroke, `highlighter_alpha` 0.35, width
     multiplier 1.0. Colours: yellow ffff00, lime 66ff00, turquoise 00ffff, pink ff66ff, orange
@@ -2066,3 +2066,45 @@ the direction, not current work.
     Find notes' old key (Ctrl+Shift+F).
   - Tested (pen, pencil grain, highlighter, pattern, text box, flow, PDF page, the PDF read back);
     checked live: drawn pen, pencil and highlighter, Ctrl+E, the file compared with the screen.
+- **Decided** (Dec 9): replaced by INTENTIONS 98 — the export is now vector with real text; the
+  pictures-per-page way and its grain are gone. Ctrl+E, the menus and the Winlover key stay.
+
+## 97. A lighter pencil lead; which pen colours count as pencil (Dec 9)
+
+- **Request** (Dec 9): "please add for the pencil as selectable an even lighter grey", and "we
+  wanted make all pen strokes that are done with the "Pen" tool an that are not of full opacity
+  and that are not too saturated to be taken as pencil writing. Can you render me a colour palette
+  or so to vizualize which colors currently are mapped to pencil and which ones stay rendered as
+  pen?"
+- **Change (awaiting the owner's test)**: the pencil's colour menu has a fourth lead, **Very hard
+  (4H)** 9a9a9a (German "Sehr hart (4H)"), after 2H; the leads go dark to light.
+- `examples/pencil_map.rs` prints, from `pencil::is_pencil` itself, which colours are pencil (HSL
+  grids per saturation, the pen palette, opacities, widths); the chart sent was drawn from it. What
+  it showed about the rule as it stands (12.2): greys and near-greys at 50–90 % opacity and 1–8 px
+  are pencil; 91–99 % opacity is still pen (not only 100 %); light pastels up to about 30 %
+  saturation count as pencil, while darker colours of 15 % saturation and more stay pen (the "all
+  channels similar" test is relative to the colour's brightness); pen-palette Black, Grey and White
+  drawn translucent are pencil. The rule itself is unchanged.
+
+## 98. PDF export as vectors and real text, like xnotes (Dec 9)
+
+- **Request** (Dec 9): "why can text in the pdf not be selected?", "how do other apps do it?", then
+  "also just simplify the pdf export so that all strokes are exported as usual as vector format and
+  text as text like xnote does it. after all if you really like the look of a drawing you can still
+  screenshot that. how much will this make the pdf export faster?"
+- **Change (awaiting the owner's test)** (`src/pdfexport.rs`; `pagerender.rs` removed):
+  - Strokes are vector paths: a stroke of even width is its centre line stroked with round ends; a
+    stroke whose width changes is its ribbon's outline (with round ends and a round joint where it
+    turns sharply) filled once. One paint per stroke, so translucent ink crossing itself stays one
+    layer, as on screen. Pencil is a plain translucent grey line (no grain), highlighter
+    see-through at its strength. Shapes, tape and the flow's bullets, boxes and fills are vectors;
+    pictures are embedded (with their transparency).
+  - Text — the flow and text boxes — is real text: Type 3 fonts built from the same font files'
+    glyph outlines the window uses (the weight on a variable font's axis, faked italic/bold as on
+    screen), only the glyphs used, each with a ToUnicode map: it can be selected, copied and
+    searched, any script included, and looks the same in every reader.
+  - What stays a picture (300 dpi): an imported PDF page under a page and a template. The imported
+    page's own text is put over its picture, invisible, so it can be selected and searched too.
+  - Measured (`cargo run --release --example exportbench`, 10 A4 pages, each 240 strokes, typed
+    text and a text box): before 5.6 s and 19.4 MB, now 0.16 s and 1.2 MB — about 35 × faster
+    and 16 × smaller.
