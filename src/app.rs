@@ -397,6 +397,8 @@ pub struct App {
     icon_svgs: HashMap<Icon, String>,
     /// C was pressed: the colour menu opens with the next frame.
     open_colors: bool,
+    /// The colour menu's popup and its tool, as last drawn (its keys work while it is open).
+    colors_popup: Option<(egui::Id, Kind)>,
     /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
     brushes: [Brush; 3],
     sel: Option<Selection>,
@@ -756,6 +758,7 @@ impl App {
             ribbon: if Settings::default_file().is_some_and(|f| !f.exists()) { Ribbon::NewHere } else { Ribbon::Draw },
             icon_tex: HashMap::new(),
             open_colors: false,
+            colors_popup: None,
             icon_svgs: {
                 // Missing icons are written into the icon folder; what is there stays.
                 let dir = crate::icons::find_dir();
@@ -1674,6 +1677,7 @@ impl eframe::App for App {
                 self.status = format!("{} is not a folder, an .xnote file or a picture", p.display());
             }
         }
+        self.color_keys(ctx);
         self.pane_keys(ctx);
         self.list_keys(ctx);
         self.flow_check();
@@ -5094,6 +5098,45 @@ impl App {
         self.edit(vec![crate::ops::Op::Add { page, at, item }]);
     }
 
+    /// While the colour menu is open: a letter picks a colour, a digit the width (which closes
+    /// the menu), e.g. C R 3 = red at width 3 (INTENTIONS 95, `colorkeys`).
+    fn color_keys(&mut self, ctx: &egui::Context) {
+        let Some((id, kind)) = self.colors_popup else { return };
+        if !egui::Popup::is_id_open(ctx, id) || self.tool != Tool::Draw(kind) {
+            return;
+        }
+        let mut steps = vec![];
+        ctx.input_mut(|i| {
+            i.events.retain(|e| match e {
+                egui::Event::Text(t) => {
+                    let found: Vec<_> = t.chars().filter_map(|ch| crate::colorkeys::press(kind, ch)).collect();
+                    if found.is_empty() {
+                        return true;
+                    }
+                    steps.extend(found);
+                    false
+                }
+                // The key events of those letters and digits go too, so no shortcut takes them.
+                egui::Event::Key { key, modifiers, .. } if !modifiers.ctrl && !modifiers.alt && !modifiers.command => {
+                    let ch = key.symbol_or_name().chars().next().filter(|_| key.symbol_or_name().chars().count() == 1);
+                    !ch.is_some_and(|ch| crate::colorkeys::press(kind, ch).is_some())
+                }
+                _ => true,
+            })
+        });
+        for s in steps {
+            let b = &mut self.brushes[kind as usize];
+            match s {
+                crate::colorkeys::Step::Color(c) => b.rgba = [c[0], c[1], c[2], 255],
+                crate::colorkeys::Step::Width(w) => {
+                    b.width = w;
+                    egui::Popup::close_id(ctx, id);
+                }
+            }
+            self.count("color_keys", false);
+        }
+    }
+
     /// The colour and width of the drawing tool [kind]: a swatch in the toolbar that opens the
     /// palette (the pen: OneNote's colours and the colours in this note).
     fn brush_menu(&mut self, ui: &mut egui::Ui, kind: Kind) {
@@ -5105,16 +5148,36 @@ impl App {
         ui.painter().rect_filled(dot, 7.0, swatch_color(kind, [b.rgba[0], b.rgba[1], b.rgba[2]]));
         ui.painter().rect_stroke(dot, 7.0, Stroke::new(1.0, Color32::from_gray(150)), StrokeKind::Outside);
         ui.painter().text(rect.left_center() + Vec2::new(26.0, 0.0), egui::Align2::LEFT_CENTER, format!("{}", b.width), FontId::proportional(13.0), Color32::from_gray(40));
-        let resp = resp.on_hover_text(self.tr("Colour and width", "Farbe und Stärke"));
+        let c = self.settings.binding(Action::Colors).label();
+        let resp = resp.on_hover_text(if self.settings.language == crate::when::Language::German {
+            format!("Farbe und Stärke ({c}). Im Menü: Ziffer = Stärke, Buchstabe = Farbe (R rot, G grün, Y gelb, O orange, B schwarz, W weiß), z. B. {c} R 3")
+        } else {
+            format!("Colour and width ({c}). In the menu: a digit = width, a letter = colour (R red, G green, Y yellow, O orange, B black, W white), e.g. {c} R 3")
+        });
+        self.colors_popup = Some((egui::Popup::default_response_id(&resp), kind));
         let note_colors = if kind == Kind::Pen { self.open.as_ref().map(|s| crate::draw::note_colors(&s.note)).unwrap_or_default() } else { vec![] };
         let german = self.settings.language == crate::when::Language::German;
         let (t_colors, t_note, t_width) = (self.tr("Colours", "Farben"), self.tr("In this note", "In dieser Notiz"), self.tr("Width", "Stärke"));
         let mut chosen: Option<Brush> = None;
-        let open_now = std::mem::take(&mut self.open_colors).then_some(egui::SetOpenCommand::Bool(true));
+        // C opens it; a click on the button opens or closes it (egui's own toggle, which an
+        // `open_memory` of its own would replace: INTENTIONS 95).
+        let open_now = if std::mem::take(&mut self.open_colors) {
+            Some(egui::SetOpenCommand::Bool(true))
+        } else {
+            resp.clicked().then_some(egui::SetOpenCommand::Toggle)
+        };
         egui::Popup::menu(&resp).open_memory(open_now).show(|ui| {
             ui.set_min_width(230.0);
             ui.label(egui::RichText::new(t_colors).strong());
-            let named: Vec<([u8; 3], String)> = kind.colors().iter().map(|(c, en, de)| (*c, (if german { *de } else { *en }).to_string())).collect();
+            // The tooltip names the key too (INTENTIONS 95).
+            let named: Vec<([u8; 3], String)> = kind
+                .colors()
+                .iter()
+                .map(|(c, en, de)| {
+                    let name = if german { *de } else { *en };
+                    (*c, match crate::colorkeys::hint(kind, *c) { Some(l) => format!("{name} ({l})"), None => name.to_string() })
+                })
+                .collect();
             if let Some(c) = swatch_grid(ui, kind, &named, [b.rgba[0], b.rgba[1], b.rgba[2]]) {
                 chosen = Some(Brush { rgba: [c[0], c[1], c[2], 255], ..b });
             }
@@ -5130,7 +5193,8 @@ impl App {
             ui.label(egui::RichText::new(t_width).strong());
             ui.horizontal_wrapped(|ui| {
                 for &w in kind.widths() {
-                    if ui.selectable_label(b.width == w, format!("{w}")).clicked() {
+                    let key = if w < 10.0 { format!(" ({w})") } else { String::new() };
+                    if ui.selectable_label(b.width == w, format!("{w}")).on_hover_text(format!("{t_width} {w}{key}")).clicked() {
                         chosen = Some(Brush { width: w, ..b });
                     }
                 }
@@ -5312,6 +5376,12 @@ impl App {
             Action::Palette => self.toggle_palette(),
             // C: the colours of the pen in hand (the pen, when no drawing tool is), as if its
             // colour button were clicked (INTENTIONS 91).
+            Action::Colors if has_note && self.colors_popup.is_some_and(|(id, _)| egui::Popup::is_id_open(ctx, id)) => {
+                // C again closes it, as a second click on the colour button does.
+                if let Some((id, _)) = self.colors_popup {
+                    egui::Popup::close_id(ctx, id);
+                }
+            }
             Action::Colors if has_note => {
                 if !matches!(self.tool, Tool::Draw(_)) {
                     self.commit_typing();

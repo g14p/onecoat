@@ -2020,3 +2020,23 @@ the direction, not current work.
     code; checked live across search, creating, renaming and deleting notes).
   - **Request** (Dec 9, later): "change default width of notes tab to 2.8 inches". Done: the
     default is now 2.8 in (269 points); a width already saved in the settings is kept (tested).
+
+## 95. C and the colour button both open and close the colour menu; keys inside it (Dec 9)
+
+- **Request** (Dec 9): "currently c opens the color menu and clicking closes but both should open
+  and close the menu: clicking on the color button and pressing c. Also add shortcuts for inside
+  the color menu: pressing c5 should change the pensize to 5 and pressing cr3 should change the
+  color to onecoat red and pensize 3, pressing cg3 instead makes it onecoat green, cy3 yellow,
+  co4 makes orange pencolor and pensize 4, cb9 makes black pencolor and pensize 9, cw1 makes
+  white color and size 1. these shortcuts can be seen as well when mouse hovering the color
+  palette".
+- **Change (awaiting the owner's test)**:
+  - C and a click on the colour button each open the menu when it is closed and close it when it
+    is open. (Since 0.32 a click could only close it: C's own opening had replaced egui's
+    toggle on click.)
+  - While the menu is open: R red, G green, Y yellow, O orange, B black, W white (the palette's
+    colours; the highlighter's G is its lime, and the pencil has only greys, so it has no
+    letters) keep it open; a digit 1–9 sets the width to that number and closes it. So C 5,
+    C R 3, C G 3, C Y 3, C O 4, C B 9 and C W 1 do what was asked. Upper or lower case is the same.
+  - The tooltips show it: a swatch "Red (R)", a width "Width 5 (5)", and the colour button
+    explains the keys. (`colorkeys`, tested; checked live.)

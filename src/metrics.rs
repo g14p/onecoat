@@ -133,6 +133,7 @@ const OTHER_EVENTS: &[(&str, &str, &str)] = &[
     ("rename_folder", "Rename a folder", "Ordner umbenennen"),
     ("rename_heading", "Rename by the title above the note", "Über den Titel umbenennen"),
     ("notes_width", "Drag the notes list wider or narrower", "Notizliste breiter oder schmaler gezogen"),
+    ("color_keys", "Pick a colour or width with keys in the colour menu", "Farbe oder Stärke mit Tasten im Farbmenü gewählt"),
     ("sort_notes", "Pick how the notes are sorted (sort button)", "Sortierung der Notizen gewählt (Sortierknopf)"),
     ("delete_notes", "Delete notes", "Notizen löschen"),
     ("delete_folder", "Delete a folder", "Ordner löschen"),

@@ -273,7 +273,7 @@ what works is in the bar; text is formatted with a right-click while typing (see
 | | |
 |---|---|
 | **Hand** (V) | Drag to scroll; a click selects the item under it |
-| **Pen** (P) | Draws in a OneNote pen colour (16, Windows' named colours) or one already used in the note ("In this note"); widths 1, 2, 3, 5, 8, 12 px. The button beside the tool, or **C**, opens colours and widths |
+| **Pen** (P) | Draws in a OneNote pen colour (16, Windows' named colours) or one already used in the note ("In this note"); widths 1, 2, 3, 5, 8, 12 px. The button beside the tool, or **C**, opens and closes colours and widths. Inside that menu a letter picks a colour (**R** red, **G** green, **Y** yellow, **O** orange, **B** black, **W** white) and a digit the width, which closes it: **C R 3** = red at width 3, **C 5** = width 5; the tooltips show the letters |
 | **Pencil** (Shift+P) | A grey, 70 % opaque pen stroke 1–8 px wide (soft 6B, HB or hard 2H lead), drawn as graphite (see below). xnotes has no pencil: on the phone it is a translucent grey pen line. Every such pen stroke from the phone is drawn as pencil too (see below) |
 | **Highlighter** (Shift+H) | Yellow, lime, turquoise, pink, orange or blue at 35 % strength; widths 8, 16, 24, 36 px |
 | **Eraser** (E) | The stroke eraser, as on the phone: wipe over ink and every stroke, shape or tape the circle touches goes whole. Pictures, text boxes and locked items stay. One wipe is one Undo step |
