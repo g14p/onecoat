@@ -399,6 +399,8 @@ pub struct App {
     open_colors: bool,
     /// The colour menu's popup and its tool, as last drawn (its keys work while it is open).
     colors_popup: Option<(egui::Id, Kind)>,
+    /// A PDF export under way: its news (INTENTIONS 96).
+    exporting: Option<std::sync::mpsc::Receiver<ExportNews>>,
     /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
     brushes: [Brush; 3],
     sel: Option<Selection>,
@@ -759,6 +761,7 @@ impl App {
             icon_tex: HashMap::new(),
             open_colors: false,
             colors_popup: None,
+            exporting: None,
             icon_svgs: {
                 // Missing icons are written into the icon folder; what is there stays.
                 let dir = crate::icons::find_dir();
@@ -1677,6 +1680,7 @@ impl eframe::App for App {
                 self.status = format!("{} is not a folder, an .xnote file or a picture", p.display());
             }
         }
+        self.export_news();
         self.color_keys(ctx);
         self.pane_keys(ctx);
         self.list_keys(ctx);
@@ -1784,6 +1788,11 @@ impl App {
                             }
                         });
                     });
+                    let export = format!("{}    {}", self.tr("Export as PDF…", "Als PDF exportieren…"), self.settings.binding(Action::ExportPdf).label());
+                    if helpui::mark("file.export_pdf", ui.add_enabled(self.open.is_some(), egui::Button::new(export))).on_hover_text(self.tr("The open note as a PDF in Downloads, pencil grain and all", "Die offene Notiz als PDF in Downloads, mit der Körnung des Bleistifts")).clicked() {
+                        ui.close();
+                        self.export_pdf(ctx, None);
+                    }
                     if helpui::mark("file.settings", ui.button(format!("Settings…    {}", self.settings.binding(Action::Settings).label()))).clicked() {
                         self.count("settings", false);
                         ui.close();
@@ -2515,6 +2524,10 @@ impl App {
                         if !many && helpui::mark("note.rename", ui.button(self.tr("Rename…", "Umbenennen…"))).clicked() {
                             self.count("rename_note", false);
                             self.start_rename(n.path.clone(), false, &n.title);
+                            ui.close();
+                        }
+                        if !many && helpui::mark("note.export_pdf", ui.button(self.tr("Export as PDF…", "Als PDF exportieren…"))).clicked() {
+                            self.export_pdf(ctx, Some(n.path.clone()));
                             ui.close();
                         }
                         let k = if many { format!(" ({})", picked.len()) } else { String::new() };
@@ -5098,6 +5111,86 @@ impl App {
         self.edit(vec![crate::ops::Op::Add { page, at, item }]);
     }
 
+    /// Write [path]'s note (None: the open one, as it is now) as a PDF into Downloads, on a
+    /// thread of its own; the status line shows how far it is (INTENTIONS 96).
+    fn export_pdf(&mut self, ctx: &egui::Context, path: Option<PathBuf>) {
+        if self.exporting.is_some() {
+            self.status = self.tr("A PDF is being exported already", "Es wird schon ein PDF exportiert").into();
+            return;
+        }
+        let open_path = self.open.as_ref().map(|s| s.path.clone());
+        let path = match path.or(open_path) {
+            Some(p) => p,
+            None => {
+                self.status = self.tr("Open a note to export it as a PDF", "Öffne eine Notiz, um sie als PDF zu exportieren").into();
+                return;
+            }
+        };
+        let Some(dir) = crate::platform::downloads() else {
+            self.status = self.tr("Cannot export: no home folder", "Kein Export möglich: kein Home-Ordner").into();
+            return;
+        };
+        self.count("export_pdf", false);
+        // The open note as shown, unsaved edits included; another one read from its file.
+        let shown = self.open.as_ref().filter(|s| s.path == path).map(|s| (s.note.clone(), s.flow.clone()));
+        let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Note".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.exporting = Some(rx);
+        self.status = format!("{} {title}…", self.tr("Exporting", "Exportiere"));
+        let ctx = ctx.clone();
+        let spawned = std::thread::Builder::new().name("onecoat-export".into()).spawn(move || {
+            let done = (|| -> Result<PathBuf, String> {
+                let (note, flow) = match shown {
+                    Some(s) => s,
+                    None => (crate::note::Note::open(&path)?, None),
+                };
+                let bytes = crate::pdfexport::export_note(&note, flow.as_deref(), &title, |i, n| {
+                    let _ = tx.send(ExportNews::Page(i, n));
+                    ctx.request_repaint();
+                });
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                let out = dir.join(crate::create::free_name(&dir, &title, ".pdf"));
+                std::fs::write(&out, bytes).map_err(|e| e.to_string())?;
+                Ok(out)
+            })();
+            let _ = tx.send(ExportNews::Done(done));
+            ctx.request_repaint();
+        });
+        if spawned.is_err() {
+            self.exporting = None;
+            self.status = self.tr("Cannot export: no thread", "Kein Export möglich").into();
+        }
+    }
+
+    /// How the PDF export is doing: pages in the status line, then where the file went.
+    fn export_news(&mut self) {
+        let Some(rx) = &self.exporting else { return };
+        let mut done = None;
+        let mut page = None;
+        while let Ok(n) = rx.try_recv() {
+            match n {
+                ExportNews::Page(i, n) => page = Some((i, n)),
+                ExportNews::Done(r) => done = Some(r),
+            }
+        }
+        if let Some((i, n)) = page {
+            self.status = format!("{} {i} / {n}", self.tr("Exporting PDF: page", "PDF-Export: Seite"));
+        }
+        match done {
+            Some(Ok(path)) => {
+                self.exporting = None;
+                self.status.clear();
+                let dir = path.parent().map(Path::to_path_buf);
+                self.tell(format!("{} {}", self.tr("PDF exported to", "PDF exportiert nach"), crate::platform::shown_path(&path, crate::platform::home().as_deref())), dir);
+            }
+            Some(Err(e)) => {
+                self.exporting = None;
+                self.status = format!("{}: {e}", self.tr("Cannot export the PDF", "PDF-Export fehlgeschlagen"));
+            }
+            None => {}
+        }
+    }
+
     /// While the colour menu is open: a letter picks a colour, a digit the width (which closes
     /// the menu), e.g. C R 3 = red at width 3 (INTENTIONS 95, `colorkeys`).
     fn color_keys(&mut self, ctx: &egui::Context) {
@@ -5253,6 +5346,12 @@ impl App {
     }
 }
 
+/// What the PDF export thread tells the window.
+enum ExportNews {
+    Page(usize, usize),
+    Done(Result<PathBuf, String>),
+}
+
 /// The search's matches in [shown] for [needle]: the flow, text boxes and the PDF's text, page by
 /// page, top to bottom.
 fn find_hits(shown: &Shown, needle: &str) -> Vec<Hit> {
@@ -5357,6 +5456,7 @@ impl App {
             Action::NewFolder => self.new_folder(),
             Action::ToggleSidebar => self.toggle_sidebar(),
             Action::FindNotes => self.open_find(),
+            Action::ExportPdf => self.export_pdf(ctx, None),
             Action::ScrollLeft => self.view.scroll_lines([-0.5, 0.0]),
             Action::ScrollDown => self.page_step(1),
             Action::ScrollUp => self.page_step(-1),

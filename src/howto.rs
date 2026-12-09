@@ -93,6 +93,7 @@ pub const WRITTEN: &[Written] = &[
       ("Not into an existing note. The file dialog that opens is your desktop's.", "Nicht in eine vorhandene Notiz. Die Dateiauswahl, die aufgeht, ist die deines Desktops."),
       None, "R notes.add > L add.import_pdf"),
     w("new_note", "Adding a new note (A4 landscape)", "Eine neue Notiz anlegen (A4 quer)", "add create note page", NONE, Some(Action::NewNote), "L notes.add"),
+    w("export_pdf", "Exporting a note as a PDF", "Eine Notiz als PDF exportieren", "export pdf print save pencil", NONE, Some(Action::ExportPdf), "L top.file > L file.export_pdf"),
     w("new_note_upright", "Adding a new note with an upright A4 page", "Eine neue Notiz mit A4 hochkant anlegen", "portrait upright hochformat hochkant note", NONE, None, "R notes.add > L add.upright"),
     w("sort_notes_by", "Sorting the notes alphabetically, by date created or in your own order", "Die Notizen alphabetisch, nach Erstellungsdatum oder in eigener Reihenfolge sortieren", "sort alphabetical alphabetisch abc date datum created erstellt sortieren button", NONE, None, "L notes.sort"),
     w("new_canvas", "Adding a canvas (drawing without typed text)", "Eine Leinwand anlegen (zeichnen ohne getippten Text)", "canvas whiteboard leinwand infinite drawing", NONE, None, "R notes.add > L add.canvas"),
@@ -141,7 +142,7 @@ pub const WRITTEN: &[Written] = &[
 
 /// Every button a written how-to may name; each is marked where it is drawn (`help::mark`).
 pub const TARGETS: &[&str] = &[
-    "top.file", "top.share", "file.open_vault", "file.open_note", "file.settings", "file.palette", "file.help_pages",
+    "top.file", "top.share", "file.open_vault", "file.open_note", "file.export_pdf", "file.settings", "file.palette", "file.help_pages",
     "tab.draw", "tab.insert", "tab.view", "tab.newhere",
     "draw.hand", "draw.lasso", "draw.text", "draw.pen", "draw.pencil", "draw.highlighter", "draw.eraser",
     "insert.picture", "insert.page", "insert.delete_page",
@@ -149,7 +150,7 @@ pub const TARGETS: &[&str] = &[
     "newhere.customize", "newhere.print", "newhere.export", "newhere.import",
     "folders.add", "folders.row", "folder.rename", "folder.colour", "folder.paste", "folder.delete",
     "notes.add", "notes.sort", "add.upright", "add.canvas", "add.import_pdf",
-    "notes.row", "notes.second", "note.rename", "note.copy", "note.cut", "note.subnote", "note.delete",
+    "notes.row", "notes.second", "note.rename", "note.export_pdf", "note.copy", "note.cut", "note.subnote", "note.delete",
     "top.live", "live.smart", "rail.find", "settings.search",
 ];
 

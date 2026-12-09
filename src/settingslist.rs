@@ -133,7 +133,7 @@ impl Item {
                     vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
                     sc(&[A::Bold, A::Italic, A::Underline, A::Heading1, A::Heading2, A::Heading3, A::BulletList, A::NumberedList]),
                 ),
-                Topic::Notes => (vec![Item::NewNoteKind, Item::NotesWidth, Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], sc(&[A::NewNote, A::NewFolder])),
+                Topic::Notes => (vec![Item::NewNoteKind, Item::NotesWidth, Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], sc(&[A::NewNote, A::NewFolder, A::ExportPdf])),
                 Topic::Search => (vec![], sc(&[A::Search, A::SearchSlash, A::FindNotes])),
                 Topic::App => (vec![Item::Language, Item::Toggle(Toggle::UsageMetrics)], sc(&[A::Palette, A::Settings, A::Help])),
                 Topic::Debug => (
@@ -161,7 +161,7 @@ impl Item {
                 Action::ScrollDown | Action::ScrollUp | Action::ScrollLeft | Action::ScrollRight | Action::Fullscreen | Action::ToggleSidebar => Topic::Moving,
                 Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser | Action::Colors => Topic::Tools,
                 Action::InsertPicture | Action::InsertPage | Action::DeletePage => Topic::Pages,
-                Action::NewNote | Action::NewFolder => Topic::Notes,
+                Action::NewNote | Action::NewFolder | Action::ExportPdf => Topic::Notes,
                 Action::Search | Action::SearchSlash | Action::FindNotes => Topic::Search,
                 Action::Palette | Action::Settings | Action::Help => Topic::App,
                 _ => Topic::Typing,

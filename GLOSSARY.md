@@ -53,6 +53,7 @@ is updated.
 | **default note kind** | What a new note is: A4 landscape (default), A4 upright or Canvas, chosen in Settings → Notes. Made by "+ Add note", Ctrl+N, and A or % in the notes list. | |
 | **notes width** | The width of the notes list, a setting (2.8 inches by default), changed by its slider or by dragging the list's right edge; nothing else changes it. | |
 | **colour menu** | The menu of a drawing tool's colour button (beside the tool): colours and widths. Opened and closed by the button or **C**; inside it a letter picks a colour and a digit the width (C R 3 = red, width 3). | The pen tool's button itself. |
+| **PDF export** | Ctrl+E / File → Export as PDF…: the note as a PDF in Downloads, each page a 300 dpi picture drawn by OneCoat, so pencil keeps its grain (xnotes' export is vector, without the grain). | Importing a PDF (a PDF made into a note). |
 | **item** | One thing on a page or canvas: a stroke, text box, picture, shape, tape. | |
 | **Share button** | The purple button at the far right of the top bar. It opens the Share window, which explains how to share the vault's folder through Nextcloud (OneCoat shares nothing itself). | OneNote's Share, which sends invitations |
 | **handle** | One of the eight small white squares on a picture selected alone: the four corners resize it (keeping its shape unless Shift is held), the middles of the four edges stretch it one way (only wider or only taller). | |

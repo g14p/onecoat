@@ -2040,3 +2040,29 @@ the direction, not current work.
     C R 3, C G 3, C Y 3, C O 4, C B 9 and C W 1 do what was asked. Upper or lower case is the same.
   - The tooltips show it: a swatch "Red (R)", a width "Width 5 (5)", and the colour button
     explains the keys. (`colorkeys`, tested; checked live.)
+
+## 96. Export a note as a PDF, the pencil with its grain (Dec 9)
+
+- **Request** (Dec 9): "can you build a pdf export feature for onecoat?", then "xnotes also has pdf
+  export btw. Just for onecoat i would like to have the nice pencil strokes on there that are
+  characteristic to onecoat." and "make the pdf export default to Ctrl+e as a shortcut".
+- **Change (awaiting the owner's test)**:
+  - **Ctrl+E** (Settings → Shortcuts, "Export the note as a PDF"), **File → Export as PDF…** and
+    **right-click a note → Export as PDF…** write the note to `Downloads/<note name>.pdf` (" 2"
+    when taken); a message says where, with "Open folder". The open note is exported as shown,
+    unsaved edits included; a note picked in the list is read from its file. It runs on its own
+    thread, the status line counting the pages.
+  - Every page is drawn by OneCoat itself (`pagerender.rs`) at 300 dpi, as the window draws it:
+    paper colour, template or pattern, the imported PDF page, the typed text (the phone's fonts),
+    then the items — pencil with its grain and pressed-paper light, overlapping pencil strokes
+    composited as on screen, the highlighter and translucent ink see-through, text boxes,
+    shapes, tape and pictures. A PDF page per page, the paper's size (margins included); a
+    canvas is one page the size of its drawing.
+  - Each page is one picture in the PDF (`pdfexport.rs`, written by hand, Flate-compressed RGB).
+    What we decided: that is what keeps the pencil's grain exactly; the price is that text in
+    the exported PDF is not selectable or searchable, and an imported PDF is redrawn as pixels.
+    xnotes' own export stays the one for vector PDFs with real text.
+  - In the Winlover profile Ctrl+E stays OneNote's search (Find notes) and the export takes
+    Find notes' old key (Ctrl+Shift+F).
+  - Tested (pen, pencil grain, highlighter, pattern, text box, flow, PDF page, the PDF read back);
+    checked live: drawn pen, pencil and highlighter, Ctrl+E, the file compared with the screen.

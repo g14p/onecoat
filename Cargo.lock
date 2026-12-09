@@ -2005,6 +2005,7 @@ dependencies = [
  "chrono",
  "eframe",
  "epaint_default_fonts",
+ "flate2",
  "hayro",
  "image",
  "kurbo 0.13.1",

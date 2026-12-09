@@ -34,6 +34,8 @@ pub mod tooth;
 pub mod gpupencil;
 pub mod layering;
 pub mod draw;
+pub mod pagerender;
+pub mod pdfexport;
 pub mod colorkeys;
 pub mod notepick;
 pub mod pinch;

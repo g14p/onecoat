@@ -241,3 +241,15 @@ fn usage_metrics_are_on_by_default_and_a_profile_keeps_them_on() {
     v.as_object_mut().unwrap().remove("usage_metrics");
     assert!(Settings::from_json(&v).usage_metrics);
 }
+
+/// Ctrl+E exports a PDF (INTENTIONS 96), except for the Winlover, whose Ctrl+E is OneNote's
+/// search; the export then takes Find notes' old key.
+#[test]
+fn ctrl_e_exports_except_for_the_winlover() {
+    let s = Settings::default();
+    assert_eq!(s.binding(Action::ExportPdf).label(), "Ctrl+E");
+    let mut w = Settings::default();
+    (profile("winlover").unwrap().preset)(&mut w);
+    assert_eq!(w.binding(Action::FindNotes).label(), "Ctrl+E");
+    assert_eq!(w.binding(Action::ExportPdf).label(), "Ctrl+Shift+F");
+}

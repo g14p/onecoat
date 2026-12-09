@@ -32,6 +32,8 @@ pub enum Action {
     NewFolder,
     ToggleSidebar,
     FindNotes,
+    /// The open note as a PDF, pencil grain and all (INTENTIONS 96).
+    ExportPdf,
     Pen,
     Pencil,
     Highlighter,
@@ -52,7 +54,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 36] = [
+    pub const ALL: [Action; 37] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -74,6 +76,7 @@ impl Action {
         Action::NewFolder,
         Action::ToggleSidebar,
         Action::FindNotes,
+        Action::ExportPdf,
         Action::Pen,
         Action::Pencil,
         Action::Highlighter,
@@ -123,6 +126,7 @@ impl Action {
             Action::NewFolder => "new_folder",
             Action::ToggleSidebar => "toggle_sidebar",
             Action::FindNotes => "find_notes",
+            Action::ExportPdf => "export_pdf",
             Action::Pen => "pen",
             Action::Pencil => "pencil",
             Action::Highlighter => "highlighter",
@@ -165,6 +169,7 @@ impl Action {
             Action::NewFolder => "New folder",
             Action::ToggleSidebar => "Show or hide the folder and note lists",
             Action::FindNotes => "Find notes in the vault or a folder",
+            Action::ExportPdf => "Export the note as a PDF",
             Action::Pen => "Pen",
             Action::Pencil => "Pencil",
             Action::Highlighter => "Highlighter",
@@ -207,6 +212,7 @@ impl Action {
             Action::NewFolder => "Neuer Ordner",
             Action::ToggleSidebar => "Ordner- und Notizliste ein/aus",
             Action::FindNotes => "Notizen finden",
+            Action::ExportPdf => "Notiz als PDF exportieren",
             Action::Pen => "Stift",
             Action::Pencil => "Bleistift",
             Action::Highlighter => "Textmarker",
@@ -250,6 +256,7 @@ impl Action {
             Action::NewFolder => Binding { key: Key::N, ctrl: true, shift: true, alt: false },
             Action::ToggleSidebar => Binding { key: Key::B, ctrl: true, shift: true, alt: false },
             Action::FindNotes => Binding { key: Key::F, ctrl: true, shift: true, alt: false },
+            Action::ExportPdf => ctrl(Key::E),
             Action::Pen => k(Key::P),
             Action::Pencil => Binding { key: Key::P, ctrl: false, shift: true, alt: false },
             Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false },
