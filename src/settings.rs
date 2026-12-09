@@ -278,6 +278,48 @@ impl Action {
     }
 }
 
+/// How wide the notes list can be, in points (96 to an inch): 1.5 to 8 inches.
+pub const NOTES_WIDTH_RANGE: std::ops::RangeInclusive<f32> = 144.0..=768.0;
+
+/// What a new note is: "+ Add note", Ctrl+N, and A or % in the notes list make this kind
+/// (INTENTIONS 93). The others stay in the button's right-click menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteKind {
+    /// One A4 page, landscape.
+    Landscape,
+    /// One A4 page, upright.
+    Upright,
+    /// An infinite canvas (no typed text).
+    Canvas,
+}
+
+impl NoteKind {
+    pub const ALL: [NoteKind; 3] = [NoteKind::Landscape, NoteKind::Upright, NoteKind::Canvas];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            NoteKind::Landscape => "a4_landscape",
+            NoteKind::Upright => "a4_upright",
+            NoteKind::Canvas => "canvas",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Option<NoteKind> {
+        NoteKind::ALL.into_iter().find(|k| k.id() == s)
+    }
+
+    pub fn label(self, german: bool) -> &'static str {
+        match (self, german) {
+            (NoteKind::Landscape, false) => "A4 landscape",
+            (NoteKind::Landscape, true) => "A4 quer",
+            (NoteKind::Upright, false) => "A4 upright",
+            (NoteKind::Upright, true) => "A4 hochkant",
+            (NoteKind::Canvas, false) => "Canvas",
+            (NoteKind::Canvas, true) => "Leinwand",
+        }
+    }
+}
+
 /// A key with the modifiers that must be held with it (Ctrl stands for Cmd on a Mac).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Binding {
@@ -370,6 +412,10 @@ pub struct Settings {
     pub format_whole_part: bool,
     /// The language dates are written in; the system's until chosen.
     pub language: crate::when::Language,
+    /// What a new note is (INTENTIONS 93).
+    pub new_note: NoteKind,
+    /// The notes list's width in points; dragged or set with the slider (INTENTIONS 94).
+    pub notes_width: f32,
     /// The profile chosen in the customize mode ("Neu hier"): an id of [crate::profile::PROFILES].
     pub profile: Option<String>,
     /// A tutorial left before its end: the profile's id and the step to go on at.
@@ -402,6 +448,8 @@ impl Default for Settings {
             gpu_strokes: false,
             format_whole_part: true,
             language: crate::when::Language::system(),
+            new_note: NoteKind::Landscape,
+            notes_width: 3.2 * 96.0,
             profile: None,
             tutorial: None,
             // As the developer's profile, the default one (INTENTIONS 85).
@@ -470,6 +518,8 @@ impl Settings {
             "zoom_smoothing_ms": self.zoom_smoothing_ms,
             "smoothing_stages": self.smoothing_stages,
             "language": self.language.id(),
+            "new_note": self.new_note.id(),
+            "notes_width": self.notes_width,
             "ignore_scroll_while_pinching": self.ignore_scroll_while_pinching,
             "gpu_strokes": self.gpu_strokes,
             "format_whole_part": self.format_whole_part,
@@ -534,6 +584,12 @@ impl Settings {
         }
         if let Some(l) = v.get("language").and_then(Value::as_str).and_then(crate::when::Language::from_id) {
             s.language = l;
+        }
+        if let Some(k) = v.get("new_note").and_then(Value::as_str).and_then(NoteKind::from_id) {
+            s.new_note = k;
+        }
+        if let Some(w) = v.get("notes_width").and_then(Value::as_f64).filter(|w| w.is_finite()) {
+            s.notes_width = (w as f32).clamp(*NOTES_WIDTH_RANGE.start(), *NOTES_WIDTH_RANGE.end());
         }
         if let Some(keys) = v.get("shortcuts").and_then(Value::as_object) {
             for (id, b) in keys {

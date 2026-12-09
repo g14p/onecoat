@@ -49,6 +49,8 @@ impl App {
         match item {
             Item::Toggle(t) => (if *toggle_mut(&mut s, t) { self.tr("On", "An") } else { self.tr("Off", "Aus") }).to_string(),
             Item::Language => self.settings.language.label().to_string(),
+            Item::NewNoteKind => self.settings.new_note.label(self.de()).to_string(),
+            Item::NotesWidth => format!("{:.1} in", self.settings.notes_width / 96.0),
             Item::ScrollSpeed => format!("{:.2}×", self.settings.scroll_speed),
             Item::ScrollSmoothing => format!("{} ms", self.settings.scroll_smoothing_ms),
             Item::ZoomSmoothing => format!("{} ms", self.settings.zoom_smoothing_ms),
@@ -71,6 +73,12 @@ impl App {
                 let all = crate::when::Language::ALL;
                 let k = all.iter().position(|l| *l == self.settings.language).unwrap_or(0);
                 self.settings.language = all[(k + 1) % all.len()];
+                self.save_settings();
+            }
+            Item::NewNoteKind => {
+                let all = crate::settings::NoteKind::ALL;
+                let k = all.iter().position(|l| *l == self.settings.new_note).unwrap_or(0);
+                self.settings.new_note = all[(k + 1) % all.len()];
                 self.save_settings();
             }
             _ => {
@@ -188,6 +196,25 @@ impl App {
                     }
                 });
                 super::helpui::mark(item.key(), row.response);
+            }
+            Item::NewNoteKind => {
+                let de = self.de();
+                let row = ui.horizontal(|ui| {
+                    ui.label(&label).on_hover_text(item.help());
+                    for k in crate::settings::NoteKind::ALL {
+                        changed |= ui.radio_value(&mut self.settings.new_note, k, k.label(de)).changed();
+                    }
+                });
+                super::helpui::mark(item.key(), row.response);
+            }
+            Item::NotesWidth => {
+                let r = crate::settings::NOTES_WIDTH_RANGE;
+                let mut inches = self.settings.notes_width / 96.0;
+                let resp = super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut inches, r.start() / 96.0..=r.end() / 96.0).text(label).suffix(" in").fixed_decimals(1).step_by(0.1))).on_hover_text(item.help());
+                if resp.changed() {
+                    self.settings.notes_width = inches * 96.0;
+                    changed = true;
+                }
             }
             Item::ScrollSpeed => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text(label).suffix("×").fixed_decimals(2))).on_hover_text(item.help()).changed(),
             Item::ScrollSmoothing => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms"))).on_hover_text(item.help()).changed(),

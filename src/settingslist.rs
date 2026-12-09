@@ -96,6 +96,10 @@ pub fn toggle_mut(s: &mut Settings, t: Toggle) -> &mut bool {
 pub enum Item {
     Toggle(Toggle),
     Language,
+    /// What "+ Add note" makes (INTENTIONS 93).
+    NewNoteKind,
+    /// The notes list's width (INTENTIONS 94).
+    NotesWidth,
     ScrollSpeed,
     ScrollSmoothing,
     ZoomSmoothing,
@@ -129,7 +133,7 @@ impl Item {
                     vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
                     sc(&[A::Bold, A::Italic, A::Underline, A::Heading1, A::Heading2, A::Heading3, A::BulletList, A::NumberedList]),
                 ),
-                Topic::Notes => (vec![Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], sc(&[A::NewNote, A::NewFolder])),
+                Topic::Notes => (vec![Item::NewNoteKind, Item::NotesWidth, Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], sc(&[A::NewNote, A::NewFolder])),
                 Topic::Search => (vec![], sc(&[A::Search, A::SearchSlash, A::FindNotes])),
                 Topic::App => (vec![Item::Language, Item::Toggle(Toggle::UsageMetrics)], sc(&[A::Palette, A::Settings, A::Help])),
                 Topic::Debug => (
@@ -149,7 +153,7 @@ impl Item {
             Item::ScrollSpeed | Item::Toggle(Toggle::VimPaging) => Topic::Moving,
             Item::Toggle(Toggle::GpuStrokes) => Topic::Tools,
             Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing) => Topic::Typing,
-            Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes) => Topic::Notes,
+            Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
             Item::Toggle(Toggle::Debug | Toggle::IgnoreScrollWhilePinching) | Item::ScrollSmoothing | Item::ZoomSmoothing | Item::SmoothingStages => Topic::Debug,
             Item::Shortcut(a) => match a {
@@ -184,6 +188,8 @@ impl Item {
             Item::Toggle(Toggle::Debug) => t("Debug mode", "Debug-Modus"),
             Item::Toggle(Toggle::IgnoreScrollWhilePinching) => t("Ignore touchpad scrolling during a pinch", "Touchpad-Scrollen beim Zoomen mit zwei Fingern ignorieren"),
             Item::Language => t("Language", "Sprache"),
+            Item::NewNoteKind => t("New notes are", "Neue Notizen sind"),
+            Item::NotesWidth => t("Width of the notes list", "Breite der Notizliste"),
             Item::ScrollSpeed => t("Scroll speed", "Scrollgeschwindigkeit"),
             Item::ScrollSmoothing => t("Scroll smoothing", "Scroll-Glättung"),
             Item::ZoomSmoothing => t("Zoom smoothing", "Zoom-Glättung"),
@@ -206,6 +212,8 @@ impl Item {
             Item::Toggle(Toggle::Debug) => "Show status messages, log input and frame times on the terminal, and tune the touchpad smoothing.",
             Item::Toggle(Toggle::IgnoreScrollWhilePinching) => "Touchpads often report some scrolling along with a pinch; with this on it does not move the page.",
             Item::Language => "The language of the date under a note's name and of OneCoat's messages.",
+            Item::NotesWidth => "How wide the list of notes is, in inches. Dragging its right edge changes it too; nothing else does.",
+            Item::NewNoteKind => "What \"+ Add note\", Ctrl+N and A or % in the notes list make: an A4 page landscape or upright, or an infinite canvas. The others stay in the button's right-click menu.",
             Item::ScrollSpeed => "How far the wheel and the touchpad scroll the page.",
             Item::ScrollSmoothing => "Low-pass filter for touchpad scrolling: a longer time smooths more but lags more; 0 turns it off.",
             Item::ZoomSmoothing => "Low-pass filter for pinch zoom: a longer time smooths more but lags more; 0 turns it off.",

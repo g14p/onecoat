@@ -85,3 +85,17 @@ fn the_arrows_browse_with_or_without_vim_keys() {
         assert_eq!(run(vim, &[(Key::ArrowDown, NONE), (Key::ArrowUp, NONE)]), [(true, Some(ListCmd::Down)), (true, Some(ListCmd::Up))]);
     }
 }
+
+/// A or % in a list asks for a new note of the default kind (INTENTIONS 93), with and without
+/// vim's keys; Shift+A and Ctrl+A do not.
+#[test]
+fn a_or_percent_asks_for_a_new_note() {
+    for vim in [true, false] {
+        let mut l = ListKeys::default();
+        assert_eq!(l.feed(Key::A, NONE, vim), (true, Some(ListCmd::New)), "vim {vim}");
+        assert_eq!(l.feed_text("%"), Some(ListCmd::New));
+        assert_eq!(l.feed_text("a"), None, "the key A is enough, its letter is not a second note");
+        assert_eq!(l.feed(Key::A, Modifiers::SHIFT, vim).1, None);
+        assert_eq!(l.feed(Key::A, CTRL, vim).1, None);
+    }
+}

@@ -45,6 +45,9 @@ fn a_blank_canvas_is_a_canvas_with_no_pages() {
     assert!(m.get("pages").is_none());
     assert_eq!(m["items"], json!([]));
     assert_eq!(m["created"], "2026-12-04T10:00:00Z");
+    // Plain white paper: no grid (INTENTIONS 92). "background" is xnotes' own field.
+    assert_eq!(m["background"]["pattern"], "none");
+    assert_eq!(m["background"]["paper_color"], json!([255, 255, 255, 255]));
     let n = Note::from_bytes(&blank_canvas("x")).unwrap();
     assert!(n.canvas);
     assert_eq!(n.pages.len(), 1, "shown as one page");

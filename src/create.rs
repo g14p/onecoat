@@ -30,10 +30,11 @@ fn zip(manifest: &Value, pdf: Option<&[u8]>) -> Vec<u8> {
     z.finish().expect("in memory").into_inner()
 }
 
-/// An empty infinite canvas (docs/xnote-format/05-xcanvas.md), on a grid like the app's.
+/// An empty infinite canvas (docs/xnote-format/05-xcanvas.md) on plain white paper: no pattern,
+/// and white also where the phone's theme paper is dark (INTENTIONS 92).
 pub fn blank_canvas(created: &str) -> Vec<u8> {
     let m = json!({"format": "xcanvas", "version": 1, "created": created, "dpi": DPI,
-        "background": {"pattern": "grid", "pattern_color": [150, 150, 150, 128], "spacing": 64.0}, "items": []});
+        "background": {"pattern": "none", "pattern_color": [150, 150, 150, 128], "spacing": 64.0, "paper_color": [255, 255, 255, 255]}, "items": []});
     zip(&m, None)
 }
 

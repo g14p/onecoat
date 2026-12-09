@@ -1974,3 +1974,47 @@ the direction, not current work.
   colours, the note's own ("In this note", for the pen) and the widths. With no drawing tool in
   hand it takes the pen first and shows the Draw tab. Not while typing; in the lists vim's ciw
   keeps its c. Changeable in Settings → Shortcuts like every shortcut. Checked live.
+
+## 92. A new canvas is white, without a pattern, and opens zoomed in (Dec 9)
+
+- **Request** (Dec 9): "per default a canvas should not use grid background (how is btw the name
+  of those backgrounds in xnotes? write it in glossary.) a canvas should per default use white
+  background in onecoat and also it should open the new note zoomed in like in this picture"
+  (the picture showed the title at about 125 %). Also: when a renamed note is a search result,
+  its name and its place were written over each other.
+- **Change (awaiting the owner's test)**:
+  - A new canvas is written with the pattern "none" and the paper colour white
+    (`"background": {"pattern": "none", …, "paper_color": [255,255,255,255]}`); xnotes calls
+    these backgrounds *pattern* (none, lines, dots, grid) and, for a custom one, *template* (see
+    GLOSSARY). No format extension: the keys are xnotes' own.
+  - A new canvas opens at 125 % (`NEW_CANVAS_ZOOM`). The zoom is set outright, so it does not
+    glide back to the zoom of the note before (`View::set_zoom`, tested; checked live).
+  - Search results: a long note name ends in "…" before the place label, and the search index
+    is renewed after a rename (tested).
+
+## 93. A and % add a note of the default kind, chosen in the settings (Dec 9)
+
+- **Request** (Dec 9): "in the notes tab pressing % or a should create an new note using the
+  default note type which currently is A4 quer. The default note type is also what is created
+  when pressing the "+ Notiz hinzufügen" Button. The default note type should be selectable in
+  the settings".
+- **Change (awaiting the owner's test)**: Settings → Notes → "New notes are": A4 landscape
+  (default), A4 upright or Canvas. "+ Add note", Ctrl+N, and A or % in the notes list (A
+  without Shift; % as typed, as in vim's netrw) all add a note of that kind, with its name
+  field open. Right-click on "+ Add note" still offers every kind. (Tested; checked live.)
+
+## 94. The notes list is 3.2 inches wide and keeps its width (Dec 9)
+
+- **Request** (Dec 9): "the width of the notes tab should be stored in settings and be adjustable
+  per slider additionally to dragging the notes tab wider manually. Also no action should reset
+  the notes tab to its original width. Check that nothing does that…" and "should be 3.2 inches
+  wide in total".
+- **Change (awaiting the owner's test)**:
+  - The width is a setting (`notes_width`, 3.2 in = 307 points by default, 1.5–8 in). Settings →
+    Notes → "Width of the notes list" is a slider in inches; dragging the list's right edge
+    changes the same setting and saves it when let go.
+  - Why it was reset before: egui kept the dragged width itself and shrank it whenever there
+    was less room for a frame (e.g. while a window or the search took space), and that smaller
+    width stayed. Now the list is drawn at exactly the width in the settings and egui keeps none.
+    Only the slider, the drag and importing settings change it (checked by search through the
+    code; checked live across search, creating, renaming and deleting notes).

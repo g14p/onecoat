@@ -73,6 +73,8 @@ pub enum ListCmd {
     In,
     /// ciw (vim) or F2.
     Rename,
+    /// A or %: a new note of the default kind (INTENTIONS 93).
+    New,
 }
 
 /// The keys of the folder and notes lists: the arrows and F2 always; with vim's page keys also
@@ -83,6 +85,14 @@ pub struct ListKeys {
 }
 
 impl ListKeys {
+    /// A character typed in a list: "%" asks for a new note (as in vim's file lists).
+    pub fn feed_text(&mut self, s: &str) -> Option<ListCmd> {
+        (s == "%").then(|| {
+            self.typed.clear();
+            ListCmd::New
+        })
+    }
+
     /// A key pressed in a list: whether the list takes it, and what it asks for.
     pub fn feed(&mut self, key: Key, m: Modifiers, vim: bool) -> (bool, Option<ListCmd>) {
         if m.command || m.alt || m.ctrl {
@@ -90,6 +100,10 @@ impl ListKeys {
             return (false, None);
         }
         match key {
+            Key::A if !m.shift => {
+                self.typed.clear();
+                return (true, Some(ListCmd::New));
+            }
             Key::ArrowDown if !m.shift => return (true, Some(ListCmd::Down)),
             Key::ArrowUp if !m.shift => return (true, Some(ListCmd::Up)),
             Key::F2 => {

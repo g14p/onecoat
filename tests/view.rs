@@ -265,3 +265,18 @@ fn a_pinch_stops_a_glide() {
     run(&mut v, t, 1.0);
     assert!((v.offset[1] - y).abs() < 1.0, "it stopped where it was: {} → {}", y, v.offset[1]);
 }
+
+/// A new canvas opens zoomed in (INTENTIONS 92): a zoom set outright stays put, it does not glide back.
+#[test]
+fn a_zoom_set_outright_stays_after_frames() {
+    let mut v = View::new();
+    v.set_zoom(1.25);
+    v.reset();
+    let mut t = 0.0;
+    for _ in 0..120 {
+        t += 1.0 / 60.0;
+        v.step(t, [800.0, 600.0], [1000.0, 800.0]);
+    }
+    assert!((v.zoom - 1.25).abs() < 1e-4, "zoom {}", v.zoom);
+    assert!((v.zoom_target() - 1.25).abs() < 1e-4);
+}

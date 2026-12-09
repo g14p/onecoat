@@ -263,6 +263,14 @@ impl View {
         self.zoom_filter.reset(self.zoom_goal);
     }
 
+    /// Set the zoom outright (a new canvas opens zoomed in, INTENTIONS 92); nothing glides back.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.fly = None;
+        self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom_goal = (self.zoom as f64).ln();
+        self.zoom_filter.reset(self.zoom_goal);
+    }
+
     /// Zoom by [factor] around [anchor], smoothly (touchpad pinch, Ctrl+wheel, zoom keys): the
     /// factors add up, and the zoom follows them through the low-pass filter.
     pub fn zoom_by(&mut self, factor: f32, anchor: [f32; 2]) {

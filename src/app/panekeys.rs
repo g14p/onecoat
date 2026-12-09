@@ -65,13 +65,20 @@ impl App {
             }
             if pane != Pane::Page {
                 let (mine, cmd) = self.list_vim.feed(k, m, vim);
-                if mine {
+                // A new note only from the notes list (INTENTIONS 93).
+                if mine && !(pane == Pane::Folders && cmd == Some(ListCmd::New)) {
                     eaten.push((k, m));
                     cmds.extend(cmd);
                 }
             }
         }
-        if eaten.is_empty() {
+        // "%" comes as typed text (Shift and a digit on most keyboards): a new note too.
+        let percent = self.pane() == Pane::Notes && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if self.list_vim.feed_text(t).is_some())));
+        if percent {
+            cmds.push(ListCmd::New);
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == "%")));
+        }
+        if eaten.is_empty() && !percent {
             return;
         }
         ctx.input_mut(|i| {
@@ -138,7 +145,7 @@ impl App {
                     self.move_folder_up(&path, col);
                 }
             }
-            ListCmd::In => {}
+            ListCmd::In | ListCmd::New => {}
             ListCmd::Rename => {
                 let (path, name, _, _) = rows[at].clone();
                 if path != self.root {

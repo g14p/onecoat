@@ -36,6 +36,8 @@ use metricsui::MetricsChart;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
 const BASE: f32 = 96.0 / 150.0;
+/// The zoom a new canvas opens at: its title and lines a quarter larger than a page's at 100 %.
+const NEW_CANVAS_ZOOM: f32 = 1.25;
 /// Memory kept for rendered PDF pages, of every note (see pagepool.rs).
 const PDF_MEMORY: usize = 1 << 30;
 /// Notes kept as they were shown, for going back to them at once.
@@ -2376,7 +2378,10 @@ impl App {
     fn pages(&mut self, root: &mut egui::Ui) {
         let ctx = &root.ctx().clone();
         let notes = self.lib.find(&self.folder).map(|f| f.notes.clone()).unwrap_or_default();
-        egui::Panel::left("pages").default_size(220.0 + 96.0) // one inch (96 points) wider than before
+        // Its width is the settings' (INTENTIONS 94): exactly that, so nothing else (a panel
+        // opening beside it, a narrow window for a moment) can change it; its edge is dragged
+        // by [notes_edge].
+        let panel = egui::Panel::left("pages").exact_size(self.settings.notes_width).resizable(false)
            .frame(egui::Frame::new().fill(LIST_BG)).show(root, |ui| {
             ui.add_space(6.0);
             let add = helpui::mark("notes.add", add_row_w(ui, self.tr("Add note", "Notiz hinzufügen"), ui.available_width() - SORT_W));
@@ -2410,7 +2415,7 @@ impl App {
             });
             if add.on_hover_text(tip).clicked() {
                 self.count("new_note", false);
-                self.new_note(ctx, true);
+                self.new_default_note(ctx);
             }
             ui.add_space(4.0);
             if notes.is_empty() {
@@ -2612,6 +2617,32 @@ impl App {
             }
             self.list_rect = self.list_rect.union(ui.max_rect());
         });
+        self.notes_edge(ctx, panel.response.rect);
+    }
+
+    /// The right edge of the notes list [list]: dragged, it sets the list's width, kept in the
+    /// settings when let go (INTENTIONS 94).
+    fn notes_edge(&mut self, ctx: &egui::Context, list: Rect) {
+        let edge = Rect::from_min_max(Pos2::new(list.right() - 3.0, list.top()), Pos2::new(list.right() + 3.0, list.bottom()));
+        let mut drag = 0.0;
+        let mut done = false;
+        egui::Area::new(egui::Id::unique("notes-edge")).fixed_pos(edge.min).order(egui::Order::Foreground).show(ctx, |ui| {
+            let r = ui.interact(edge, ui.scope_id().with("drag"), Sense::drag());
+            if r.hovered() || r.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                ui.painter().line_segment([Pos2::new(list.right(), list.top()), Pos2::new(list.right(), list.bottom())], Stroke::new(2.0, Color32::from_gray(170)));
+            }
+            drag = r.drag_delta().x;
+            done = r.drag_stopped();
+        });
+        if drag != 0.0 {
+            let r = crate::settings::NOTES_WIDTH_RANGE;
+            self.settings.notes_width = (self.settings.notes_width + drag).clamp(*r.start(), *r.end());
+        }
+        if done {
+            self.count("notes_width", false);
+            self.save_settings();
+        }
     }
 
     /// The notes on the clipboard (copied here or in a file manager), and whether they were cut
@@ -2749,6 +2780,7 @@ impl App {
         use egui::{Key, Modifiers as M};
         let mut steps: Vec<(isize, crate::notepick::How)> = Vec::new();
         let (mut all, mut delete, mut rename) = (false, false, false);
+        let mut new_note = false;
         let mut clip: Vec<egui::Event> = Vec::new();
         ctx.input_mut(|i| {
             // With Shift or Ctrl first: a key asked for without Shift also takes Shift+key.
@@ -2780,6 +2812,7 @@ impl App {
                 crate::panes::ListCmd::In if self.settings.subnotes => indent = Some(true),
                 crate::panes::ListCmd::Out if self.settings.subnotes => indent = Some(false),
                 crate::panes::ListCmd::Rename => rename = true,
+                crate::panes::ListCmd::New => new_note = true,
                 _ => {}
             }
         }
@@ -2831,6 +2864,11 @@ impl App {
         }
         if delete {
             self.delete_picked();
+        }
+        if new_note {
+            self.count("new_note", true);
+            self.new_default_note(ctx);
+            return;
         }
         if rename && self.picks.marked.len() == 1 {
             let p = self.picks.marked[0].clone();
@@ -3050,6 +3088,8 @@ impl App {
                     }
                 }
                 self.lib = scan(&self.root);
+                // The search shows the new name (and opens the note where it is now).
+                self.finder.update(&self.root);
                 self.status.clear();
             }
             Err(e) => self.status = format!("Cannot rename: {e}"),
@@ -3918,6 +3958,13 @@ fn template_id(t: &Arc<crate::template::Template>, spec: &crate::template::PageS
 /// A cheap fingerprint of a note's PDF: its path, length and a sample of its bytes.
 /// [text] at [pos], [size] points, wrapped at [wrap]. While [zooming] it is laid out at one of a few
 /// sizes and scaled to [size], so the font atlas is not filled anew every frame (see zoomtext.rs).
+/// [text] on one line at most [width] wide, ending with "…" when it is longer.
+fn one_line(ui: &egui::Ui, text: String, font: FontId, color: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple(text, font, color, width);
+    job.wrap = egui::text::TextWrapping { max_width: width, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
 /// Where the title above a note's content is: [origin] is the content's top left at zoom [z],
 /// [right] the right edge of the page area.
 fn title_rect_at(origin: Pos2, z: f32, right: f32) -> Rect {
@@ -5242,7 +5289,7 @@ impl App {
             Action::InsertPicture if has_note => self.ask_picture(),
             Action::InsertPage if has_note => self.insert_page(),
             Action::DeletePage if has_note => self.delete_page(),
-            Action::NewNote => self.new_note(ctx, true),
+            Action::NewNote => self.new_default_note(ctx),
             Action::NewFolder => self.new_folder(),
             Action::ToggleSidebar => self.toggle_sidebar(),
             Action::FindNotes => self.open_find(),
@@ -5386,11 +5433,25 @@ impl App {
         }
     }
 
+    /// "+ Add note", Ctrl+N, A or % in the notes list: a note of the kind chosen in the settings
+    /// (INTENTIONS 93).
+    fn new_default_note(&mut self, ctx: &egui::Context) {
+        match self.settings.new_note {
+            crate::settings::NoteKind::Landscape => self.new_note(ctx, true),
+            crate::settings::NoteKind::Upright => self.new_note(ctx, false),
+            crate::settings::NoteKind::Canvas => self.new_canvas(ctx),
+        }
+    }
+
     /// Right-click on "+ Add note": an empty infinite canvas in the folder chosen.
     fn new_canvas(&mut self, ctx: &egui::Context) {
         let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         match crate::create::write_canvas(&self.target_folder(), self.tr("Untitled", "Unbenannt"), &crate::create::blank_canvas(&created)) {
-            Ok(p) => self.show_new_note(ctx, p, true),
+            Ok(p) => {
+                self.show_new_note(ctx, p, true);
+                // Opened close up, as for writing by hand (INTENTIONS 92).
+                self.view.set_zoom(NEW_CANVAS_ZOOM);
+            }
             Err(e) => self.status = format!("Cannot add a canvas: {e}"),
         }
     }
@@ -5552,7 +5613,6 @@ impl App {
                         ui.painter().rect_filled(rect, 4.0, Color32::from_black_alpha(14));
                     }
                     let p = ui.painter().with_clip_rect(rect);
-                    p.text(rect.min + Vec2::new(8.0, 7.0), egui::Align2::LEFT_TOP, &h.title, FontId::proportional(14.0), Color32::from_gray(25));
                     let place = match h.place {
                         crate::finder::Place::Name => in_name.to_string(),
                         crate::finder::Place::Text => "Text".to_string(),
@@ -5565,7 +5625,11 @@ impl App {
                         Some(f) if h.place != crate::finder::Place::Name => format!("{f} · {place}"),
                         _ => place,
                     };
-                    p.text(rect.right_top() + Vec2::new(-8.0, 9.0), egui::Align2::RIGHT_TOP, place, FontId::proportional(11.0), ACCENT);
+                    let at = p.text(rect.right_top() + Vec2::new(-8.0, 9.0), egui::Align2::RIGHT_TOP, place, FontId::proportional(11.0), ACCENT);
+                    // The name stops with "…" before the place, never under it.
+                    let room = (at.left() - 10.0 - (rect.left() + 8.0)).max(20.0);
+                    let name = one_line(ui, h.title.clone(), FontId::proportional(14.0), Color32::from_gray(25), room);
+                    p.galley(rect.min + Vec2::new(8.0, 7.0), name, Color32::from_gray(25));
                     p.text(rect.min + Vec2::new(8.0, 28.0), egui::Align2::LEFT_TOP, &h.snippet, FontId::proportional(12.0), grey);
                     if resp.on_hover_text(h.path.display().to_string()).clicked() {
                         open = Some(h.clone());
@@ -6480,5 +6544,27 @@ mod heading_rename_tests {
     fn notes_are_renamed_in_the_heading_folders_in_the_list() {
         assert!(renames_in_heading(false));
         assert!(!renames_in_heading(true));
+    }
+}
+
+#[cfg(test)]
+mod find_row_tests {
+    use super::*;
+
+    /// A found note's name ends with "…" before the folder and place beside it, so the two never
+    /// run over each other, also after the note was renamed to a longer name.
+    #[test]
+    fn a_long_name_in_the_search_list_stops_before_the_place() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let long = "03_Transformationen (Vorlesungsfolien) und noch viel mehr";
+            let g = one_line(ui, long.to_string(), FontId::proportional(14.0), Color32::BLACK, 150.0);
+            assert!(g.size().x <= 150.5, "fits: {}", g.size().x);
+            assert_eq!(g.rows.len(), 1, "one line");
+            assert!(g.text().ends_with('…') || g.rows[0].glyphs.last().is_some_and(|c| c.chr == '…'), "elided: {:?}", g.text());
+            let short = one_line(ui, "Note".to_string(), FontId::proportional(14.0), Color32::BLACK, 150.0);
+            assert!(!short.rows[0].glyphs.iter().any(|c| c.chr == '…'), "a short name stays whole");
+        });
+        out.textures_delta.clear();
     }
 }

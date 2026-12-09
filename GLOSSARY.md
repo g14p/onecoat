@@ -48,7 +48,10 @@ is updated.
 | **canvas** | An `.xcanvas` note: one endless area with no pages, growing in every direction as you draw past its edges. Holds no typed text. Made from the right-click menu of **+ Add note**. | A *page*. |
 | **paged note** | An `.xnote`: a note made of pages (blank, or one per page of an imported PDF). What **+ Add note** makes: one A4 landscape page. | |
 | **PDF note** | A paged note made by importing a PDF: a page per PDF page, the PDF kept inside the note. | The PDF file itself. |
-| **template** | An `.xtemplate`: a page background (ruling, planner layout, cover) carried inside a note. | The built-in rulings (lines, dots, grid). |
+| **template** | An `.xtemplate`: a custom page background (planner layout, cover) carried inside a note. xnotes' other kind of background besides the *pattern*. | The built-in *patterns* (lines, dots, grid). |
+| **pattern** | xnotes' name for a **ruled background** of a page or canvas: `none`, `lines`, `dots` or `grid` (xnotes' UI: "Pattern", with "Pattern colour"; in the file `"pattern"`, `"pattern_color"`, `"spacing"`). The colour under it is the **paper colour** (`page_color` in an .xnote, `paper_color` on a canvas). A new canvas in OneCoat has the pattern `none` on white paper (Dec 9). | A *template* (a custom background); a tape's pattern. |
+| **default note kind** | What a new note is: A4 landscape (default), A4 upright or Canvas, chosen in Settings → Notes. Made by "+ Add note", Ctrl+N, and A or % in the notes list. | |
+| **notes width** | The width of the notes list, a setting (3.2 inches by default), changed by its slider or by dragging the list's right edge; nothing else changes it. | |
 | **item** | One thing on a page or canvas: a stroke, text box, picture, shape, tape. | |
 | **Share button** | The purple button at the far right of the top bar. It opens the Share window, which explains how to share the vault's folder through Nextcloud (OneCoat shares nothing itself). | OneNote's Share, which sends invitations |
 | **handle** | One of the eight small white squares on a picture selected alone: the four corners resize it (keeping its shape unless Shift is held), the middles of the four edges stretch it one way (only wider or only taller). | |
