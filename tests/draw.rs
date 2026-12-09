@@ -2,7 +2,7 @@
 //! offer are OneNote's pen colours plus the colours already used in the note.
 
 use onecoat_viewer::doc::Doc;
-use onecoat_viewer::draw::{note_colors, stroke, Brush, Kind, HIGHLIGHTER_COLORS, PEN_COLORS, PENCIL_COLORS};
+use onecoat_viewer::draw::{note_colors, stroke, stroke_timed, times_along, Brush, Kind, HIGHLIGHTER_COLORS, PEN_COLORS, PENCIL_COLORS};
 use onecoat_viewer::note::{Item, Note};
 use onecoat_viewer::ops::Op;
 use onecoat_viewer::pencil::is_pencil;
@@ -19,9 +19,10 @@ fn drawn(b: &Brush) -> onecoat_viewer::note::Stroke {
 }
 
 #[test]
-fn a_pen_stroke_is_an_xnotes_pen_in_the_colour_and_width_chosen() {
+fn a_speed_fountain_pen_stroke_is_an_xnotes_speed_stroke_in_the_colour_and_width_chosen() {
     let s = drawn(&Brush { kind: Kind::Pen, rgba: [0x00, 0x63, 0xb1, 255], width: 3.0 });
-    assert_eq!(s.tool, "pen");
+    assert_eq!(s.tool, "speed", "INTENTIONS 99: the pen is xnotes' Speed pen");
+    assert_eq!(s.speed_strength, 0.8, "xnotes' Speed default");
     assert_eq!(s.rgba, [0x00, 0x63, 0xb1, 255]);
     assert_eq!(s.base_width, 3.0);
     assert_eq!(s.samples.len(), 3);
@@ -86,4 +87,59 @@ fn the_pencil_offers_a_very_light_lead_lighter_than_2h() {
     let (rgb, en, de) = PENCIL_COLORS.last().unwrap();
     assert!(rgb[0] > 0x6e + 0x20, "clearly lighter than Hard (2H): {rgb:?}");
     assert!(en.contains("4H") && de.contains("4H"), "{en} / {de}");
+}
+
+fn timed(b: &Brush, pts: &[[f64; 3]], times: &[f64], scale: f64) -> onecoat_viewer::note::Stroke {
+    let mut doc = Doc::from_bytes(&onecoat_viewer::create::blank_note("x")).unwrap();
+    Op::Add { page: 0, at: 0, item: stroke_timed(b, pts, times, scale) }.apply(&mut doc).unwrap();
+    let n = Note::from_bytes(&doc.to_bytes().unwrap()).unwrap();
+    match &n.pages[0].items[0] {
+        Item::Stroke(s) => s.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_speed_stroke_keeps_its_times_scale_and_widths_as_xnotes_does() {
+    let pen = Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 6.0 };
+    let pts: Vec<[f64; 3]> = (0..=40).map(|i| [i as f64 * 3.0, 50.0, 0.5]).collect();
+    let times: Vec<f64> = (0..=40).map(|i| i as f64 * 2.0).collect();
+    let s = timed(&pen, &pts, &times, 1.5);
+    assert_eq!(s.times, times, "whole ms, the samples' 4th element");
+    assert_eq!(s.speed_scale, 1.5);
+    assert_eq!(s.widths.len(), 41, "widths kept at pen-up, the 5th element");
+    let worked_out = onecoat_viewer::ink::speed_widths(&onecoat_viewer::note::Stroke { widths: vec![], ..s.clone() });
+    for (k, w) in s.widths.iter().zip(&worked_out) {
+        assert!((k - w).abs() < 0.0006, "{k} vs {w}");
+    }
+}
+
+#[test]
+fn a_fast_speed_stroke_is_thinner_than_a_slow_one() {
+    let pen = Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 6.0 };
+    let pts: Vec<[f64; 3]> = (0..=40).map(|i| [i as f64 * 3.0, 50.0, 0.5]).collect();
+    let slow: Vec<f64> = (0..=40).map(|i| i as f64 * 40.0).collect();
+    let fast: Vec<f64> = (0..=40).map(|i| i as f64 * 2.0).collect();
+    let w = |t: &[f64]| onecoat_viewer::ink::ribbon(&timed(&pen, &pts, t, 1.0)).half[20];
+    let (ws, wf) = (w(&slow), w(&fast));
+    assert!(ws > 2.8, "slow: near the full 3 px half width ({ws})");
+    assert!(wf < 1.0, "fast: thinned ({wf})");
+}
+
+#[test]
+fn an_untimed_speed_stroke_draws_at_full_width() {
+    let s = drawn(&Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 4.0 });
+    let r = onecoat_viewer::ink::ribbon(&s);
+    assert!(r.half.iter().all(|h| (h - 2.0).abs() < 1e-4), "{:?}", r.half);
+}
+
+#[test]
+fn times_follow_the_pointer_along_the_line() {
+    // The pointer passed x = 0 at 1000 ms, x = 10 at 1010 ms and x = 30 at 1050 ms; samples in
+    // between (curved through by the capture) take the time of their place along the way.
+    let clock = [(1000.0, [0.0, 0.0]), (1010.0, [10.0, 0.0]), (1050.0, [30.0, 0.0])];
+    let pts = [[0.0, 0.0, 0.5], [5.0, 0.0, 0.5], [10.0, 0.0, 0.5], [20.0, 0.0, 0.5], [30.0, 0.0, 0.5]];
+    assert_eq!(times_along(&pts, &clock), vec![0.0, 5.0, 10.0, 30.0, 50.0]);
+    assert_eq!(times_along(&pts[..1], &clock[..1]), vec![0.0]);
+    assert!(times_along(&pts, &[]).iter().all(|t| *t == 0.0));
 }

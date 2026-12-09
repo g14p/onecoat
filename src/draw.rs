@@ -111,12 +111,87 @@ fn round(v: f64, places: i32) -> f64 {
     (v * k).round() / k
 }
 
-/// The stroke item [b] draws through [samples] (`[x, y, pressure]`, content px).
+/// The speed fountain pen's strength: xnotes' Speed pen default (ToolDefaults, `speedStrength`).
+pub const SPEED_STRENGTH: f64 = 0.8;
+
+/// When the pointer passed each of [points] (ms from the first, whole ms), from [clock]: the
+/// pointer's positions as they came, each with its time in ms. A sample between two of them (the
+/// capture curves through fast strokes) takes the time of its place along the way.
+pub fn times_along(points: &[[f64; 3]], clock: &[(f64, [f64; 2])]) -> Vec<f64> {
+    let n = points.len();
+    if clock.len() < 2 || n == 0 {
+        return vec![0.0; n];
+    }
+    let mut arc = vec![0.0; clock.len()];
+    for k in 1..clock.len() {
+        arc[k] = arc[k - 1] + (clock[k].1[0] - clock[k - 1].1[0]).hypot(clock[k].1[1] - clock[k - 1].1[1]);
+    }
+    let mut along = vec![0.0; n];
+    for i in 1..n {
+        along[i] = along[i - 1] + (points[i][0] - points[i - 1][0]).hypot(points[i][1] - points[i - 1][1]);
+    }
+    let (total, length) = (arc[arc.len() - 1], along[n - 1]);
+    let t0 = clock[0].0;
+    let mut k = 1;
+    along
+        .iter()
+        .map(|&a| {
+            let want = if length > 0.0 { a / length * total } else { 0.0 };
+            while k < clock.len() - 1 && arc[k] < want {
+                k += 1;
+            }
+            let (a0, a1) = (arc[k - 1], arc[k]);
+            let f = if a1 > a0 { ((want - a0) / (a1 - a0)).clamp(0.0, 1.0) } else { 1.0 };
+            (clock[k - 1].0 + f * (clock[k].0 - clock[k - 1].0) - t0).max(0.0).round()
+        })
+        .collect()
+}
+
+/// The stroke item [b] draws through [samples] (`[x, y, pressure]`, content px), untimed.
 pub fn stroke(b: &Brush, samples: &[[f64; 3]]) -> Value {
+    stroke_timed(b, samples, &[], 1.0)
+}
+
+/// The stroke item [b] draws through [samples], the pointer passing them at [times] (ms from the
+/// first; empty: not known) at [speed_scale] screen points a content px. The pen is xnotes' Speed
+/// pen (INTENTIONS 99): its samples carry their times and the widths kept at pen-up, as xnotes
+/// writes them, so the phone draws it as drawn here.
+pub fn stroke_timed(b: &Brush, samples: &[[f64; 3]], times: &[f64], speed_scale: f64) -> Value {
     let pts: Vec<Value> = samples.iter().map(|p| json!([round(p[0], 2), round(p[1], 2), round(p[2].clamp(0.0, 1.0), 3)])).collect();
     // No pressure from mouse or touchpad yet: the stroke keeps its width all along.
     let (tool, config) = match b.kind {
-        Kind::Pen => ("pen", json!({"base_width": b.width, "pressure_enabled": false, "pressure_min_factor": 0.35, "direction_strength": 0.0, "rgba": [b.rgba[0], b.rgba[1], b.rgba[2], 255]})),
+        Kind::Pen => {
+            let rgba = [b.rgba[0], b.rgba[1], b.rgba[2], 255];
+            let timed = times.len() == samples.len() && times.iter().any(|t| *t != 0.0);
+            let st = crate::note::Stroke {
+                tool: "speed".into(),
+                rgba,
+                base_width: b.width,
+                pressure_enabled: false,
+                samples: samples.iter().map(|p| [round(p[0], 2), round(p[1], 2), round(p[2].clamp(0.0, 1.0), 3)]).collect(),
+                times: if timed { times.iter().map(|t| t.round()).collect() } else { vec![] },
+                speed_strength: SPEED_STRENGTH,
+                speed_scale,
+                ..Default::default()
+            };
+            // As xnotes writes a speed stroke: time as the 4th element of every sample, and the
+            // widths worked out at pen-up as the 5th when it is timed.
+            let widths = if timed { crate::ink::speed_widths(&st) } else { vec![] };
+            let pts: Vec<Value> = st
+                .samples
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    let t = st.times.get(i).copied().unwrap_or(0.0);
+                    match widths.get(i) {
+                        Some(w) if *w > 0.0 => json!([p[0], p[1], p[2], t, round(*w, 3)]),
+                        _ => json!([p[0], p[1], p[2], t]),
+                    }
+                })
+                .collect();
+            let config = json!({"base_width": b.width, "pressure_enabled": false, "pressure_min_factor": 0.35, "direction_strength": 0.0, "rgba": rgba, "speed_strength": SPEED_STRENGTH});
+            return json!({"kind": "stroke", "tool": "speed", "config": config, "samples": pts, "speed_scale": speed_scale});
+        }
         Kind::Pencil => {
             // Kept a pencil whatever was asked: grey (the channels' mean) and 1–8 px.
             let [r, g, bl, _] = b.rgba;

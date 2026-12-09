@@ -4,7 +4,7 @@
 //! Ink: turns a stroke's samples into the variable-width ribbon xnotes draws. A port of the core of
 //! `StrokeEngine.build` (docs/xnote-format/06-rendering.md): low-pass smoothing over arc length,
 //! the logistic pressure curve, held ends for pen and highlighter, and the calligraphy direction
-//! term, and the taper pen. The calligraphy nib's head/reversal rules and the speed pen are not
+//! term, the taper pen and the speed pen. The calligraphy nib's head/reversal rules are not
 //! ported yet. `tests/conformance.rs` holds the Android app's own StrokeEngine vectors.
 
 use crate::note::Stroke;
@@ -18,6 +18,16 @@ const CAP_SEGMENTS: usize = 12;
 /// Taper pen: strokes with less arc than this (at 100 % zoom) are not tapered.
 const TAPER_MIN_LEN: f64 = 8.0;
 const TAPER_TAIL: f64 = 0.01;
+/// Speed pen: the default top speed in dp/ms, where the line is thinnest (StrokeEngine.SPEED_HI).
+pub const SPEED_HI: f64 = 0.6;
+/// Speed pen: half the moving time (ms) the nib's speed is measured over around each sample.
+const SPEED_WINDOW_MS: f64 = 25.0;
+/// Speed pen: a step crossed slower than this fraction of the top speed counts as holding still.
+const SPEED_FLOOR: f64 = 0.1;
+/// Speed pen: the default blur of the width along the path, in pen widths (the bell's sigma).
+pub const DEFAULT_SPEED_SMOOTHING: f64 = 0.25;
+/// Speed pen: how many sigmas the blur's bell reaches either side of a point.
+const SPEED_BLUR_REACH: f64 = 3.0;
 
 /// The smoothed centreline and the half width at each point, in content px.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,6 +73,119 @@ fn ema_by_arc(v: &[f64], steps: &[f64], lambda: f64) -> Vec<f64> {
 pub fn half_width(base: f64, pressure_enabled: bool, m: f64, ds: f64, pressure: f64, ty: f64) -> f64 {
     let p = if pressure_enabled { logistic_ease(pressure, PRESSURE_CURVE_K) } else { 1.0 };
     base * (m + (1.0 - m) * p) * (1.0 + ds * ty).max(MIN_DIRECTION) / 2.0
+}
+
+/// Hermite smoothstep: 0 below [lo], 1 above [hi], an S-curve between (StrokeEngine.smoothstep).
+fn smoothstep(lo: f64, hi: f64, x: f64) -> f64 {
+    if hi <= lo {
+        return if x >= hi { 1.0 } else { 0.0 };
+    }
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Raw arc at moving time [x], read linearly between the samples either side (StrokeEngine.arcAt).
+fn arc_at(tau: &[f64], cum: &[f64], x: f64, cursor: &mut usize) -> f64 {
+    let n = tau.len();
+    let mut k = *cursor;
+    while k < n - 1 && tau[k] < x {
+        k += 1;
+    }
+    *cursor = k;
+    if k == 0 || tau[k] < x {
+        return cum[k];
+    }
+    let t0 = tau[k - 1];
+    let span = tau[k] - t0;
+    if span > 0.0 { cum[k - 1] + (cum[k] - cum[k - 1]) * (x - t0) / span } else { cum[k] }
+}
+
+/// The speed pen's width factor per sample (StrokeEngine.speedFactorsOver): raw travel per moving
+/// ms in a centred window, made a factor by the speed curve, then blurred along [path] by [sigma].
+#[allow(clippy::too_many_arguments)]
+fn speed_factors_over(times: &[f64], steps: &[f64], path: &[f64], strength: f64, top: f64, sigma: f64, scale: f64) -> Vec<f64> {
+    let n = steps.len();
+    let mut out = vec![1.0; n];
+    if strength <= 0.0 || n < 2 {
+        return out;
+    }
+    let floor = if scale > 0.0 { SPEED_FLOOR * top / scale } else { 0.0 };
+    let (mut tau, mut cum) = (vec![0.0; n], vec![0.0; n]);
+    for i in 1..n {
+        let dt = if times.len() == n { times[i] - times[i - 1] } else { 0.0 };
+        let t = dt.max(0.0);
+        tau[i] = tau[i - 1] + if floor > 0.0 { t.min(steps[i] / floor) } else { t };
+        cum[i] = cum[i - 1] + steps[i];
+    }
+    let total = tau[n - 1];
+    let (mut ca, mut cb) = (0usize, 0usize);
+    let f: Vec<f64> = (0..n)
+        .map(|i| {
+            let v = if total <= 0.0 {
+                0.0
+            } else {
+                let (mut a, mut b) = (tau[i] - SPEED_WINDOW_MS, tau[i] + SPEED_WINDOW_MS);
+                if a < 0.0 {
+                    b -= a;
+                    a = 0.0;
+                }
+                if b > total {
+                    a = (a - (b - total)).max(0.0);
+                    b = total;
+                }
+                if b <= a { 0.0 } else { (arc_at(&tau, &cum, b, &mut cb) - arc_at(&tau, &cum, a, &mut ca)) / (b - a) }
+            };
+            1.0 - strength * smoothstep(0.0, top, v * scale)
+        })
+        .collect();
+    if sigma <= 0.0 {
+        return f;
+    }
+    // A triweight bell along the path, each sample weighted by the arc around it (StrokeEngine.blurAt).
+    let reach = SPEED_BLUR_REACH * sigma;
+    let mut lo = 0;
+    for i in 0..n {
+        let at = path[i];
+        while lo < i && path[lo] < at - reach {
+            lo += 1;
+        }
+        let (mut num, mut den) = (0.0, 0.0);
+        let mut j = lo;
+        while j < n {
+            let d = path[j] - at;
+            if d > reach {
+                break;
+            }
+            let own = (if j > 0 { path[j] - path[j - 1] } else { 0.0 }) + (if j < n - 1 { path[j + 1] - path[j] } else { 0.0 });
+            let u = d / reach;
+            let q = 1.0 - u * u;
+            let w = q * q * q * own;
+            num += w * f[j];
+            den += w;
+            j += 1;
+        }
+        out[i] = if den > 0.0 { num / den } else { f[i] };
+    }
+    out
+}
+
+/// The speed pen's width factor per sample, worked out from [s]'s timing as xnotes keeps them at
+/// pen-up (StrokeEngine.speedWidths).
+pub fn speed_widths(s: &Stroke) -> Vec<f64> {
+    let n = s.samples.len();
+    let rx: Vec<f64> = s.samples.iter().map(|p| p[0]).collect();
+    let ry: Vec<f64> = s.samples.iter().map(|p| p[1]).collect();
+    let mut steps = vec![0.0; n];
+    for i in 1..n {
+        steps[i] = (rx[i] - rx[i - 1]).hypot(ry[i] - ry[i - 1]);
+    }
+    let lambda = SMOOTH_LEN * s.smooth_scale.max(0.0);
+    let (sx, sy) = if s.straight { (rx, ry) } else { (ema_by_arc(&rx, &steps, lambda), ema_by_arc(&ry, &steps, lambda)) };
+    let mut path = vec![0.0; n];
+    for i in 1..n {
+        path[i] = path[i - 1] + (sx[i] - sx[i - 1]).hypot(sy[i] - sy[i - 1]);
+    }
+    speed_factors_over(&s.times, &steps, &path, s.speed_strength, s.speed_top, s.speed_smoothing * s.base_width, s.speed_scale)
 }
 
 /// Taper pen width factors (StrokeEngine.taperFactors): full at the head, easing over the whole
@@ -114,12 +237,19 @@ pub fn ribbon(s: &Stroke) -> Ribbon {
         let ty = if s.direction_strength > 0.0 { 1.5 } else { 0.0 };
         return Ribbon { centre: vec![[sx[0] as f32, sy[0] as f32]], half: vec![hw(0, ty)], pressure: vec![sp[0] as f32] };
     }
-    let taper = s.taper_enabled.then(|| {
-        let mut cum = vec![0.0; n];
-        for i in 1..n {
-            cum[i] = cum[i - 1] + (sx[i] - sx[i - 1]).hypot(sy[i] - sy[i - 1]);
+    // Travel along the smoothed centreline: what the taper and the speed blur measure in.
+    let mut cum = vec![0.0; n];
+    for i in 1..n {
+        cum[i] = cum[i - 1] + (sx[i] - sx[i - 1]).hypot(sy[i] - sy[i - 1]);
+    }
+    let taper = s.taper_enabled.then(|| taper_factors(&cum, s.taper_min_factor, s.smooth_scale));
+    // Speed pen: the widths it kept at pen-up, or worked out from its timing.
+    let speed = (s.speed_strength > 0.0 && (s.widths.len() == n || s.times.len() == n)).then(|| {
+        if s.widths.len() == n {
+            s.widths.clone()
+        } else {
+            speed_factors_over(&s.times, &steps, &cum, s.speed_strength, s.speed_top, s.speed_smoothing * s.base_width, s.speed_scale)
         }
-        taper_factors(&cum, s.taper_min_factor, s.smooth_scale)
     });
     let mut half = Vec::with_capacity(n);
     // The width depends on the tangent's y component; a degenerate tangent keeps the last one.
@@ -131,7 +261,14 @@ pub fn ribbon(s: &Stroke) -> Ribbon {
         if len >= 1e-6 {
             ty = dy / len;
         }
-        half.push(hw(i, ty) * taper.as_ref().map_or(1.0, |t| t[i] as f32));
+        let mut h = hw(i, ty) as f64;
+        if let Some(f) = &speed {
+            h *= f[i];
+        }
+        if let Some(t) = &taper {
+            h *= t[i];
+        }
+        half.push(h as f32);
     }
     Ribbon { centre: sx.iter().zip(&sy).map(|(x, y)| [*x as f32, *y as f32]).collect(), half, pressure: sp.iter().map(|&v| v as f32).collect() }
 }

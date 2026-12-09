@@ -464,6 +464,9 @@ pub struct App {
     alt_tap: crate::focuskeys::AltTap,
     /// The pointer samples of the stroke being drawn (INTENTIONS 54).
     ink_capture: crate::inkcapture::Capture,
+    /// While drawing: where the pointer was and when (ms since pen-down), for the speed pen.
+    draw_clock: Vec<(f64, [f64; 2])>,
+    draw_start: Option<Instant>,
     /// Pointer moves since the button went down, before egui calls it a drag: the start of a
     /// fast stroke.
     press_moves: Vec<Pos2>,
@@ -807,6 +810,8 @@ impl App {
             tabs: Vec::new(),
             alt_tap: Default::default(),
             ink_capture: Default::default(),
+            draw_clock: Vec::new(),
+            draw_start: None,
             press_moves: Vec::new(),
             file_menu_id: None,
             help_page: 0,
@@ -1909,7 +1914,7 @@ impl App {
                         }
                         ribbon_gap(ui);
                         let pens = [
-                            (Kind::Pen, Icon::Pen, "Pen", Action::Pen),
+                            (Kind::Pen, Icon::Pen, "Speed fountain pen: thinner where you write fast (xnotes' Speed pen)", Action::Pen),
                             (Kind::Pencil, Icon::Pencil, "Pencil: grey graphite on the paper's grain", Action::Pencil),
                             (Kind::Highlighter, Icon::Highlighter, "Highlighter", Action::Highlighter),
                         ];
@@ -3716,7 +3721,7 @@ impl App {
                         Tool::Draw(k) => Some(self.brushes[k as usize]),
                         _ => None,
                     };
-                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.live(), self.hot_conflict, pi, page_rect, s);
+                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.live(), &self.draw_clock, self.hot_conflict, pi, page_rect, s);
                     if let Some(search) = &self.search {
                         for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
                             let r = Rect::from_min_max(page_rect.min + Vec2::new(h.rect[0] as f32 * s, h.rect[1] as f32 * s), page_rect.min + Vec2::new(h.rect[2] as f32 * s, h.rect[3] as f32 * s)).expand(2.0);
@@ -4561,8 +4566,8 @@ fn swatch_grid(ui: &mut egui::Ui, kind: Kind, colors: &[([u8; 3], String)], curr
 
 /// The stroke being drawn, as it will look (the pencil's grain comes once it is put down).
 /// The stroke item [b] makes of [points], as it will be read back from the note.
-fn wet_item(b: &Brush, points: &[[f64; 3]]) -> Option<crate::note::Stroke> {
-    let item = crate::draw::stroke(b, points);
+fn wet_item(b: &Brush, points: &[[f64; 3]], clock: &[(f64, [f64; 2])], scale: f32) -> Option<crate::note::Stroke> {
+    let item = crate::draw::stroke_timed(b, points, &crate::draw::times_along(points, clock), scale as f64);
     let note = Note::from_parts(&serde_json::json!({"format": "xnote", "pages": [{"width": 1.0, "height": 1.0, "items": [item]}]}), HashMap::new()).ok()?;
     match note.pages.into_iter().next()?.items.into_iter().next()? {
         Item::Stroke(st) => Some(st),
@@ -4632,7 +4637,7 @@ fn wet_step(wet: &mut Wet, worker: &crate::inkwork::WetWorker, gesture: &Option<
                 wet.put_down = None;
             }
             if points.len() > wet.sent {
-                if let Some(st) = wet_item(&brushes[Kind::Pencil as usize], points) {
+                if let Some(st) = wet_item(&brushes[Kind::Pencil as usize], points, &[], 1.0) {
                     wet.rgb = [st.rgba[0], st.rgba[1], st.rgba[2]];
                     wet.opacity = crate::pencil::shown_opacity(st.rgba[3]);
                     worker.submit(crate::inkwork::WetJob { id: wet.stroke, points: points.len(), ribbon: ink::ribbon(&st), px, gpu: gpu_on });
@@ -4668,8 +4673,9 @@ fn wet_step(wet: &mut Wet, worker: &crate::inkwork::WetWorker, gesture: &Option<
     }
 }
 
-fn wet_stroke(p: &egui::Painter, b: &Brush, points: &[[f64; 3]], rect: Rect, s: f32) {
-    let Some(st) = wet_item(b, points) else { return };
+fn wet_stroke(p: &egui::Painter, b: &Brush, points: &[[f64; 3]], clock: &[(f64, [f64; 2])], rect: Rect, s: f32) {
+    // The speed pen thins as it is drawn, from the pointer's timing so far.
+    let Some(st) = wet_item(b, points, clock, s) else { return };
     let st = &st;
     // Pencil is drawn as the graphite's average tone until it is put down and gets its grain.
     let alpha = if crate::pencil::is_pencil(st) { crate::pencil::WET } else { st.highlighter_alpha.unwrap_or(1.0) as f32 * st.rgba[3] as f32 / 255.0 };
@@ -4725,7 +4731,7 @@ fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
 /// The selection's box on screen, its resize handles (one picture selected), the lasso being
 /// drawn, and the items in conflict, for page [pi] whose content box is [rect].
 #[allow(clippy::too_many_arguments)]
-fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &Option<Gesture>, brush: Option<Brush>, wet: Option<WetDrawn>, hot: Option<usize>, pi: usize, rect: Rect, s: f32) {
+fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &Option<Gesture>, brush: Option<Brush>, wet: Option<WetDrawn>, clock: &[(f64, [f64; 2])], hot: Option<usize>, pi: usize, rect: Rect, s: f32) {
     if let (Some(Gesture::Draw { page, points }), Some(b)) = (gesture, brush) {
         if *page == pi {
             match wet.filter(|w| w.page == pi) {
@@ -4734,10 +4740,10 @@ fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &O
                 Some(w) => {
                     p.image(w.tex.id(), Rect::from_min_max(rect.min + w.area.min.to_vec2() * s, rect.min + w.area.max.to_vec2() * s), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                     if points.len() > w.points {
-                        wet_stroke(p, &b, &points[w.points.saturating_sub(2)..], rect, s);
+                        wet_stroke(p, &b, &points[w.points.saturating_sub(2)..], &[], rect, s);
                     }
                 }
-                None => wet_stroke(p, &b, points, rect, s),
+                None => wet_stroke(p, &b, points, clock, rect, s),
             }
         }
     }
@@ -4979,6 +4985,8 @@ impl App {
             // Drawing goes over anything, the selection too.
             self.sel = None;
             self.ink_capture.start([c[0], c[1], 0.5]);
+            self.draw_start = Some(Instant::now());
+            self.draw_clock = vec![(0.0, c)];
             return Some(Gesture::Draw { page, points: vec![[c[0], c[1], 0.5]] });
         }
         if self.tool == Tool::Erase {
@@ -5033,6 +5041,11 @@ impl App {
                 }
             }
             Some(Gesture::Draw { points, .. }) => {
+                if let Some(t0) = self.draw_start {
+                    if self.draw_clock.last().is_none_or(|l| l.1 != c) {
+                        self.draw_clock.push((t0.elapsed().as_secs_f64() * 1000.0, c));
+                    }
+                }
                 // Every half screen pixel the pointer moves: smooth ink, few samples. Samples
                 // further apart than a pixel and a half (a fast stroke) are curved through.
                 let step = 0.5 / self.scale as f64;
@@ -5063,8 +5076,11 @@ impl App {
             Gesture::Draw { page, mut points } => {
                 self.ink_capture.finish(&mut points, 1.5 / self.scale as f64);
                 if let Tool::Draw(kind) = self.tool {
-                    self.add_stroke(page, kind, &points);
+                    let times = crate::draw::times_along(&points, &self.draw_clock);
+                    self.add_stroke(page, kind, &points, &times);
                 }
+                self.draw_clock.clear();
+                self.draw_start = None;
             }
             Gesture::Erase { page, taken, .. } => {
                 if !taken.is_empty() {
@@ -5101,13 +5117,13 @@ impl App {
     }
 
     /// Put down a stroke drawn with [kind] through [points] on [page], over everything on it.
-    fn add_stroke(&mut self, page: usize, kind: Kind, points: &[[f64; 3]]) {
+    fn add_stroke(&mut self, page: usize, kind: Kind, points: &[[f64; 3]], times: &[f64]) {
         let Some(shown) = self.open.as_ref() else { return };
         let at = shown.session.doc().items(page).len();
         if kind == Kind::Pencil {
             self.wet.put_down = Some((page, at, Instant::now()));
         }
-        let item = crate::draw::stroke(&self.brushes[kind as usize], points);
+        let item = crate::draw::stroke_timed(&self.brushes[kind as usize], points, times, self.scale as f64);
         self.edit(vec![crate::ops::Op::Add { page, at, item }]);
     }
 
@@ -5321,7 +5337,7 @@ impl App {
             }
             (Tool::Draw(kind), _) => {
                 if !double {
-                    self.add_stroke(page, kind, &[[c[0], c[1], 0.5]]); // a dot
+                    self.add_stroke(page, kind, &[[c[0], c[1], 0.5]], &[]); // a dot
                 }
             }
             (Tool::Text, Some(i)) if is_text(i) => self.start_typing(page, Some(i), c),

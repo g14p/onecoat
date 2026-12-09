@@ -54,6 +54,18 @@ pub struct Stroke {
     /// Taper pen: the width eases from full at the head to `taper_min_factor` of full at the tip.
     pub taper_enabled: bool,
     pub taper_min_factor: f64,
+    /// Speed pen: elapsed ms at each sample (the samples' 4th element); empty when untimed.
+    pub times: Vec<f64>,
+    /// Speed pen: the width factor kept at pen-up for each sample (the 5th element); empty unless
+    /// every sample has one.
+    pub widths: Vec<f64>,
+    /// Speed pen: how much fast travel thins the line (0 = not a speed stroke), the speed in dp/ms
+    /// where it is thinnest, the blur of the width along the path (pen widths), and the gesture
+    /// scale (zoom ÷ density at pen-down) that turns content px into dp.
+    pub speed_strength: f64,
+    pub speed_top: f64,
+    pub speed_smoothing: f64,
+    pub speed_scale: f64,
 }
 
 impl Default for Stroke {
@@ -71,6 +83,12 @@ impl Default for Stroke {
             highlighter_alpha: None,
             taper_enabled: false,
             taper_min_factor: 0.0,
+            times: Vec::new(),
+            widths: Vec::new(),
+            speed_strength: 0.0,
+            speed_top: crate::ink::SPEED_HI,
+            speed_smoothing: crate::ink::DEFAULT_SPEED_SMOOTHING,
+            speed_scale: 1.0,
         }
     }
 }
@@ -433,18 +451,23 @@ fn stroke(v: &Value) -> Stroke {
     let c = v.get("config");
     let cf = |k: &str| c.and_then(|c| c.get(k));
     let tool = s(v, "tool").unwrap_or("pen").to_string();
-    let samples = v
+    // [x, y, pressure, ms, kept width]: the last two only on speed-pen ink.
+    let raw: Vec<[f64; 5]> = v
         .get("samples")
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
                 .filter_map(|p| {
                     let p = p.as_array()?;
-                    Some([f(p.first()).unwrap_or(0.0), f(p.get(1)).unwrap_or(0.0), f(p.get(2)).unwrap_or(1.0)])
+                    Some([f(p.first()).unwrap_or(0.0), f(p.get(1)).unwrap_or(0.0), f(p.get(2)).unwrap_or(1.0), f(p.get(3)).unwrap_or(0.0), f(p.get(4)).unwrap_or(0.0)])
                 })
                 .collect()
         })
         .unwrap_or_default();
+    let samples: Vec<[f64; 3]> = raw.iter().map(|p| [p[0], p[1], p[2]]).collect();
+    // As xnotes packs them: times when any is set, kept widths only when every sample has one.
+    let times = if raw.iter().any(|p| p[3] != 0.0) { raw.iter().map(|p| p[3]).collect() } else { vec![] };
+    let widths = if !raw.is_empty() && raw.iter().all(|p| p[4] > 0.0) { raw.iter().map(|p| p[4]).collect() } else { vec![] };
     Stroke {
         rgba: rgba(cf("rgba")).unwrap_or(LEGACY_GREEN),
         base_width: f(cf("base_width")).unwrap_or(3.0),
@@ -455,7 +478,13 @@ fn stroke(v: &Value) -> Stroke {
         // Absent on legacy tapers: taper_length > 0 meant on, with the legacy 0.30 tip (ToolDefaults.LEGACY_TAPER_TIP).
         taper_enabled: b(cf("taper_enabled")).unwrap_or_else(|| f(cf("taper_length")).is_some_and(|l| l > 0.0)),
         taper_min_factor: f(cf("taper_min_factor")).unwrap_or(0.30),
+        speed_strength: f(cf("speed_strength")).unwrap_or(0.0),
+        speed_top: f(cf("speed_top")).unwrap_or(crate::ink::SPEED_HI),
+        speed_smoothing: f(cf("speed_smoothing")).unwrap_or(crate::ink::DEFAULT_SPEED_SMOOTHING),
+        speed_scale: f(v.get("speed_scale")).unwrap_or(1.0),
         samples,
+        times,
+        widths,
         straight: b(v.get("straight")).unwrap_or(false),
         smooth_scale: f(v.get("smooth_scale")).unwrap_or(1.0),
         tool,

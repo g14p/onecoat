@@ -5,7 +5,7 @@
 //! Colour pencil differs from graphite in three ways, all done here:
 //! - pigment, not graphite: no metallic glints, and the colour deepens and saturates where the
 //!   lead presses hard (`deepen`);
-//! - wax laid over wax mixes like paint (multiply): blue over yellow is green;
+//! - wax laid over wax blends like paint (a weighted geometric mean): blue over yellow is green;
 //! - the pressed paper's light and shadow (the relief) stays, a little softer.
 use onecoat_viewer::ink::ribbon;
 use onecoat_viewer::note::Stroke;
@@ -60,7 +60,9 @@ impl Sheet {
                 for ch in 0..3 {
                     // Pressed harder, the pigment deepens (a higher power darkens and saturates).
                     let deep = if graphite { pig[ch] } else { pig[ch].powf(1.0 + 0.7 * a) };
-                    let mut o = p[ch] * (1.0 - a + a * deep);
+                    // Wax over wax blends like paint: a weighted geometric mean (blue over yellow
+                    // is green, not black); on white it is the pigment, lighter where thin.
+                    let mut o = if graphite { p[ch] * (1.0 - a + a * deep) } else { p[ch].max(1e-3).powf(1.0 - a) * deep.max(1e-3).powf(a) };
                     o = if v >= 0.0 { o + v * (1.0 - a) * (1.0 - o) } else { o * (1.0 + v * (1.0 - a)) };
                     p[ch] = o.clamp(0.0, 1.0);
                 }

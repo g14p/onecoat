@@ -249,14 +249,18 @@ pub fn search(query: &str) -> Vec<Item> {
         })
         .map(|(k, i)| {
             let names = [i.label(false).to_lowercase(), i.label(true).to_lowercase()];
+            // The name itself first, then a name with the query as a whole word ("pen" finds the
+            // speed fountain pen before the pencil), then one starting with it, then containing it.
             let rank = if q.is_empty() || names.iter().any(|n| n == &q) {
                 0
-            } else if names.iter().any(|n| n.starts_with(&q)) {
+            } else if names.iter().any(|n| n.split(|c: char| !c.is_alphanumeric()).any(|w| w == q)) {
                 1
-            } else if names.iter().any(|n| n.contains(&q)) {
+            } else if names.iter().any(|n| n.starts_with(&q)) {
                 2
-            } else {
+            } else if names.iter().any(|n| n.contains(&q)) {
                 3
+            } else {
+                4
             };
             (rank, k, i)
         })

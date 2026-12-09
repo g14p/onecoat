@@ -2108,3 +2108,30 @@ the direction, not current work.
   - Measured (`cargo run --release --example exportbench`, 10 A4 pages, each 240 strokes, typed
     text and a text box): before 5.6 s and 19.4 MB, now 0.16 s and 1.2 MB — about 35 × faster
     and 16 × smaller.
+
+## 99. The pen is xnotes' Speed pen: the speed fountain pen (Dec 9)
+
+- **Request** (Dec 9): "there is also a pen tool in onecoat. which tool does it correspond to ?
+  xnotes has speed, calligraphy, pen, ..", then "make instead onecoats pen map to the xnotes speed
+  tool and also in onecoat call it speed fountain pen." and "yeah i want onecoat to be able to show
+  speed strokes as xnotes does."
+- **Change (awaiting the owner's test)**:
+  - Showing: `ink.rs` now carries xnotes' speed pen (`StrokeEngine.speedFactorsOver`, `speedWidths`):
+    the nib's raw travel per moving ms in a ±25 ms window (a step slower than a tenth of the top
+    speed counts as holding still), made a width factor `1 − strength·smoothstep(0, top, v·scale)`,
+    blurred along the path by a triweight bell of `speed_smoothing × width`. A stroke that kept its
+    widths at pen-up (the samples' 5th element, all of them) is drawn from those; otherwise from
+    its times (4th element). `note.rs` reads `speed_strength`, `speed_top`, `speed_smoothing` and
+    `speed_scale`. xnotes' own speed tests (StrokeEngineTest) are in `tests/conformance.rs`,
+    ported unchanged, and pass.
+  - Drawing: the pen (P) is now called **Speed fountain pen** (German "Speed-Füller") and writes
+    tool `speed`, `speed_strength` 0.8 (xnotes' default), no pressure (mouse and touchpad give
+    none). While drawing, OneCoat notes when the pointer passed where; every sample gets its time
+    from that (whole ms, the capture's curved-in samples by their place along the way), the
+    widths are worked out once and kept (5th element), and `speed_scale` is the zoom (screen
+    points a content px), as xnotes writes it. The line thins live while drawing.
+  - Not written by OneCoat: stabilization (never in a file in xnotes either), neon.
+  - Answered along the way: which of xnotes' Speed pen settings land in the note (width, colour,
+    pressure and sensitivity as `pressure_min_factor`, speed, smoothing, top speed, neon — copied
+    into every stroke) and which only in the tool's settings (stabilization; "constant size" is
+    baked into the width).

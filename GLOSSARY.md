@@ -53,6 +53,7 @@ is updated.
 | **default note kind** | What a new note is: A4 landscape (default), A4 upright or Canvas, chosen in Settings → Notes. Made by "+ Add note", Ctrl+N, and A or % in the notes list. | |
 | **notes width** | The width of the notes list, a setting (2.8 inches by default), changed by its slider or by dragging the list's right edge; nothing else changes it. | |
 | **colour menu** | The menu of a drawing tool's colour button (beside the tool): colours and widths. Opened and closed by the button or **C**; inside it a letter picks a colour and a digit the width (C R 3 = red, width 3). | The pen tool's button itself. |
+| **Speed fountain pen** | OneCoat's pen (P): writes xnotes' Speed pen strokes (tool `speed`, strength 0.8), thinner where the hand moves fast; each sample keeps its time (ms) and its width. | xnotes' plain Pen (`pen`), Calligraphy (width from the direction of travel, not speed). |
 | **Very hard (4H)** | The pencil's lightest lead, 9a9a9a, after Soft (6B), Medium (HB) and Hard (2H). | — |
 | **PDF export** | Ctrl+E / File → Export as PDF…: the note as a PDF in Downloads, as xnotes makes one: ink as vector paths, typed text as selectable text; pencil without its grain. | Importing a PDF (a PDF made into a note). |
 | **item** | One thing on a page or canvas: a stroke, text box, picture, shape, tape. | |
