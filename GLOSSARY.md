@@ -51,7 +51,7 @@ is updated.
 | **template** | An `.xtemplate`: a custom page background (planner layout, cover) carried inside a note. xnotes' other kind of background besides the *pattern*. | The built-in *patterns* (lines, dots, grid). |
 | **pattern** | xnotes' name for a **ruled background** of a page or canvas: `none`, `lines`, `dots` or `grid` (xnotes' UI: "Pattern", with "Pattern colour"; in the file `"pattern"`, `"pattern_color"`, `"spacing"`). The colour under it is the **paper colour** (`page_color` in an .xnote, `paper_color` on a canvas). A new canvas in OneCoat has the pattern `none` on white paper (Dec 9). | A *template* (a custom background); a tape's pattern. |
 | **default note kind** | What a new note is: A4 landscape (default), A4 upright or Canvas, chosen in Settings → Notes. Made by "+ Add note", Ctrl+N, and A or % in the notes list. | |
-| **notes width** | The width of the notes list, a setting (3.2 inches by default), changed by its slider or by dragging the list's right edge; nothing else changes it. | |
+| **notes width** | The width of the notes list, a setting (2.8 inches by default), changed by its slider or by dragging the list's right edge; nothing else changes it. | |
 | **item** | One thing on a page or canvas: a stroke, text box, picture, shape, tape. | |
 | **Share button** | The purple button at the far right of the top bar. It opens the Share window, which explains how to share the vault's folder through Nextcloud (OneCoat shares nothing itself). | OneNote's Share, which sends invitations |
 | **handle** | One of the eight small white squares on a picture selected alone: the four corners resize it (keeping its shape unless Shift is held), the middles of the four edges stretch it one way (only wider or only taller). | |

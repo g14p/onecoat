@@ -2003,14 +2003,14 @@ the direction, not current work.
   without Shift; % as typed, as in vim's netrw) all add a note of that kind, with its name
   field open. Right-click on "+ Add note" still offers every kind. (Tested; checked live.)
 
-## 94. The notes list is 3.2 inches wide and keeps its width (Dec 9)
+## 94. The notes list is 2.8 inches wide and keeps its width (Dec 9)
 
 - **Request** (Dec 9): "the width of the notes tab should be stored in settings and be adjustable
   per slider additionally to dragging the notes tab wider manually. Also no action should reset
   the notes tab to its original width. Check that nothing does that…" and "should be 3.2 inches
   wide in total".
 - **Change (awaiting the owner's test)**:
-  - The width is a setting (`notes_width`, 3.2 in = 307 points by default, 1.5–8 in). Settings →
+  - The width is a setting (`notes_width`, 3.2 in at first, 2.8 in = 269 points since Dec 9 by default, 1.5–8 in). Settings →
     Notes → "Width of the notes list" is a slider in inches; dragging the list's right edge
     changes the same setting and saves it when let go.
   - Why it was reset before: egui kept the dragged width itself and shrank it whenever there
@@ -2018,3 +2018,5 @@ the direction, not current work.
     width stayed. Now the list is drawn at exactly the width in the settings and egui keeps none.
     Only the slider, the drag and importing settings change it (checked by search through the
     code; checked live across search, creating, renaming and deleting notes).
+  - **Request** (Dec 9, later): "change default width of notes tab to 2.8 inches". Done: the
+    default is now 2.8 in (269 points); a width already saved in the settings is kept (tested).

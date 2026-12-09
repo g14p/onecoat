@@ -226,18 +226,18 @@ fn the_default_note_kind_is_a4_landscape_and_kept() {
     assert_eq!(Settings::from_json(&json!({"new_note": "scroll"})).new_note, NoteKind::Landscape);
 }
 
-/// The notes list's width (INTENTIONS 94): 3.2 inches (96 points each) until dragged or set
+/// The notes list's width (INTENTIONS 94): 2.8 inches (96 points each) until dragged or set
 /// with the slider; kept in the settings, so nothing else changes it; a width out of range is
 /// brought into it.
 #[test]
-fn the_notes_list_is_3_2_inches_wide_until_changed_and_keeps_its_width() {
+fn the_notes_list_is_2_8_inches_wide_until_changed_and_keeps_its_width() {
     use onecoat_viewer::settings::NOTES_WIDTH_RANGE;
     let s = Settings::default();
-    assert!((s.notes_width - 3.2 * 96.0).abs() < 0.01);
+    assert!((s.notes_width - 2.8 * 96.0).abs() < 0.01);
     let mut t = s.clone();
     t.notes_width = 400.0;
     assert_eq!(Settings::from_json(&t.to_json()).notes_width, 400.0);
     assert_eq!(Settings::from_json(&json!({"notes_width": 5.0})).notes_width, *NOTES_WIDTH_RANGE.start());
     assert_eq!(Settings::from_json(&json!({"notes_width": 99999.0})).notes_width, *NOTES_WIDTH_RANGE.end());
-    assert!((Settings::from_json(&json!({"version": 1})).notes_width - 307.2).abs() < 0.01, "an older file: the default");
+    assert!((Settings::from_json(&json!({"version": 1})).notes_width - 2.8 * 96.0).abs() < 0.01, "an older file: the default");
 }

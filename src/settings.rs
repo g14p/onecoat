@@ -449,7 +449,7 @@ impl Default for Settings {
             format_whole_part: true,
             language: crate::when::Language::system(),
             new_note: NoteKind::Landscape,
-            notes_width: 3.2 * 96.0,
+            notes_width: 2.8 * 96.0,
             profile: None,
             tutorial: None,
             // As the developer's profile, the default one (INTENTIONS 85).
