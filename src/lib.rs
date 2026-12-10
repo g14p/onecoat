@@ -57,6 +57,7 @@ pub mod howto;
 pub mod mascot;
 pub mod zoomtext;
 pub mod smooth;
+pub mod tapdraw;
 pub mod settings;
 pub mod search;
 pub mod when;

@@ -411,6 +411,8 @@ pub struct Settings {
     /// Touchpad scrolling that arrives while a pinch is in progress (and just after) is dropped:
     /// fingers spreading are never meant to scroll.
     pub ignore_scroll_while_pinching: bool,
+    /// On a touchpad, a tap then a move draws, no button held (INTENTIONS 102). Off by default.
+    pub tap_drag_draw: bool,
     /// Draw strokes on the graphics card where it can (pencil first). Off by default: the card's
     /// driver may not support it. Anything that fails on the card falls back to the processor.
     pub gpu_strokes: bool,
@@ -452,6 +454,7 @@ impl Default for Settings {
             zoom_smoothing_ms: (crate::view::ZOOM_TAU * 1000.0) as f32,
             smoothing_stages: crate::view::STAGES,
             ignore_scroll_while_pinching: true,
+            tap_drag_draw: false,
             gpu_strokes: false,
             format_whole_part: true,
             language: crate::when::Language::system(),
@@ -528,6 +531,7 @@ impl Settings {
             "new_note": self.new_note.id(),
             "notes_width": self.notes_width,
             "ignore_scroll_while_pinching": self.ignore_scroll_while_pinching,
+            "tap_drag_draw": self.tap_drag_draw,
             "gpu_strokes": self.gpu_strokes,
             "format_whole_part": self.format_whole_part,
             "profile": self.profile,
@@ -553,6 +557,9 @@ impl Settings {
         }
         if let Some(b) = v.get("ignore_scroll_while_pinching").and_then(Value::as_bool) {
             s.ignore_scroll_while_pinching = b;
+        }
+        if let Some(b) = v.get("tap_drag_draw").and_then(Value::as_bool) {
+            s.tap_drag_draw = b;
         }
         if let Some(b) = v.get("gpu_strokes").and_then(Value::as_bool) {
             s.gpu_strokes = b;

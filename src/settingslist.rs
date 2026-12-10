@@ -58,13 +58,15 @@ pub enum Toggle {
     UsageMetrics,
     Debug,
     IgnoreScrollWhilePinching,
+    TapDragDraw,
 }
 
 impl Toggle {
-    pub const ALL: [Toggle; 10] = [
+    pub const ALL: [Toggle; 11] = [
         Toggle::SmartSync,
         Toggle::VimPaging,
         Toggle::GpuStrokes,
+        Toggle::TapDragDraw,
         Toggle::FormatWholePart,
         Toggle::VimEditing,
         Toggle::NoteOrder,
@@ -88,6 +90,7 @@ pub fn toggle_mut(s: &mut Settings, t: Toggle) -> &mut bool {
         Toggle::UsageMetrics => &mut s.usage_metrics,
         Toggle::Debug => &mut s.debug,
         Toggle::IgnoreScrollWhilePinching => &mut s.ignore_scroll_while_pinching,
+        Toggle::TapDragDraw => &mut s.tap_drag_draw,
     }
 }
 
@@ -127,7 +130,7 @@ impl Item {
             let (settings, shortcuts): (Vec<Item>, Vec<Item>) = match t {
                 Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], sc(&[A::Undo, A::Redo, A::Save])),
                 Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::VimPaging)], sc(&[A::ScrollDown, A::ScrollUp, A::ScrollLeft, A::ScrollRight, A::Fullscreen, A::ToggleSidebar])),
-                Topic::Tools => (vec![Item::Toggle(Toggle::GpuStrokes)], sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::Colors])),
+                Topic::Tools => (vec![Item::Toggle(Toggle::TapDragDraw), Item::Toggle(Toggle::GpuStrokes)], sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::Colors])),
                 Topic::Pages => (vec![], sc(&[A::InsertPicture, A::InsertPage, A::DeletePage])),
                 Topic::Typing => (
                     vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
@@ -151,7 +154,7 @@ impl Item {
         match self {
             Item::Toggle(Toggle::SmartSync) => Topic::Saving,
             Item::ScrollSpeed | Item::Toggle(Toggle::VimPaging) => Topic::Moving,
-            Item::Toggle(Toggle::GpuStrokes) => Topic::Tools,
+            Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) => Topic::Tools,
             Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing) => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
@@ -179,6 +182,7 @@ impl Item {
         match self {
             Item::Toggle(Toggle::SmartSync) => t("Smart sync", "Intelligentes Synchronisieren"),
             Item::Toggle(Toggle::VimPaging) => t("Vim keys on the page", "Vim-Tasten auf der Seite"),
+            Item::Toggle(Toggle::TapDragDraw) => t("Draw on the touchpad after a tap", "Auf dem Touchpad nach einem Tippen zeichnen"),
             Item::Toggle(Toggle::GpuStrokes) => t("Use GPU for strokes", "Striche mit der Grafikkarte zeichnen"),
             Item::Toggle(Toggle::FormatWholePart) => t("Formatting shortcuts take the part of the line", "Formatierungs-Shortcuts nehmen den Teil der Zeile"),
             Item::Toggle(Toggle::VimEditing) => t("Vim keys while typing", "Vim-Tasten beim Schreiben"),
@@ -203,6 +207,7 @@ impl Item {
         match self {
             Item::Toggle(Toggle::SmartSync) => "On: the note is saved on its own, and changes other devices make to it are merged in. Off: manual saving, the note is written only with the Save shortcut, over whatever the file holds; earlier versions stay in the history.",
             Item::Toggle(Toggle::VimPaging) => "When not typing: h and l scroll sideways, J and K go page by page, / searches. Ctrl+W h and Ctrl+W l move between the folders, the notes and the page; in the folder and notes lists j and k browse, h and l take a level out or in, ciw renames. Off: these keys do nothing (F2 still renames).",
+            Item::Toggle(Toggle::TapDragDraw) => "Tap the touchpad, then move a finger on it within half a second: the pen draws without a click held down (tap-tap-drag). The stroke ends when the finger rests for a moment, at the next tap, or at a click. A tap with no move after it leaves a dot. Taps reach OneCoat only with tap-to-click on in the system's touchpad settings.",
             Item::Toggle(Toggle::GpuStrokes) => "Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.",
             Item::Toggle(Toggle::FormatWholePart) => "Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.",
             Item::Toggle(Toggle::VimEditing) => "In the text and in text boxes, Escape goes to normal mode: h j k l move the caret, commands like 5jdd, dw, ciw, yy and p work, v and V select; i, a or o write on, u undoes, Escape again stops typing.",

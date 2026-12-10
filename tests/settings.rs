@@ -241,3 +241,13 @@ fn the_notes_list_is_2_8_inches_wide_until_changed_and_keeps_its_width() {
     assert_eq!(Settings::from_json(&json!({"notes_width": 99999.0})).notes_width, *NOTES_WIDTH_RANGE.end());
     assert!((Settings::from_json(&json!({"version": 1})).notes_width - 2.8 * 96.0).abs() < 0.01, "an older file: the default");
 }
+
+#[test]
+fn drawing_after_a_tap_is_off_by_default_and_kept() {
+    let s = onecoat_viewer::settings::Settings::default();
+    assert!(!s.tap_drag_draw);
+    let mut on = s.clone();
+    on.tap_drag_draw = true;
+    let back = onecoat_viewer::settings::Settings::from_json(&on.to_json());
+    assert!(back.tap_drag_draw);
+}

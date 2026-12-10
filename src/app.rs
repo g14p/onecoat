@@ -492,6 +492,9 @@ pub struct App {
     /// While drawing: where the pointer was and when (ms since pen-down), for the speed pen.
     draw_clock: Vec<(f64, [f64; 2])>,
     draw_start: Option<Instant>,
+    /// Drawing after a tap on a touchpad (INTENTIONS 102), and the clock it runs on.
+    tap_draw: crate::tapdraw::TapDraw,
+    tap_clock: Instant,
     /// Pointer moves since the button went down, before egui calls it a drag: the start of a
     /// fast stroke.
     press_moves: Vec<Pos2>,
@@ -837,6 +840,8 @@ impl App {
             ink_capture: Default::default(),
             draw_clock: Vec::new(),
             draw_start: None,
+            tap_draw: Default::default(),
+            tap_clock: Instant::now(),
             press_moves: Vec::new(),
             file_menu_id: None,
             help_page: 0,
@@ -4975,7 +4980,8 @@ impl App {
             }
             self.follow_gesture(p, free);
         }
-        if resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down())) {
+        let tap_drawn = self.tap_draw_input(resp, ui);
+        if !tap_drawn && (resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down()))) {
             // The moves of the frame the button was let go in end the stroke.
             if matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) {
                 let free = ui.input(|i| i.modifiers.shift);
@@ -4992,7 +4998,7 @@ impl App {
             self.right_click(p);
         }
         self.click_shift = ui.input(|i| i.modifiers.shift);
-        if let Some(p) = pos {
+        if let Some(p) = pos.filter(|_| !self.tap_draw_on()) {
             if resp.triple_clicked() {
                 self.click(p, 3);
             } else if resp.double_clicked() {
@@ -5002,6 +5008,65 @@ impl App {
             }
         }
         self.gesture.is_none() && !flow_dragging && matches!(self.tool, Tool::Hand | Tool::Text)
+    }
+
+    /// Whether a tap then a move draws (INTENTIONS 102): the setting, with a drawing tool.
+    fn tap_draw_on(&self) -> bool {
+        self.settings.tap_drag_draw && matches!(self.tool, Tool::Draw(_))
+    }
+
+    /// Drawing after a tap ([crate::tapdraw]): taps arm the pen, moves with no button down draw.
+    /// Returns whether such a stroke is under way, so the button-up check leaves it be.
+    fn tap_draw_input(&mut self, resp: &egui::Response, ui: &egui::Ui) -> bool {
+        use crate::tapdraw::Step;
+        if !self.tap_draw_on() {
+            if self.tap_draw.cancel() == Step::End {
+                self.finish_gesture();
+            }
+            return false;
+        }
+        let clock = self.tap_clock;
+        let now = move || clock.elapsed().as_secs_f64() * 1000.0;
+        let (pressed, down, moves) = ui.input(|i| {
+            let moves: Vec<Pos2> = i.events.iter().filter_map(|e| if let egui::Event::PointerMoved(m) = e { Some(*m) } else { None }).collect();
+            (i.pointer.any_pressed(), i.pointer.any_down(), moves)
+        });
+        let mut steps = vec![];
+        if pressed {
+            steps.push((self.tap_draw.press(), None));
+        }
+        if let (true, Some(p)) = (resp.clicked(), resp.interact_pointer_pos()) {
+            self.commit_typing();
+            steps.push((self.tap_draw.tap(now(), [p.x, p.y]), None));
+        }
+        if !down {
+            for m in moves {
+                steps.push((self.tap_draw.moved(now(), [m.x, m.y]), Some(m)));
+            }
+        }
+        steps.push((self.tap_draw.tick(now()), None));
+        for (step, at) in steps {
+            match step {
+                Step::None => {}
+                Step::Dot([x, y]) => self.click(Pos2::new(x, y), 1),
+                Step::Start([x, y]) => {
+                    self.gesture = self.begin_gesture(Pos2::new(x, y));
+                    if let Some(m) = at {
+                        self.follow_gesture(m, false);
+                    }
+                }
+                Step::Follow => {
+                    if let Some(m) = at {
+                        self.follow_gesture(m, false);
+                    }
+                }
+                Step::End => self.finish_gesture(),
+            }
+        }
+        if let Some(d) = self.tap_draw.deadline() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(((d - now()) / 1000.0).max(0.0) + 0.005));
+        }
+        self.tap_draw.drawing()
     }
 
     fn begin_gesture(&mut self, at: Pos2) -> Option<Gesture> {

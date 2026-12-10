@@ -2162,3 +2162,17 @@ the direction, not current work.
   weighted geometric mean, so blue over yellow is green); the pigment left follows the pressure
   ((0.15 + 0.85·p)^1.6), so a light touch is pale and see-through and hard pressure deep and
   saturated. Turning every pen stroke into colour pencil in the app waits for the owner's word.
+
+## 102. Draw on the touchpad after a tap (Dec 10)
+
+- **Request** (Dec 10): "regarding drawing on a touchpad, can you make a setting that can be
+  checked which enables the pen already on taptapdrag ? I think my touchpad sometimes requires a
+  clickdrag to draw but that feeels unintuitive".
+- **Change (awaiting the owner's test)**: Settings → Tools → "Draw on the touchpad after a tap"
+  (off by default). With a drawing tool, a tap arms the pen; moving within half a second draws
+  from the tap, no button held. A touchpad tells no app when the finger lifts, so the stroke ends
+  when the pointer rests 0.3 s, at the next tap (which arms the next stroke) or at a click. A tap
+  with no move after it leaves a dot, as before (half a second later). A click held down draws as
+  before. Taps reach OneCoat only with tap-to-click on in the system's touchpad settings; where the
+  system's own tap-and-drag is on, it already gives a held click and drew before. No
+  system-specific code. Logic in `src/tapdraw.rs`, tests in `tests/tapdraw.rs`.
