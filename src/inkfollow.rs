@@ -160,7 +160,7 @@ pub fn ops(doc: &crate::doc::Doc, old: (&crate::flow::TextFlow, &crate::flowlayo
 
 /// Whether [c] shows on the page: not a space, tab, page break or other control character, nor a
 /// zero-width one. Only these can carry ink (INTENTIONS 122).
-fn visible(c: char) -> bool {
+pub fn visible(c: char) -> bool {
     !(c.is_whitespace() || c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{ad}'))
 }
 

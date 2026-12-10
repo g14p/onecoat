@@ -2495,3 +2495,25 @@ the direction, not current work.
   and zero-width characters carry no ink (`visible` in `src/inkfollow.rs`).
 - **Decided** (by me): edits on the phone do not move ink (xnotes is unchanged); a handwritten
   letter lying right on a single typed letter counts as marking it.
+
+## 123. Enter on a full page eats blank lines before text overflows (Dec 10)
+- **Request**: "it doesnt make sense that when i edit flow text in page 3 that can mess up the flow
+  text in page 11. [...] page 3 (having for illustrative purposes 6 lines only and 6 lines maximal.
+  " heading1 heading2 " so now when i enter a newline after "heading1" heading 2 should come on
+  line down naturally. However the newline below it will not transfer to page 4 because it is a
+  whitespace character - it gets removed to make space. inserting another newline after heading1
+  will now remove the line before heading 2 and add one after heading1 - effectively moving the
+  cursor down only. [...] This "smart overflow stopping ( whitespace gets eaten first)" behaviour
+  should be the default but togglable in the settings. when i press enter but the caret is already
+  in the last line i should ofc be able to overflow that newline to the next page however having a
+  page like " Text Text2 Text3 Text4 Text5 Text6 Text7 " pressing enter to insert a newline after
+  Text4 should just overflow the text to the next page."
+- **Change (awaiting the owner's test)**: when Enter would push the last line of the caret's page
+  on to the next page, blank paragraphs below the caret on that page are removed, the lowest
+  first, until the page's text fits again. With no blank line below the caret, or the caret on
+  the last line, the text overflows as before. Blank means no visible character, not a list item,
+  no table, no page break. Same undo step as the Enter. `src/overflowstop.rs`; Settings, Typing:
+  "Enter on a full page uses blank lines first" (on).
+- **Decided** (by me): only Enter makes room this way (typing a long word or pasting still
+  overflows); the red glow, crop and cut-to-clipboard ideas were not built, since the owner liked
+  this one most.

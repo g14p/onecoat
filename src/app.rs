@@ -6673,6 +6673,8 @@ impl App {
         let vim_on = self.settings.vim_editing;
         // Undo and redo vim asked for (`u`, Ctrl+R), run once the keys are through.
         let mut vim_undo: Vec<(bool, usize)> = vec![];
+        let smart_overflow = self.settings.smart_overflow;
+        let note = self.open.as_ref().map(|s| &s.note);
         let Some(t) = self.flow_typing.as_mut() else { return };
         t.rules.format_whole_part = whole_part;
         use crate::flowtype::Key as K;
@@ -6726,7 +6728,17 @@ impl App {
                         customize::apply_flow_action(t, &frame, a);
                         used[n] = true;
                     } else if let Some(k) = k {
+                        let before = (k == K::Enter && smart_overflow).then(|| t.flow.clone());
                         t.key(&frame, k, modifiers.shift);
+                        // A full page makes room from its blank lines below the caret first
+                        // (INTENTIONS 123).
+                        if let (Some(before), Some(note)) = (before, note) {
+                            let lay = |f: &crate::flow::TextFlow| crate::flowview::layout_note(f, note, crate::flowview::shared_fonts());
+                            let caret = t.caret.para;
+                            if crate::overflowstop::eat_blanks(&before, &mut t.flow, caret, &lay) > 0 {
+                                t.mark_changed();
+                            }
+                        }
                         boundary |= matches!(k, K::Enter | K::LineBackspace | K::LineDelete);
                         used[n] = true;
                     } else if *key == Key::Escape {

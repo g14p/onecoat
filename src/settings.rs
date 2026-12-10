@@ -479,6 +479,8 @@ pub struct Settings {
     pub touchpad_zoom: bool,
     /// Strokes on a line of typed text move with it when an edit here moves it (INTENTIONS 122).
     pub ink_follows_text: bool,
+    /// Enter on a full page eats blank lines below the caret before text overflows (INTENTIONS 123).
+    pub smart_overflow: bool,
     /// On a touchpad, a tap then a move draws, no button held (INTENTIONS 102). Off by default.
     pub tap_drag_draw: bool,
     /// Draw strokes on the graphics card where it can (pencil first). Off by default: the card's
@@ -520,6 +522,7 @@ impl Default for Settings {
             debug: false,
             touchpad_zoom: false,
             ink_follows_text: true,
+            smart_overflow: true,
             tap_drag_draw: false,
             gpu_strokes: false,
             format_whole_part: true,
@@ -594,6 +597,7 @@ impl Settings {
             "notes_width": self.notes_width,
             "touchpad_zoom": self.touchpad_zoom,
             "ink_follows_text": self.ink_follows_text,
+            "smart_overflow": self.smart_overflow,
             "tap_drag_draw": self.tap_drag_draw,
             "gpu_strokes": self.gpu_strokes,
             "format_whole_part": self.format_whole_part,
@@ -623,6 +627,9 @@ impl Settings {
         }
         if let Some(b) = v.get("ink_follows_text").and_then(Value::as_bool) {
             s.ink_follows_text = b;
+        }
+        if let Some(b) = v.get("smart_overflow").and_then(Value::as_bool) {
+            s.smart_overflow = b;
         }
         if let Some(b) = v.get("tap_drag_draw").and_then(Value::as_bool) {
             s.tap_drag_draw = b;

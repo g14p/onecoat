@@ -315,3 +315,13 @@ fn ink_follows_text_by_default_and_is_kept() {
     s.ink_follows_text = false;
     assert!(!Settings::from_json(&s.to_json()).ink_follows_text);
 }
+
+#[test]
+fn smart_overflow_defaults_on_and_is_kept() {
+    let s = onecoat_viewer::settings::Settings::default();
+    assert!(s.smart_overflow);
+    let mut off = s.clone();
+    off.smart_overflow = false;
+    let back = onecoat_viewer::settings::Settings::from_json(&off.to_json());
+    assert!(!back.smart_overflow);
+}

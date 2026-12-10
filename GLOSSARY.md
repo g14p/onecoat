@@ -153,3 +153,4 @@ is updated.
 | **Firefox harness** | Firefox 161 run in Xvfb on a test page that records its scroll position every frame into the window title, read with xdotool: the measure OneCoat's scrolling is compared with. | OneCoat's input log. |
 | **input log** | Settings → Debug: every pointer, wheel, button and touch event OneCoat gets and what it made of it. | The Firefox harness. |
 | **scratchpad** | The temporary folder of the work session where test homes, screenshots, release folders and logs live; not part of the project. | The vault; `dist/`. |
+| **smart overflow stopping** | Enter on a full page removes blank lines below the caret on that page (lowest first) instead of pushing text on to the next page (INTENTIONS 123). | Typing other than Enter, pasting. |

@@ -20,6 +20,7 @@ pub mod inkfollow;
 pub mod inkwork;
 pub mod library;
 pub mod opener;
+pub mod overflowstop;
 pub mod panes;
 pub mod note;
 pub mod pdf;

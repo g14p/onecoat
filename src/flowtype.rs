@@ -97,6 +97,11 @@ impl FlowTyping {
         std::mem::take(&mut self.changed)
     }
 
+    /// Notes a change made to `flow` from outside.
+    pub fn mark_changed(&mut self) {
+        self.changed = true;
+    }
+
     /// The selection in order, or None when nothing is selected.
     pub fn selection(&self) -> Option<(FlowPos, FlowPos)> {
         (self.caret != self.anchor).then(|| ordered(self.anchor, self.caret))
