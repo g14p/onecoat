@@ -91,5 +91,5 @@ fn the_highlighter_takes_size_then_colour_in_tens() {
     assert!(!typed(Kind::Highlighter, "3").1);
     let (b, closed) = typed(Kind::Highlighter, "y4");
     assert_eq!((b.width, closed), (40.0, true));
-    assert!(onecoat_viewer::draw::HIGHLIGHTER_ALPHA < 0.5, "low opacity");
+    const { assert!(onecoat_viewer::draw::HIGHLIGHTER_ALPHA < 0.5, "low opacity") };
 }
