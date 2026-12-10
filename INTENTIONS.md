@@ -2287,3 +2287,39 @@ the direction, not current work.
   page, vim keys while typing) are at its top. Paging mode's keys (tools, paging, page changes)
   now work only on the page, no longer while the folder or notes list has the keys. Tests:
   `tests/modes.rs`, `tests/settingslist.rs`.
+
+## 111. Panes named, two notes side by side, and the command line (Dec 10)
+
+- **Request** (Dec 10): "update the glossary with the idea of modes. also update it regarding the
+  fact that we now call the folder tab "folder pane" the notes tab "notes pane" and the content
+  tab "content pane" however settings window is called a window or "subwindow" as it is floating
+  and movable. The two panes "folder pane" and "notes pane" together build a unit called
+  navigation panes. so in the "navigation notes pane" mode please add that i can type "v" and it
+  opens the other note in parallel, hiding the two left tabs. this should also be possible via
+  rightclick the note -> "split vertical left" open in parallel. From that point on i naturally
+  should be able to switch between those two notes using Ctrl+w h and ctrl+w l. typing :q in one
+  of the notes will then close the note and reopen the folder tab and notes tab". Then: "also
+  merge the :q command line with the ctrl-p command line. in vim mode it is fired by :q in the
+  rentner and winlover profiles where vim mode is off by ctrl+p. :qa closes onecoat completely :q
+  closes the current pane, while using :q in the folder pane or notes pane will close both like
+  ctrl+shift+B does".
+- **Decided**: the words are in `GLOSSARY.md`: folder pane, notes pane, content pane, navigation
+  panes (folder and notes pane as one), window / subwindow (floating, movable: settings, help …),
+  mode, navigation mode, paging mode, side by side, command line. In the code the content pane
+  is `Pane::Content`.
+- **Change (awaiting the owner's test)**:
+  - `v` in the notes pane (with vim keys) or right-click a note → "Split vertical left: open
+    beside" opens it on the left of the note shown, with the keys; the navigation panes hide.
+    Since j and k show each note they reach, `v` on the note shown opens the note shown before
+    it on the right (browse to a note with j, press v: both are side by side). The note with the
+    keys has a purple frame; Ctrl+W h / l move the keys between the two, a click on the other
+    note too. Each note keeps its own view, selection, typing, undo and render workers
+    (`src/app/splitui.rs`, `src/split.rs`).
+  - The palette is the command line: with vim keys `:` opens it with the colon typed (in
+    navigation, and in vim's normal mode in the text); Ctrl+P opens it always. `:q` (also `:quit`,
+    `:close`, `:q!`) closes the pane the keys are in: one of two notes side by side (the other
+    fills the content pane, the navigation panes come back), the only note (the keys go to the
+    notes pane), or in the folder or notes pane both navigation panes (as Ctrl+Shift+B). `:qa`
+    (`:qall`, `:quitall`) closes OneCoat. Without vim keys the commands are found by name
+    ("close", "quit", "beenden"). With manual saving and edits not saved, `:q` leaves the note
+    and says to save first. Tests: `tests/split.rs`, `tests/panes.rs`.

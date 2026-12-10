@@ -8,17 +8,17 @@ fn on(pane: Pane) -> Facts {
 
 #[test]
 fn navigation_is_where_the_keys_are_when_nothing_is_typed() {
-    assert_eq!(mode(&on(Pane::Page)), Mode::Navigation(Pane::Page), "the page: paging mode");
+    assert_eq!(mode(&on(Pane::Content)), Mode::Navigation(Pane::Content), "the page: paging mode");
     assert_eq!(mode(&on(Pane::Notes)), Mode::Navigation(Pane::Notes));
     assert_eq!(mode(&on(Pane::Folders)), Mode::Navigation(Pane::Folders));
 }
 
 #[test]
 fn typing_comes_before_navigation_and_an_overlay_before_both() {
-    let flow = Facts { flow: true, ..on(Pane::Page) };
+    let flow = Facts { flow: true, ..on(Pane::Content) };
     assert_eq!(mode(&flow), Mode::Typing(Typing::Text));
     assert_eq!(mode(&Facts { flow_vim_normal: true, ..flow }), Mode::Typing(Typing::VimNormal));
-    assert_eq!(mode(&Facts { text_box: true, ..on(Pane::Page) }), Mode::Typing(Typing::Box));
+    assert_eq!(mode(&Facts { text_box: true, ..on(Pane::Content) }), Mode::Typing(Typing::Box));
     let field = Facts { field: true, flow: true, ..on(Pane::Notes) };
     assert_eq!(mode(&field), Mode::Typing(Typing::Field), "a field (a rename, a search) has the keys over the text");
     assert_eq!(mode(&Facts { overlay: true, ..field }), Mode::Overlay);
@@ -28,7 +28,7 @@ fn typing_comes_before_navigation_and_an_overlay_before_both() {
 fn each_scope_reaches_its_modes() {
     use Scope::{Everywhere, Lists, Page, Panes};
     let typing = Scope::Typing;
-    let page = Mode::Navigation(Pane::Page);
+    let page = Mode::Navigation(Pane::Content);
     let notes = Mode::Navigation(Pane::Notes);
     let text = Mode::Typing(Typing::Text);
     let normal = Mode::Typing(Typing::VimNormal);

@@ -9,24 +9,24 @@ use crate::panes::{ListCmd, Pane, Step};
 impl App {
     /// The pane that has the keyboard.
     pub(super) fn pane(&self) -> Pane {
-        if !self.sidebar || self.find.is_some() {
-            Pane::Page
+        if !self.sidebar || self.find.is_some() || self.split.is_some() {
+            Pane::Content
         } else if self.folder_focus {
             Pane::Folders
         } else if self.list_focus {
             Pane::Notes
         } else {
-            Pane::Page
+            Pane::Content
         }
     }
 
-    fn set_pane(&mut self, p: Pane) {
-        if p != Pane::Page {
+    pub(super) fn set_pane(&mut self, p: Pane) {
+        if p != Pane::Content {
             self.find = None;
             self.sidebar = true;
         }
         self.folder_focus = p == Pane::Folders;
-        self.list_focus = p != Pane::Page;
+        self.list_focus = p != Pane::Content;
         if p == Pane::Notes && self.picks.marked.is_empty() {
             if let Some(s) = self.selected.clone() {
                 self.picks.only(s);
@@ -55,7 +55,7 @@ impl App {
         let mut cmds: Vec<ListCmd> = vec![];
         for (k, m) in presses {
             let pane = self.pane();
-            if vim && (pane != Pane::Page || !flow_owns) {
+            if vim && (pane != Pane::Content || !flow_owns) {
                 let (mine, step) = self.pane_chord.feed(k, m);
                 if mine {
                     eaten.push((k, m));
@@ -63,10 +63,10 @@ impl App {
                     continue;
                 }
             }
-            if pane != Pane::Page {
+            if pane != Pane::Content {
                 let (mine, cmd) = self.list_vim.feed(k, m, vim);
                 // A new note only from the notes list (INTENTIONS 93).
-                if mine && !(pane == Pane::Folders && cmd == Some(ListCmd::New)) {
+                if mine && !(pane == Pane::Folders && matches!(cmd, Some(ListCmd::New | ListCmd::Split))) {
                     eaten.push((k, m));
                     cmds.extend(cmd);
                 }
@@ -91,6 +91,11 @@ impl App {
             }
         });
         for s in steps {
+            // Two notes side by side: Ctrl+W h / l move between them (INTENTIONS 111).
+            if self.split.is_some() {
+                self.split_step(s);
+                continue;
+            }
             let to = self.pane().step(s);
             self.set_pane(to);
         }
@@ -101,7 +106,7 @@ impl App {
                 }
             }
             Pane::Notes => self.list_cmds.extend(cmds),
-            Pane::Page => {}
+            Pane::Content => {}
         }
     }
 
@@ -145,7 +150,7 @@ impl App {
                     self.move_folder_up(&path, col);
                 }
             }
-            ListCmd::In | ListCmd::New => {}
+            ListCmd::In | ListCmd::New | ListCmd::Split => {}
             ListCmd::Rename => {
                 let (path, name, _, _) = rows[at].clone();
                 if path != self.root {

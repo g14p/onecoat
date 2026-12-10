@@ -45,7 +45,7 @@ pub struct Facts {
 
 impl Default for Facts {
     fn default() -> Self {
-        Facts { overlay: false, field: false, text_box: false, flow: false, flow_vim_normal: false, pane: Pane::Page }
+        Facts { overlay: false, field: false, text_box: false, flow: false, flow_vim_normal: false, pane: Pane::Content }
     }
 }
 
@@ -87,7 +87,7 @@ pub fn reaches(scope: Scope, m: Mode) -> bool {
         (_, Mode::Overlay) => false,
         (Scope::Everywhere, _) => true,
         (Scope::Panes, Mode::Navigation(_) | Mode::Typing(Typing::VimNormal)) => true,
-        (Scope::Page, Mode::Navigation(Pane::Page)) => true,
+        (Scope::Page, Mode::Navigation(Pane::Content)) => true,
         (Scope::Lists, Mode::Navigation(Pane::Folders | Pane::Notes)) => true,
         (Scope::Typing, Mode::Typing(Typing::Text | Typing::Box | Typing::VimNormal)) => true,
         _ => false,

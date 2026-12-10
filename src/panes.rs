@@ -9,7 +9,7 @@ use eframe::egui::{Key, Modifiers};
 pub enum Pane {
     Folders,
     Notes,
-    Page,
+    Content,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,10 +22,10 @@ impl Pane {
     /// The pane beside this one; at either end it stays (vim does not wrap).
     pub fn step(self, s: Step) -> Pane {
         match (self, s) {
-            (Pane::Page, Step::Left) => Pane::Notes,
+            (Pane::Content, Step::Left) => Pane::Notes,
             (Pane::Notes, Step::Left) | (Pane::Folders, Step::Left) => Pane::Folders,
             (Pane::Folders, Step::Right) => Pane::Notes,
-            (Pane::Notes, Step::Right) | (Pane::Page, Step::Right) => Pane::Page,
+            (Pane::Notes, Step::Right) | (Pane::Content, Step::Right) => Pane::Content,
         }
     }
 }
@@ -75,6 +75,8 @@ pub enum ListCmd {
     Rename,
     /// A or %: a new note of the default kind (INTENTIONS 93).
     New,
+    /// v: open the note beside the one shown (INTENTIONS 111).
+    Split,
 }
 
 /// The keys of the folder and notes lists: the arrows and F2 always; with vim's page keys also
@@ -137,6 +139,7 @@ impl ListKeys {
             Key::K => (true, Some(ListCmd::Up)),
             Key::H => (true, Some(ListCmd::Out)),
             Key::L => (true, Some(ListCmd::In)),
+            Key::V => (true, Some(ListCmd::Split)),
             _ => (false, None),
         }
     }

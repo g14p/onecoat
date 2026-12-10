@@ -257,6 +257,16 @@ list, the page. In the folder and notes lists `j k` browse, `h` takes a level ou
 becomes a note, a subfolder goes to the vault's top), `l` one in (a note becomes a subnote;
 folders never go into folders), and `ciw` renames (F2 also without vim keys).
 
+**Two notes side by side.** In the notes pane `v` (or right-click a note → Split vertical left)
+opens a note on the left beside the one shown; `v` on the note just reached with `j`/`k` puts
+the note shown before it on the right. The folder and notes panes hide; Ctrl+W h / l move the
+keys between the two notes (purple frame), and a click on the other one does too.
+
+**Command line.** `:` (with vim keys) or Ctrl+P (always) opens the palette, which is also the
+command line: `:q` closes the pane the keys are in (one of two notes side by side, the note, or
+the folder and notes panes together), `:qa` closes OneCoat. Without vim keys, type "close" or
+"quit".
+
 **Modes.** The keys go to one mode at a time: an overlay (a shortcut being set, the colour menu),
 typing (a field, a text box, the text), or navigation in a pane; on the page that is paging mode,
 where the tool keys (v, p, Shift+P …) work too. The settings window lists the shortcuts by mode

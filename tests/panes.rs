@@ -8,12 +8,12 @@ const NONE: Modifiers = Modifiers::NONE;
 
 #[test]
 fn h_and_l_step_between_the_three_panes_and_stop_at_the_ends() {
-    assert_eq!(Pane::Page.step(Step::Left), Pane::Notes);
+    assert_eq!(Pane::Content.step(Step::Left), Pane::Notes);
     assert_eq!(Pane::Notes.step(Step::Left), Pane::Folders);
     assert_eq!(Pane::Folders.step(Step::Left), Pane::Folders, "no wrapping, as in vim");
     assert_eq!(Pane::Folders.step(Step::Right), Pane::Notes);
-    assert_eq!(Pane::Notes.step(Step::Right), Pane::Page);
-    assert_eq!(Pane::Page.step(Step::Right), Pane::Page);
+    assert_eq!(Pane::Notes.step(Step::Right), Pane::Content);
+    assert_eq!(Pane::Content.step(Step::Right), Pane::Content);
 }
 
 #[test]
@@ -98,4 +98,12 @@ fn a_or_percent_asks_for_a_new_note() {
         assert_eq!(l.feed(Key::A, Modifiers::SHIFT, vim).1, None);
         assert_eq!(l.feed(Key::A, CTRL, vim).1, None);
     }
+}
+
+#[test]
+fn v_in_a_list_opens_the_note_beside_only_with_vim_keys() {
+    let mut k = ListKeys::default();
+    assert_eq!(k.feed(Key::V, Modifiers::NONE, true), (true, Some(ListCmd::Split)));
+    assert_eq!(k.feed(Key::V, Modifiers::NONE, false), (false, None));
+    assert_eq!(k.feed(Key::V, Modifiers::CTRL, true), (false, None), "Ctrl+V pastes");
 }

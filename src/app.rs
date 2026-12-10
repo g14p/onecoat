@@ -32,6 +32,7 @@ mod helpui;
 mod shareui;
 mod twinsui;
 mod panekeys;
+mod splitui;
 use metricsui::MetricsChart;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
@@ -483,6 +484,14 @@ pub struct App {
     settings_query: String,
     /// The settings window shows its About tab (INTENTIONS 103).
     settings_about: bool,
+    /// Two notes side by side (INTENTIONS 111): which has the keys, and the other one parked.
+    split: Option<(crate::split::Split, Box<splitui::Parked>)>,
+    /// The parked note is being drawn: it only shows, the keys and the edits are the other's.
+    passive: bool,
+    /// The parked note was clicked: it gets the keys.
+    want_swap: bool,
+    /// The note shown before the one shown now: `v` on the shown note opens it beside.
+    last_note: Option<PathBuf>,
     /// The first g of gg.
     gg: crate::settings::PressedTwice,
     /// Digits typed before a vim page key, and the count of the action being run.
@@ -842,6 +851,10 @@ impl App {
             notice: None,
             settings_query: String::new(),
             settings_about: false,
+            split: None,
+            passive: false,
+            want_swap: false,
+            last_note: None,
             gg: Default::default(),
             count: Default::default(),
             run_count: None,
@@ -997,6 +1010,9 @@ impl App {
             return;
         }
         if self.selected.as_ref() != Some(&path) {
+            if let Some(o) = self.open.as_ref().filter(|o| o.path != path) {
+                self.last_note = Some(o.path.clone());
+            }
             self.view.reset();
             self.leave_note();
             self.keep_open();
@@ -1082,6 +1098,16 @@ impl App {
     /// click.
     fn take_opened(&mut self, ctx: &egui::Context) {
         for o in self.opener.finished() {
+            if self.split.as_ref().is_some_and(|(_, p)| p.opening.as_ref() == Some(&o.path)) && self.opening.as_ref() != Some(&o.path) {
+                self.with_parked(|app| {
+                    app.opening = None;
+                    if app.selected.as_ref() == Some(&o.path) {
+                        app.install_prepared(&o.path, o.session, o.prepared);
+                    }
+                });
+                ctx.request_repaint();
+                continue;
+            }
             if self.opening.as_ref() == Some(&o.path) {
                 self.opening = None;
                 if self.selected.as_ref() == Some(&o.path) {
@@ -1634,6 +1660,9 @@ impl eframe::App for App {
         self.flow_faces.register(ui.ctx(), crate::flowview::shared_fonts());
         if self.changed.swap(false, Ordering::SeqCst) {
             self.refresh(ctx);
+            if self.split.is_some() {
+                self.with_parked(|app| app.refresh(ctx));
+            }
         }
         if let Some(t) = self.retry_at {
             if Instant::now() >= t {
@@ -1731,6 +1760,7 @@ impl eframe::App for App {
         }
         self.export_news();
         self.color_keys(ctx);
+        self.colon_key(ctx);
         self.pane_keys(ctx);
         self.list_keys(ctx);
         self.flow_check();
@@ -1753,7 +1783,7 @@ impl eframe::App for App {
         self.rail(ui);
         if self.find.is_some() {
             self.find_panel(ui);
-        } else if self.sidebar {
+        } else if self.sidebar && self.split.is_none() {
             self.folders(ui);
             self.pages(ui);
         }
@@ -2515,6 +2545,7 @@ impl App {
             let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
             let picked_rows: Vec<usize> = list.iter().enumerate().filter(|(_, p)| self.picks.is_marked(p)).map(|(k, _)| k).collect();
             let mut indent: Option<bool> = None;
+            let mut split_to: Option<PathBuf> = None;
             let mut fold: Option<usize> = None;
             let mut spread: Option<usize> = None;
             let mut drop: Option<(usize, usize)> = None;
@@ -2614,6 +2645,10 @@ impl App {
                             self.paste_notes(ctx, &clip.0, clip.1, &here);
                             ui.close();
                         }
+                        if !many && helpui::mark("note.split", ui.button(format!("{}    v", self.tr("Split vertical left: open beside", "Links daneben öffnen")))).on_hover_text(self.tr("Opens this note on the left beside the one shown; :q closes it again", "Öffnet diese Notiz links neben der gezeigten; :q schließt sie wieder")).clicked() {
+                            split_to = Some(n.path.clone());
+                            ui.close();
+                        }
                         if can_in || can_out {
                             ui.separator();
                         }
@@ -2687,6 +2722,10 @@ impl App {
                 if self.display.toggle_collapsed(&key, &notes, f.order, i, crate::noteorder::now_ms()) {
                     self.save_display();
                 }
+            }
+            if let Some(p) = split_to {
+                self.count("split_open", false);
+                self.open_beside(ctx, p);
             }
             if let Some(more) = indent {
                 let which = self.picked_rows();
@@ -2849,6 +2888,7 @@ impl App {
         // The arrows step over folded subnotes.
         let seen: Vec<PathBuf> = rows.iter().filter(|r| !r.hidden).map(|r| notes[r.note].path.clone()).collect();
         // Tab and Shift+Tab: the picked notes a level deeper or higher, as in OneNote.
+        let mut split_to: Option<PathBuf> = None;
         let mut indent: Option<bool> = None;
         if self.settings.subnotes {
             self.tabs.retain(|e| match e {
@@ -2897,6 +2937,7 @@ impl App {
                 crate::panes::ListCmd::Out if self.settings.subnotes => indent = Some(false),
                 crate::panes::ListCmd::Rename => rename = true,
                 crate::panes::ListCmd::New => new_note = true,
+                crate::panes::ListCmd::Split => split_to = self.selected.clone().or_else(|| self.picks.marked.first().cloned()),
                 _ => {}
             }
         }
@@ -2909,6 +2950,10 @@ impl App {
                     self.select(ctx, p);
                 }
             }
+        }
+        if let Some(p) = split_to {
+            self.count("split_open", true);
+            self.open_beside(ctx, p);
         }
         if let Some(more) = indent {
             let which = self.picked_rows();
@@ -3191,6 +3236,17 @@ impl App {
                 let good = !bad;
                 ui.label(egui::RichText::new(format!("  {status}")).color(if good { Color32::from_rgb(0x1e, 0x7a, 0x34) } else { Color32::from_rgb(0xa4, 0x26, 0x2c) }));
             }
+            if self.split.is_some() {
+                self.canvas_split(ui);
+            } else {
+                self.canvas_body(ui);
+            }
+        });
+    }
+
+    /// One note in the content pane's [ui] (both of them, one after the other, when split).
+    pub(super) fn canvas_body(&mut self, ui: &mut egui::Ui) {
+        {
             let Some(shown) = self.open.as_ref() else {
                 ui.centered_and_justified(|ui| ui.label(egui::RichText::new(if self.watch.is_none() { "Open your OneCoat vault, the folder with your notes and folders: File → Open vault, or Ctrl+O." } else if self.lib.count() == 0 { "No .xnote files in this vault yet.\nThis view updates as soon as one arrives." } else { if self.opening.is_some() { "Opening…" } else { "Pick a page on the left." } }).size(16.0).color(Color32::from_gray(90))));
                 return;
@@ -3218,9 +3274,19 @@ impl App {
             let area = resp.rect;
             self.canvas_rect = area;
             // Editing: selecting, moving, resizing, typing. Decides whether a drag scrolls.
-            let pan = self.edit_input(&resp, ui);
-            self.selection_menu(&resp);
-            self.flow_menu(&resp);
+            let passive = self.passive;
+            let pan = if passive {
+                // The note beside: a click or a drag on it gives it the keys.
+                if resp.clicked() || resp.secondary_clicked() || resp.drag_started() {
+                    self.want_swap = true;
+                }
+                true
+            } else {
+                let pan = self.edit_input(&resp, ui);
+                self.selection_menu(&resp);
+                self.flow_menu(&resp);
+                pan
+            };
             // Over a selected picture's handle or while resizing it: the resize arrows; over the
             // selection or moving it: the move cross.
             let edit_cursor = match &self.gesture {
@@ -3364,8 +3430,8 @@ impl App {
                 }
                 let mid = [area.width() / 2.0, area.height() / 2.0];
                 ui.input_mut(|i| {
-                    if typing {
-                        return; // the keys are the text field's
+                    if typing || passive {
+                        return; // the keys are the text field's, or the other note's
                     }
                     use egui::{Key, Modifiers as M};
                     if i.consume_key(M::NONE, Key::PageDown) || i.consume_key(M::NONE, Key::Space) { view.page(1.0) }
@@ -3447,7 +3513,9 @@ impl App {
                 // first; collect what the worker has finished.
                 let px = quarter_octave(1.0 / (s * ppp));
                 let gpu_on = self.gpu.usable(self.settings.gpu_strokes);
-                wet_step(&mut self.wet, &self.wet_worker, &self.gesture, self.tool, &self.brushes, px, ui.ctx(), &mut self.gpu, gpu_on);
+                if !passive {
+                    wet_step(&mut self.wet, &self.wet_worker, &self.gesture, self.tool, &self.brushes, px, ui.ctx(), &mut self.gpu, gpu_on);
+                }
                 // While zooming the shapes made for the zoom before are scaled; new ones once it rests.
                 if shown.ink_px != px && (!zooming || shown.ink_px == 0.0) {
                     shown.ink_px = px;
@@ -3747,7 +3815,7 @@ impl App {
                                     continue;
                                 }
                                 // A pencil stroke just put down: its live image until its shape is ready.
-                                if let Some(w) = self.wet.settling(pi, ii) {
+                                if let Some(w) = self.wet.settling(pi, ii).filter(|_| !passive) {
                                     page_painter.image(w.tex.id(), Rect::from_min_max(to_screen([w.area.min.x, w.area.min.y]), to_screen([w.area.max.x, w.area.max.y])), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                                     continue;
                                 }
@@ -3808,7 +3876,7 @@ impl App {
                         Tool::Draw(k) => Some(self.brushes[k as usize]),
                         _ => None,
                     };
-                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.live(), &self.draw_clock, self.hot_conflict, pi, page_rect, s);
+                    chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.live().filter(|_| !passive), &self.draw_clock, self.hot_conflict, pi, page_rect, s);
                     if let Some(search) = &self.search {
                         for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
                             let r = Rect::from_min_max(page_rect.min + Vec2::new(h.rect[0] as f32 * s, h.rect[1] as f32 * s), page_rect.min + Vec2::new(h.rect[2] as f32 * s, h.rect[3] as f32 * s)).expand(2.0);
@@ -3834,7 +3902,7 @@ impl App {
                 let at = area.min.x + (area.width() - len) * (off[0] / (cw - area.width())).clamp(0.0, 1.0);
                 painter.rect_filled(Rect::from_min_size(Pos2::new(at, area.max.y - 7.0), Vec2::new(len, 4.0)), 2.0, bar);
             }
-        });
+        }
     }
 
     /// The built-in folder browser: places, the current folder's subfolders with their note
@@ -5640,7 +5708,7 @@ impl App {
             }
             // Paging mode's keys (tools, paging, page changes) only on the page (INTENTIONS 110).
             // (In the colour menu, C still closes it.)
-            if a.scope() == crate::modes::Scope::Page && matches!(mode, crate::modes::Mode::Navigation(p) if p != crate::panes::Pane::Page) {
+            if a.scope() == crate::modes::Scope::Page && matches!(mode, crate::modes::Mode::Navigation(p) if p != crate::panes::Pane::Content) {
                 self.count.clear();
                 continue;
             }

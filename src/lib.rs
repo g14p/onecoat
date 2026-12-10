@@ -54,6 +54,8 @@ pub mod platform;
 pub mod settingslist;
 pub mod metrics;
 pub mod modes;
+pub mod split;
+pub mod commands;
 pub mod share;
 pub mod howto;
 pub mod mascot;

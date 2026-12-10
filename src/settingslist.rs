@@ -78,8 +78,8 @@ impl Topic {
         match (self, de) {
             (Topic::Everywhere, false) => "In every mode; while typing only those with Ctrl or Alt.",
             (Topic::Everywhere, true) => "In jedem Modus; beim Schreiben nur die mit Strg oder Alt.",
-            (Topic::Panes, false) => "Nothing typed: the folder list, the notes list and the page side by side, with Vim keys on the page (also from vim's normal mode in the text).",
-            (Topic::Panes, true) => "Nichts wird geschrieben: Ordnerliste, Notizliste und Seite nebeneinander, mit Vim-Tasten auf der Seite (auch aus Vims Normalmodus im Text).",
+            (Topic::Panes, false) => "Nothing typed: the folder pane, the notes pane and the content pane side by side (or two notes beside each other), with Vim keys on the page (also from vim's normal mode in the text).",
+            (Topic::Panes, true) => "Nichts wird geschrieben: Ordner-, Notiz- und Inhaltsbereich nebeneinander (oder zwei Notizen nebeneinander), mit Vim-Tasten auf der Seite (auch aus Vims Normalmodus im Text).",
             (Topic::Paging, false) => "The page has the keys and nothing is typed: page through the note, pick a tool.",
             (Topic::Paging, true) => "Die Seite hat die Tasten und es wird nichts geschrieben: durch die Notiz blättern, ein Werkzeug wählen.",
             (Topic::Lists, false) => "The folder or the notes list has the keys (Ctrl+W h, or a click into it).",
@@ -101,6 +101,9 @@ pub enum Fixed {
     AltMenu,
     PaneLeft,
     PaneRight,
+    CommandLine,
+    ColonQuit,
+    ColonQuitAll,
     Count,
     PageKeys,
     Arrows,
@@ -116,6 +119,7 @@ pub enum Fixed {
     ListAll,
     ListDelete,
     ListIndent,
+    ListSplit,
     VimNormal,
     VimKeys,
     Indent,
@@ -123,7 +127,7 @@ pub enum Fixed {
 }
 
 impl Fixed {
-    pub const ALL: [Fixed; 26] = [
+    pub const ALL: [Fixed; 30] = [
         Fixed::OpenVault,
         Fixed::OpenNote,
         Fixed::Quit,
@@ -131,6 +135,9 @@ impl Fixed {
         Fixed::AltMenu,
         Fixed::PaneLeft,
         Fixed::PaneRight,
+        Fixed::CommandLine,
+        Fixed::ColonQuit,
+        Fixed::ColonQuitAll,
         Fixed::Count,
         Fixed::PageKeys,
         Fixed::Arrows,
@@ -146,6 +153,7 @@ impl Fixed {
         Fixed::ListAll,
         Fixed::ListDelete,
         Fixed::ListIndent,
+        Fixed::ListSplit,
         Fixed::VimNormal,
         Fixed::VimKeys,
         Fixed::Indent,
@@ -161,8 +169,11 @@ impl Fixed {
             Fixed::Quit => ("Ctrl+Q", "Quit", "Beenden", Everywhere),
             Fixed::RedoAlt => ("Ctrl+Shift+Z", "Redo (also)", "Wiederholen (auch)", Everywhere),
             Fixed::AltMenu => ("Alt", "Alt alone: the File menu", "Alt allein: das Datei-Menü", Everywhere),
-            Fixed::PaneLeft => ("Ctrl+W h", "One pane to the left", "Ein Bereich nach links", Panes),
-            Fixed::PaneRight => ("Ctrl+W l", "One pane to the right", "Ein Bereich nach rechts", Panes),
+            Fixed::PaneLeft => ("Ctrl+W h", "One pane to the left (or to the left note beside)", "Ein Bereich nach links (oder zur linken Notiz daneben)", Panes),
+            Fixed::PaneRight => ("Ctrl+W l", "One pane to the right (or to the right note beside)", "Ein Bereich nach rechts (oder zur rechten Notiz daneben)", Panes),
+            Fixed::CommandLine => (":", "The command line (the palette, with the colon typed)", "Die Befehlszeile (die Palette, mit dem Doppelpunkt)", Panes),
+            Fixed::ColonQuit => (":q", "Close this pane: the note beside, the note, or the folder and notes panes", "Diesen Bereich schließen: die Notiz daneben, die Notiz oder Ordner- und Notizbereich", Panes),
+            Fixed::ColonQuitAll => (":qa", "Quit OneCoat", "OneCoat beenden", Panes),
             Fixed::Count => ("4j, 22k, 5G", "A count first: that many pages, or page 5", "Erst eine Zahl: so viele Seiten, oder Seite 5", Page),
             Fixed::PageKeys => ("PageDown, Space / PageUp, Shift+Space", "Most of a screen down / up", "Fast eine Bildschirmhöhe hinunter / hinauf", Page),
             Fixed::Arrows => ("Arrow keys", "Scroll a little", "Ein Stück scrollen", Page),
@@ -178,6 +189,7 @@ impl Fixed {
             Fixed::ListAll => ("Ctrl+A", "Pick every note", "Alle Notizen wählen", Lists),
             Fixed::ListDelete => ("Delete", "Delete the picked notes", "Die gewählten Notizen löschen", Lists),
             Fixed::ListIndent => ("Tab / Shift+Tab", "Make subnotes / take them out (with Subnotes on)", "Zu Unterseiten machen / herausnehmen (mit Unterseiten an)", Lists),
+            Fixed::ListSplit => ("v", "Open the note beside the one shown (left); :q closes it", "Die Notiz neben der gezeigten öffnen (links); :q schließt sie", Lists),
             Fixed::VimNormal => ("Escape", "Vim's normal mode (with Vim keys while typing); again: stop typing", "Vims Normalmodus (mit Vim-Tasten beim Schreiben); noch einmal: aufhören zu schreiben", Typing),
             Fixed::VimKeys => ("h j k l, w b e, 5jdd, ciw, yy, p, u, v V, i a o", "In vim's normal mode: move, edit, select, write on", "In Vims Normalmodus: bewegen, ändern, auswählen, weiterschreiben", Typing),
             Fixed::Indent => ("Tab / Shift+Tab", "Indent / outdent", "Einrücken / ausrücken", Typing),
@@ -299,7 +311,7 @@ impl Item {
                     ]
                     .concat(),
                 ),
-                Topic::Panes => (vec![], fx(&[F::PaneLeft, F::PaneRight])),
+                Topic::Panes => (vec![], fx(&[F::PaneLeft, F::PaneRight, F::CommandLine, F::ColonQuit, F::ColonQuitAll])),
                 Topic::Paging => (
                     vec![Item::Toggle(Toggle::VimPaging)],
                     [
@@ -310,7 +322,7 @@ impl Item {
                     ]
                     .concat(),
                 ),
-                Topic::Lists => (vec![], fx(&[F::ListMove, F::ListOut, F::ListIn, F::ListRename, F::ListNew, F::ListAll, F::ListDelete, F::ListIndent])),
+                Topic::Lists => (vec![], fx(&[F::ListMove, F::ListOut, F::ListIn, F::ListRename, F::ListNew, F::ListAll, F::ListDelete, F::ListIndent, F::ListSplit])),
                 Topic::Typing => (
                     vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
                     [

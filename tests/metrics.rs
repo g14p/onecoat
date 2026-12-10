@@ -109,7 +109,7 @@ fn every_event_the_app_counts_is_a_known_one() {
     let known: Vec<String> = onecoat_viewer::metrics::known().into_iter().map(|k| k.0).collect();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = 0;
-    for f in ["app.rs", "app/customize.rs", "app/settingsui.rs", "app/metricsui.rs"] {
+    for f in ["app.rs", "app/customize.rs", "app/settingsui.rs", "app/metricsui.rs", "app/splitui.rs"] {
         let src = std::fs::read_to_string(dir.join(f)).unwrap();
         for part in src.split("self.count(\"").skip(1) {
             let id = &part[..part.find('"').unwrap()];

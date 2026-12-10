@@ -13,6 +13,13 @@ pub(super) struct Palette {
     focus: bool,
 }
 
+impl Palette {
+    /// Opened with [query] typed (":" from vim's command key).
+    pub(super) fn with(query: &str) -> Palette {
+        Palette { query: query.to_string(), focus: true, ..Default::default() }
+    }
+}
+
 impl App {
     /// Open the settings window; with [query], showing only what it finds.
     pub(super) fn open_settings(&mut self, query: Option<String>) {
@@ -97,8 +104,12 @@ impl App {
         let Some(p) = self.palette.as_mut() else { return };
         use egui::{Key, Modifiers as M};
         let (up, down, enter, esc) = ctx.input_mut(|i| (i.consume_key(M::NONE, Key::ArrowUp), i.consume_key(M::NONE, Key::ArrowDown), i.consume_key(M::NONE, Key::Enter), i.consume_key(M::NONE, Key::Escape)));
-        let hits = search(&p.query);
-        let shown = hits.len().min(12);
+        // The command line (INTENTIONS 111): commands first; after a colon only commands.
+        let cmds = crate::commands::matching(&p.query);
+        let typed = crate::commands::parse(&p.query);
+        let colon = p.query.trim_start().starts_with(':');
+        let hits = if colon { vec![] } else { search(&p.query) };
+        let shown = (cmds.len() + hits.len()).min(12);
         if down && shown > 0 {
             p.at = (p.at + 1) % shown;
         }
@@ -111,14 +122,28 @@ impl App {
             return;
         }
         if enter {
-            if let Some(&item) = hits.get(p.at) {
+            let at = p.at;
+            let query = p.query.trim().to_string();
+            if let Some(c) = typed.or_else(|| cmds.get(at).copied()) {
+                self.palette = None;
+                self.run_command(ctx, c);
+            } else if let Some(&item) = at.checked_sub(cmds.len()).and_then(|k| hits.get(k)) {
                 self.palette_pick(item);
+            } else if colon && query.len() > 1 {
+                self.tell(format!("{} {query}", self.tr("Not a command:", "Kein Befehl:")), None);
+                self.palette = None;
             }
             return;
         }
         let de = self.de();
-        let rows: Vec<(Item, String, String, &'static str)> = hits.iter().take(shown).map(|&i| (i, i.label(de), self.item_value(i), i.topic().title(de))).collect();
-        let hint = format!("{}  ({})", self.tr("Search settings and shortcuts…", "Einstellungen und Tastenkürzel suchen…"), self.settings.binding(Action::Palette).label());
+        let command = self.tr("Command", "Befehl");
+        let rows: Vec<(Result<Item, crate::commands::Command>, String, String, &'static str)> = cmds
+            .iter()
+            .map(|&c| (Err(c), c.label(de).to_string(), format!(":{}", c.ex()), command))
+            .chain(hits.iter().map(|&i| (Ok(i), i.label(de), self.item_value(i), i.topic().title(de))))
+            .take(shown)
+            .collect();
+        let hint = format!("{}  ({})", self.tr("Search settings and shortcuts, or a command (:q)…", "Einstellungen und Tastenkürzel suchen, oder ein Befehl (:q)…"), self.settings.binding(Action::Palette).label());
         let none = self.tr("Nothing found", "Nichts gefunden");
         let Some(p) = self.palette.as_mut() else { return };
         let mut picked = None;
@@ -156,7 +181,12 @@ impl App {
             self.palette = None;
             return;
         }
-        if let Some(item) = picked {
+        if let Some(Err(c)) = picked {
+            self.palette = None;
+            self.run_command(ctx, c);
+            return;
+        }
+        if let Some(Ok(item)) = picked {
             self.palette_pick(item);
             if let Some(p) = self.palette.as_mut() {
                 p.focus = true;
