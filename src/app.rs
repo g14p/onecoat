@@ -1992,6 +1992,7 @@ impl App {
                             (Kind::Pencil, Icon::Pencil, "Pencil: grey graphite on the paper's grain", Action::Pencil),
                             (Kind::Highlighter, Icon::Highlighter, "Highlighter", Action::Highlighter),
                         ];
+                        ui.add_space(PEN_GAP);
                         for (k, icon, tip, key) in pens {
                             let b = self.brushes[k as usize];
                             let tip = format!("{tip} ({})", self.settings.binding(key).label());
@@ -2079,16 +2080,28 @@ impl App {
     fn pen_button(&mut self, ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, ink: Color32, tip: String) -> egui::Response {
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(PEN_W, PEN_H), if enabled { Sense::click() } else { Sense::hover() });
         let p = ui.painter();
-        if on {
-            p.rect_filled(rect, 4.0, Color32::from_rgb(0xdc, 0xd9, 0xe6));
-            p.rect_stroke(rect, 4.0, Stroke::new(1.0, Color32::from_rgb(0xb9, 0xa6, 0xcc)), StrokeKind::Inside);
-        } else if enabled && resp.hovered() {
+        if enabled && resp.hovered() && !on {
             p.rect_filled(rect, 4.0, Color32::from_black_alpha(if resp.is_pointer_button_down_on() { 26 } else { 14 }));
         }
         let line = if on { Color32::from_rgb(0x4b, 0x10, 0x6c) } else { Color32::from_gray(60) };
         // The SVG is square with the pen upright in its middle third: a square as tall as the button.
-        let at = Rect::from_center_size(rect.center(), Vec2::splat(PEN_H));
-        self.draw_icon(ui, at, icon, line, ink, enabled);
+        // The pen in use is lowered onto the page and has just drawn a short stroke (the owner's
+        // sketches, INTENTIONS 114); it is drawn above the panels so the ribbon edge does not cut it.
+        let at = Rect::from_center_size(rect.center() + Vec2::new(0.0, if on { PEN_DOWN } else { 0.0 }), Vec2::splat(PEN_H));
+        if on {
+            let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("pen_down"));
+            let painter = ui.ctx().layer_painter(layer);
+            let u = |x: f32, y: f32| at.min + Vec2::new(x, y) * (PEN_H / 24.0);
+            let (pts, width, color) = match icon {
+                Icon::Highlighter => ([u(-2.5, 21.4), u(1.0, 21.0), u(4.0, 21.3), u(7.5, 21.0)], 7.0, ink.gamma_multiply(0.7)),
+                Icon::Pencil => ([u(5.5, 22.0), u(7.0, 20.6), u(9.0, 23.6), u(12.0, 22.4)], 1.4, ink.gamma_multiply(0.8)),
+                _ => ([u(5.0, 22.6), u(7.0, 20.8), u(9.0, 24.0), u(12.0, 22.2)], 1.8, ink),
+            };
+            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::new(width, color)));
+            self.draw_icon_on(&painter, ui.ctx(), at, icon, line, ink, enabled);
+        } else {
+            self.draw_icon(ui, at, icon, line, ink, enabled);
+        }
         resp.on_hover_text(tip)
     }
 
@@ -2121,7 +2134,13 @@ impl App {
     /// [icon] drawn into [at] with the line colour [line] and the drawing colour [ink]; faded
     /// when not [enabled].
     fn draw_icon(&mut self, ui: &egui::Ui, at: Rect, icon: Icon, line: Color32, ink: Color32, enabled: bool) {
-        let px = (at.width() * ui.ctx().pixels_per_point()).round().max(8.0) as u32;
+        let painter = ui.painter().clone();
+        self.draw_icon_on(&painter, ui.ctx(), at, icon, line, ink, enabled);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_icon_on(&mut self, painter: &egui::Painter, ctx: &egui::Context, at: Rect, icon: Icon, line: Color32, ink: Color32, enabled: bool) {
+        let px = (at.width() * ctx.pixels_per_point()).round().max(8.0) as u32;
         let (line, ink) = ([line.r(), line.g(), line.b()], [ink.r(), ink.g(), ink.b()]);
         if self.icon_tex.len() > 400 {
             self.icon_tex.clear();
@@ -2131,10 +2150,10 @@ impl App {
             let svg = svgs.get(&icon).cloned().unwrap_or_else(|| crate::icons::default_svg(icon));
             let drawn = crate::icons::render(&svg, px, line, ink).unwrap_or_else(|| vec![[0; 4]; (px * px) as usize]);
             let pixels: Vec<Color32> = drawn.iter().map(|p| Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])).collect();
-            ui.ctx().load_texture(format!("icon-{icon:?}-{px}"), egui::ColorImage::new([px as usize, px as usize], pixels), egui::TextureOptions::LINEAR)
+            ctx.load_texture(format!("icon-{icon:?}-{px}"), egui::ColorImage::new([px as usize, px as usize], pixels), egui::TextureOptions::LINEAR)
         });
         let fade = if enabled { Color32::WHITE } else { Color32::from_rgba_premultiplied(100, 100, 100, 100) };
-        ui.painter().image(tex.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), fade);
+        painter.image(tex.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), fade);
     }
 
     fn folders(&mut self, root: &mut egui::Ui) {
@@ -4895,6 +4914,9 @@ fn ribbon_tab(ui: &mut egui::Ui, name: &str, on: bool) -> egui::Response {
 const RIBBON_H: f32 = 64.0;
 const PEN_W: f32 = 38.0;
 const PEN_H: f32 = 54.0;
+/// Room before the pens, and how far the pen in use sinks (points, about 3 mm).
+const PEN_GAP: f32 = 14.0;
+const PEN_DOWN: f32 = 11.0;
 
 fn ribbon_gap(ui: &mut egui::Ui) {
     ui.add_space(5.0);

@@ -2367,3 +2367,15 @@ the direction, not current work.
   (digit = width, closes the menu).
 - **Change (awaiting the owner's test)**: `src/colorkeys.rs` (`closes`, tens for the
   highlighter), `tests/colorkeys.rs`.
+
+## 114. The pen in use sinks onto the page and has drawn a little stroke (Dec 10)
+- **Request**: "Could you please move the pen tools a bit to the right and make them go down a few
+  millimeters when selected? Also make a very small stroke beneath for more user immersion. i
+  build you reference like images for the pen or pencil tool but please also do for the
+  highlighter". Then: "also make the pens images and strokes plus pencil lead and pen and
+  highlighter lead change color when a different color is selected".
+- **Decided**: 14 pt more room before the pens; the pen in use sinks 11 pt (about 3 mm, over the
+  ribbon's edge) with no box behind it, and a short curl leaves its tip in its colour (the
+  highlighter: a short broad translucent band from its chisel). Body band, lead/tip and the curl
+  all take the chosen colour.
+- **Change (awaiting the owner's test)**: `pen_button` in `src/app.rs`.
