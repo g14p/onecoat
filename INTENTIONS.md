@@ -2448,3 +2448,12 @@ the direction, not current work.
   window"
 - **Change (awaiting the owner's test)**: the border's drag strip is drawn in the background
   layer, so windows cover it.
+
+## 120. New notes are A4 upright and open zoomed in (Dec 10)
+- **Request**: "make the default note type created A4 hochkant but also make sure that it zooms in
+  when creating such a new note" (with a screenshot of a new note shown small).
+- **Change (awaiting the owner's test)**: "+ Add note", Ctrl+N and A or % make an A4 upright
+  note unless another kind is chosen (Settings, Notes). A new upright note opens zoomed in so its
+  page fills the pane's width, its title still in view (`pagefit::fill_width`). Settings saved
+  before hold the old default (A4 landscape) under `new_note`: that turns into upright once; the
+  kind is now saved as `new_note_kind`. The button's tooltip names the kind set.

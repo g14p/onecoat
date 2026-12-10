@@ -340,6 +340,8 @@ pub struct App {
     view: View,
     /// Where the page view was last drawn, for zooming about its centre from the buttons.
     canvas_rect: Rect,
+    /// A new upright note waiting to be zoomed to its width once shown (INTENTIONS 120).
+    fit_new: Option<PathBuf>,
     changed: Arc<AtomicBool>,
     /// None until a folder is open.
     watch: Option<Watch>,
@@ -746,6 +748,7 @@ impl App {
             title_rect: None,
             view: View::new(),
             canvas_rect: Rect::NOTHING,
+            fit_new: None,
             changed,
             status: String::new(),
             refreshed: clock(),
@@ -2534,8 +2537,10 @@ impl App {
             let add = helpui::mark("notes.add", add_row_w(ui, self.tr("Add note", "Notiz hinzufügen"), ui.available_width() - SORT_W));
             self.sort_button(ui, add.rect);
             let tip = format!(
-                "{} ({})",
-                self.tr("A new note with a landscape A4 page, for typing and drawing. Right-click: an upright A4 note, a canvas, or import a PDF", "Eine neue Notiz mit einer A4-Seite im Querformat, zum Tippen und Zeichnen. Rechtsklick: A4 hochkant, Leinwand oder PDF importieren"),
+                "{} {}. {} ({})",
+                self.tr("A new note:", "Eine neue Notiz:"),
+                self.settings.new_note.label(self.de()),
+                self.tr("Right-click: the other kinds, or import a PDF", "Rechtsklick: die anderen Arten oder PDF importieren"),
                 self.settings.binding(Action::NewNote).label()
             );
             add.context_menu(|ui| {
@@ -3338,6 +3343,14 @@ impl App {
             let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
             let area = resp.rect;
             self.canvas_rect = area;
+            // A new upright note: zoomed in until its page fills the width (INTENTIONS 120).
+            if self.fit_new.is_some() && area.width() > 0.0 && (self.fit_new.as_ref() == Some(&shown.path) || std::fs::canonicalize(&shown.path).ok() == self.fit_new) {
+                self.fit_new = None;
+                if let Some(l) = self.page_layout() {
+                    let (z, o) = crate::pagefit::fill_width(&l, 0, [area.width(), area.height()]);
+                    self.view.fly_to(z, o);
+                }
+            }
             // Editing: selecting, moving, resizing, typing. Decides whether a drag scrolls.
             let passive = self.passive;
             let pan = if passive {
@@ -6053,7 +6066,12 @@ impl App {
         let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let bytes = if landscape { crate::create::blank_note(&created) } else { crate::create::blank_portrait_note(&created) };
         match crate::create::write_note(&self.target_folder(), self.tr("Untitled", "Unbenannt"), &bytes) {
-            Ok(p) => self.show_new_note(ctx, p, true),
+            Ok(p) => {
+                if !landscape {
+                    self.fit_new = std::fs::canonicalize(&p).ok().or(Some(p.clone()));
+                }
+                self.show_new_note(ctx, p, true)
+            }
             Err(e) => self.status = format!("Cannot add a note: {e}"),
         }
     }

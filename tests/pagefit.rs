@@ -153,3 +153,26 @@ fn a_count_with_g_goes_to_that_page() {
     assert_eq!(numbered(&l, vp, 99), Some(fit(&l, 9, vp)));
     assert_eq!(numbered(&l, vp, 0), Some(fit(&l, 0, vp)));
 }
+
+/// A new upright A4 note opens zoomed so its page fills the window's width, from the top
+/// (INTENTIONS 120).
+#[test]
+fn width_fills_the_window_from_the_top() {
+    // An A4 upright page, 595 × 842 at zoom 1, under a 96 pt header.
+    let l = Layout { pages: vec![[40.0, 96.0, 635.0, 938.0]], content: [675.0, 978.0], center_x: true };
+    let (z, o) = onecoat_viewer::pagefit::fill_width(&l, 0, [1300.0, 900.0]);
+    let pad = onecoat_viewer::pagefit::PAD;
+    assert!((595.0 * z - (1300.0 - 2.0 * pad)).abs() < 0.5, "page width on screen {}", 595.0 * z);
+    assert!(z > 1.5, "zoomed in: {z}");
+    // The page's left edge sits PAD in from the window's left, and the title above is in view.
+    assert!((40.0 * z - o[0] - pad).abs() < 0.5, "left edge at {}", 40.0 * z - o[0]);
+    assert_eq!(o[1], 0.0);
+}
+
+/// In a narrow window the page is never shown smaller than fitted to it.
+#[test]
+fn width_fill_in_a_narrow_window() {
+    let l = Layout { pages: vec![[40.0, 96.0, 635.0, 938.0]], content: [675.0, 978.0], center_x: true };
+    let (z, _) = onecoat_viewer::pagefit::fill_width(&l, 0, [400.0, 900.0]);
+    assert!((595.0 * z - (400.0 - 2.0 * onecoat_viewer::pagefit::PAD)).abs() < 0.5);
+}

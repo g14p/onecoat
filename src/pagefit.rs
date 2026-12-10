@@ -39,6 +39,18 @@ pub fn fit(l: &Layout, i: usize, viewport: [f32; 2]) -> (f32, [f32; 2]) {
     (z, o)
 }
 
+/// The view (zoom, offset) where page [i] fills [viewport]'s width ([PAD] each side), from the
+/// note's top so its title shows: a new upright A4 note opens so (INTENTIONS 120).
+pub fn fill_width(l: &Layout, i: usize, viewport: [f32; 2]) -> (f32, [f32; 2]) {
+    let Some(r) = l.pages.get(i.min(l.pages.len().saturating_sub(1))) else { return (1.0, [0.0; 2]) };
+    let z = (viewport[0] - 2.0 * PAD) / (r[2] - r[0]).max(1.0);
+    let z = if z.is_finite() { z.clamp(MIN_ZOOM, MAX_ZOOM) } else { 1.0 };
+    let room = viewport[0] - l.content[0] * z;
+    let x = r[0] * z - PAD;
+    let x = if room <= 0.0 { x.clamp(0.0, -room) } else if l.center_x { -room / 2.0 } else { 0.0 };
+    (z, [x, 0.0])
+}
+
 /// [n] pages on ([n] < 0: back) from the page in view, fitted: 4j, 22k (INTENTIONS 106). One page
 /// is [step] (the page in view fitted first, if it is not). Stops at the first and last page.
 pub fn step_by(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2], n: i32) -> Option<(f32, [f32; 2])> {

@@ -4,6 +4,10 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.38.0
+- New notes are A4 upright and open zoomed in, the page filling the width. Settings, Notes still chooses another kind.
+  de: Neue Notizen sind A4 hochkant und öffnen vergrößert, die Seite füllt die Breite. Einstellungen, Notizen wählt weiterhin eine andere Art.
+
 ## 0.37.0
 - Notes pane: s marks a note for the split view (first right, then left; again unmarks), also across folders; v opens the two side by side.
   de: Notizbereich: s markiert eine Notiz für die geteilte Ansicht (erst rechts, dann links; nochmal hebt auf), auch über Ordner hinweg; v öffnet beide nebeneinander.

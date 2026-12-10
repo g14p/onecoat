@@ -92,7 +92,7 @@ pub const WRITTEN: &[Written] = &[
     w("import_pdf", "Inserting a PDF into a new note", "Ein PDF in eine neue Notiz einfügen", "import pdf document file",
       ("Not into an existing note. The file dialog that opens is your desktop's.", "Nicht in eine vorhandene Notiz. Die Dateiauswahl, die aufgeht, ist die deines Desktops."),
       None, "R notes.add > L add.import_pdf"),
-    w("new_note", "Adding a new note (A4 landscape)", "Eine neue Notiz anlegen (A4 quer)", "add create note page", NONE, Some(Action::NewNote), "L notes.add"),
+    w("new_note", "Adding a new note (A4 upright)", "Eine neue Notiz anlegen (A4 hochkant)", "add create note page", NONE, Some(Action::NewNote), "L notes.add"),
     w("export_pdf", "Exporting a note as a PDF", "Eine Notiz als PDF exportieren", "export pdf print save selectable text vector", NONE, Some(Action::ExportPdf), "L top.file > L file.export_pdf"),
     w("new_note_upright", "Adding a new note with an upright A4 page", "Eine neue Notiz mit A4 hochkant anlegen", "portrait upright hochformat hochkant note", NONE, None, "R notes.add > L add.upright"),
     w("sort_notes_by", "Sorting the notes alphabetically, by date created or in your own order", "Die Notizen alphabetisch, nach Erstellungsdatum oder in eigener Reihenfolge sortieren", "sort alphabetical alphabetisch abc date datum created erstellt sortieren button", NONE, None, "L notes.sort"),

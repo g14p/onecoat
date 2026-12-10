@@ -119,8 +119,8 @@ OneCoat is laid out like OneNote, with one difference in naming:
 
 A note is either a **canvas** (`.xcanvas`): one endless area that grows in every direction,
 like a OneNote page, or a **note with pages** (`.xnote`): sheets stacked one under another, as
-a PDF's pages are. **+ Add note** makes a note with one landscape A4 page, for typing and
-drawing; its right-click menu makes an upright A4 note or a canvas, or imports a PDF. The terms are listed in [GLOSSARY.md](GLOSSARY.md).
+a PDF's pages are. **+ Add note** makes a note with one upright A4 page, for typing and
+drawing, opened zoomed in to the page's width; its right-click menu makes a landscape A4 note or a canvas, or imports a PDF. The terms are listed in [GLOSSARY.md](GLOSSARY.md).
 
 Notes are listed as they were made, oldest first. Two settings (Settings → Notes list, both on
 for the Winlover) make the list your own, as in OneNote: **Sort notes by dragging**, and
@@ -305,7 +305,7 @@ what works is in the bar; text is formatted with a right-click while typing (see
 | **New page** (Shift+I) | An empty page after the one in view, the same size and paper |
 | **Delete page** (Shift+D) | Deletes the page in view; Undo brings it back. A note keeps at least one page |
 | **Export as PDF** (Ctrl+E; File menu; right-click a note) | Writes the note to `Downloads/<name>.pdf`, as xnotes does: ink as vector paths, typed text as real text you can select, copy and search. Pencil is a plain grey line there (take a screenshot to keep the grain). An imported PDF page and a template are 300 dpi pictures; the PDF page's text stays selectable |
-| **+ Add note** (Ctrl+N; **A** or **%** in the notes list) | A new note of the kind chosen in Settings → Notes → *New notes are* (default: one empty **A4 landscape** page; also A4 upright or canvas) in the folder chosen, its name ready to be typed; pages added to it are of its size too. A new canvas is white without a pattern and opens at 125 %. The notes list is 2.8 in wide; drag its right edge or use Settings → Notes → *Width of the notes list*, and it keeps that width. Right-click it for an **A4 upright** note, a **canvas** (no typed text) or to **import a PDF** (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too. Where the desktop has no file dialog, a built-in one opens |
+| **+ Add note** (Ctrl+N; **A** or **%** in the notes list) | A new note of the kind chosen in Settings → Notes → *New notes are* (default: one empty **A4 upright** page, opened zoomed in so it fills the width; also A4 landscape or canvas) in the folder chosen, its name ready to be typed; pages added to it are of its size too. A new canvas is white without a pattern and opens at 125 %. The notes list is 2.8 in wide; drag its right edge or use Settings → Notes → *Width of the notes list*, and it keeps that width. Right-click it for an **A4 landscape** or **A4 upright** note, a **canvas** (no typed text) or to **import a PDF** (a page per PDF page, as xnotes imports one); dropping a PDF onto the window imports it too. Where the desktop has no file dialog, a built-in one opens |
 | **+ Add folder** (Ctrl+Shift+N) | A new folder in the vault (never inside another folder), its name ready to be typed. Subfolders made by other apps show indented, their colour mark tilted 30° and in the colour of the folder above |
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch). The pointer shows resize arrows over a selected picture's corner, a move cross over the selection |

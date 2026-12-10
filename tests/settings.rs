@@ -212,18 +212,28 @@ mod learning {
     }
 }
 
-/// What "+ Add note", Ctrl+N and A or % in the notes list make (INTENTIONS 93): A4 landscape
+/// What "+ Add note", Ctrl+N and A or % in the notes list make (INTENTIONS 93, 120): A4 upright
 /// until another kind is chosen; the choice is kept, a broken one falls back.
 #[test]
-fn the_default_note_kind_is_a4_landscape_and_kept() {
-    assert_eq!(Settings::default().new_note, NoteKind::Landscape);
+fn the_default_note_kind_is_a4_upright_and_kept() {
+    assert_eq!(Settings::default().new_note, NoteKind::Upright);
     for k in NoteKind::ALL {
         let mut s = Settings::default();
         s.new_note = k;
         assert_eq!(Settings::from_json(&s.to_json()).new_note, k);
     }
     assert_eq!(Settings::from_json(&json!({"new_note": "canvas"})).new_note, NoteKind::Canvas);
-    assert_eq!(Settings::from_json(&json!({"new_note": "scroll"})).new_note, NoteKind::Landscape);
+    assert_eq!(Settings::from_json(&json!({"new_note_kind": "scroll"})).new_note, NoteKind::Upright);
+}
+
+/// Settings saved before 0.38 hold the old default, A4 landscape, under "new_note": it becomes
+/// upright once; another kind stays, and a choice saved since stays too (INTENTIONS 120).
+#[test]
+fn the_old_landscape_default_moves_to_upright_once() {
+    assert_eq!(Settings::from_json(&json!({"new_note": "a4_landscape"})).new_note, NoteKind::Upright);
+    assert_eq!(Settings::from_json(&json!({"new_note": "canvas"})).new_note, NoteKind::Canvas);
+    assert_eq!(Settings::from_json(&json!({"new_note_kind": "a4_landscape"})).new_note, NoteKind::Landscape);
+    assert_eq!(Settings::from_json(&json!({"new_note_kind": "canvas", "new_note": "a4_upright"})).new_note, NoteKind::Canvas);
 }
 
 /// The notes list's width (INTENTIONS 94): 2.8 inches (96 points each) until dragged or set

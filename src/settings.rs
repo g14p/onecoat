@@ -173,7 +173,7 @@ impl Action {
             Action::Settings => "Settings",
             Action::Fullscreen => "Full screen",
             Action::DeletePage => "Delete the page in view",
-            Action::NewNote => "Add note (A4 landscape)",
+            Action::NewNote => "Add note (the kind set under Notes)",
             Action::NewFolder => "New folder",
             Action::ToggleSidebar => "Show or hide the folder and note lists",
             Action::FindNotes => "Find notes in the vault or a folder",
@@ -521,7 +521,7 @@ impl Default for Settings {
             gpu_strokes: false,
             format_whole_part: true,
             language: crate::when::Language::system(),
-            new_note: NoteKind::Landscape,
+            new_note: NoteKind::Upright,
             notes_width: 2.8 * 96.0,
             profile: None,
             tutorial: None,
@@ -587,7 +587,7 @@ impl Settings {
             "scroll_speed": self.scroll_speed,
             "debug": self.debug,
             "language": self.language.id(),
-            "new_note": self.new_note.id(),
+            "new_note_kind": self.new_note.id(),
             "notes_width": self.notes_width,
             "touchpad_zoom": self.touchpad_zoom,
             "tap_drag_draw": self.tap_drag_draw,
@@ -649,7 +649,10 @@ impl Settings {
         if let Some(l) = v.get("language").and_then(Value::as_str).and_then(crate::when::Language::from_id) {
             s.language = l;
         }
-        if let Some(k) = v.get("new_note").and_then(Value::as_str).and_then(NoteKind::from_id) {
+        // "new_note" is from before 0.38, when A4 landscape was the default: that one becomes
+        // upright, the new default (INTENTIONS 120). Since then the kind is "new_note_kind".
+        let old = v.get("new_note").and_then(Value::as_str).and_then(NoteKind::from_id).map(|k| if k == NoteKind::Landscape { NoteKind::Upright } else { k });
+        if let Some(k) = v.get("new_note_kind").and_then(Value::as_str).and_then(NoteKind::from_id).or(old) {
             s.new_note = k;
         }
         if let Some(w) = v.get("notes_width").and_then(Value::as_f64).filter(|w| w.is_finite()) {
