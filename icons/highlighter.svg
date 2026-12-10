@@ -1,5 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <path d="M5 2h14v8l-2.5 4h-9L5 10z" fill="#ffffff" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M5 2h14v8l-2.5 4h-9L5 10z" fill="#ffffff"/>
+  <path d="M15 2h4v8l-2.5 4h-2.5z" fill="#000000" fill-opacity="0.16"/>
+  <path d="M8 2.6h1v10.8h-1z" fill="#ffffff"/>
   <path d="M5.6 2.6h12.8v3.2H5.6z" fill="#ff00ff"/>
-  <path d="M7.5 14h9v3.6l-9 3.4z" fill="#ff00ff" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M15 2.6h3.4v3.2H15z" fill="#000000" fill-opacity="0.25"/>
+  <path d="M5.6 2.6h3v3.2h-3z" fill="#ffffff" fill-opacity="0.3"/>
+  <path d="M5 2h14v8l-2.5 4h-9L5 10z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M7.5 14h9v3.6l-9 3.4z" fill="#ff00ff"/>
+  <path d="M13.5 14h3v3.6l-3 1.1z" fill="#000000" fill-opacity="0.25"/>
+  <path d="M7.5 14h9v3.6l-9 3.4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
 </svg>

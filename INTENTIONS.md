@@ -2399,3 +2399,13 @@ the direction, not current work.
   the left and darker on the right; the lead has a small highlight. All shading is white or
   black over the lead's colour, so every grade keeps it. `PENCIL` in `src/icons.rs` and
   `icons/pencil.svg` (the app reads that file before its built-in drawing).
+
+## 117. Every pen tool in 3D, with black outlines; the tools named in the glossary (Dec 10)
+- **Request**: "update pen tools to glossary a name for pen pencil highlighter eraser etc. yes
+  okay now the pencil or any pen tool for that matter gets that 3d effect. Also they should have
+  black borders not purple."
+- **Change (awaiting the owner's test)**: pen and highlighter shaded like the pencil (lit from
+  the left: light left face, shadowed right face, shaded band, cap and tip); the pen tools'
+  outlines are black whether in use or not. `src/icons.rs`, `icons/*.svg`, `pen_button`.
+  GLOSSARY: pen tools / drawing tools, pen (speed fountain pen), pencil, highlighter, eraser,
+  hand, lasso, text tool.

@@ -20,7 +20,8 @@ is updated.
 | **picked notes** | The notes selected in the notes list (darker grey): one by a click, several with Ctrl/Shift. Copy, cut, paste and delete act on them. | The *selection* on a page (items). |
 | **selection** | The items selected on a page (Hand click, Lasso), drawn in a dashed box. | *Picked notes*. |
 | **note** | One file in a folder (or directly in the vault): an `.xnote` (with pages) or an `.xcanvas` (a canvas). Shown in the notes list. OneNote calls it a *page*. | A *page* of a note. |
-| **pen** | Draw tool: an opaque xnotes `pen` stroke. | |
+| **pen tools** / **drawing tools** | The pen, the pencil and the highlighter: the three big upright icons in the Draw ribbon, shaded in 3D with black outlines. The one in use sits lower and has just drawn a little stroke in its colour (INTENTIONS 114, 117). | The *other tools*: hand, lasso, text, eraser. |
+| **pen** / **speed fountain pen** | Draw tool (P): an xnotes `pen` stroke, thinner where written fast (xnotes' Speed pen). Its icon: a white pen with a band and tip in its colour. | The *pen tools* as a group. |
 | **pencil** | Draw tool: a grey, 70 % opaque `pen` stroke 1–8 px wide (xnotes has no pencil tool). Every pen stroke that is greyish (saturation < 30 %, channels close), 50–90 % opaque and 1–8 px wide is **drawn as pencil**: graphite, its grain copied from the owner's own photo of pencil on paper, darker the harder it is pressed. | |
 | **wet stroke** | The stroke still being drawn: the pen or pencil is down and the stroke is not yet put into the note. A wet pencil stroke is built as graphite on its own thread while you draw; if a stroke is very long it is built a bit coarser (at most 3 million pixels) until it is put down. ("Wet" as in wet ink.) | A **put-down** stroke: finished, saved in the note, built at full detail. |
 | **tooth** | The paper's surface roughness: tiny hills and valleys (on ordinary paper about 0.1–0.3 mm apart, a few thousandths of a mm high). A pencil's lead scrapes off on the hilltops, so graphite lands on them first. "Toothy" paper is rough; smooth paper takes little graphite. In OneCoat: the paper's **height field**. | |
@@ -41,7 +42,11 @@ is updated.
 | **width with pressure** | A pencil line widens the harder it is pressed: lightly only the lead's tip touches, pressed hard its cone sinks into the paper. In OneCoat 0.45 → 1.2 of the stroke's half width (`thin`, `thick`, `width_power`). | |
 | **look model / deposit model** | Two ways OneCoat draws pencil. Look model: tuned layers of noise and photo grain that look right. Deposit model: the physics, with paper as a height field, a lead that wears onto it by load and direction, and passes that add up (see PENCIL_MODEL.md). | |
 | **highlighter** | Draw tool: an xnotes `highlighter` stroke, 35 % strong. | |
-| **stroke eraser** | Tool (E): removes whole every stroke, shape or tape its circle touches (the phone's "stroke" erase mode); pictures and text boxes stay. | eraser |
+| **eraser** / **stroke eraser** | Tool: removes whole strokes, shapes and tape its circle touches, as on the phone. Not a pen tool. | Deleting a selection. |
+| **hand** | Tool: drags the page to move around; the default tool. | The *lasso*, which selects. |
+| **lasso** | Tool: draws a loop and selects the strokes and pictures inside it. | The *hand*. |
+| **text tool** | Tool: a click puts the caret there to type. | A *text box*. |
+| **stroke eraser** | Tool: removes whole every stroke, shape or tape its circle touches (the phone's "stroke" erase mode); pictures and text boxes stay. | eraser |
 | **top bar** | The two rows above everything: the **tab row** (File, Draw, Insert, View, sync status) and the **ribbon** under it. | toolbar |
 | **ribbon** | The row of icon buttons of the tab chosen (OneNote's word). Undo and Redo lead it. | |
 | **page** | One page **inside** an `.xnote` file (the A4 sheets stacked one under another). When "page" seems to mean a whole note (the OneNote sense), Claude asks or points it out. | A *note* (the whole file). |

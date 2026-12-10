@@ -151,9 +151,16 @@ const HEAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24
 
 /// The drawing tools, front on, tip down. The pen: a white body, a band and the tip in its colour.
 const PEN: &str = r##"
-  <path d="M7.5 2h9v9l-3 7h-3l-3-7z" fill="#ffffff" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M7.5 2h9v9l-3 7h-3l-3-7z" fill="#ffffff"/>
+  <path d="M7.5 2h2.6v9l0.4 7h0l-3-7z" fill="#ffffff"/>
+  <path d="M13.9 2h2.6v9l-3 7h0l0.4-7z" fill="#000000" fill-opacity="0.18"/>
+  <path d="M10.6 2.5h0.8v8.4h-0.8z" fill="#000000" fill-opacity="0.06"/>
   <path d="M8.1 7.6h7.8v2.6H8.1z" fill="#ff00ff"/>
+  <path d="M8.1 7.6h2v2.6h-2z" fill="#ffffff" fill-opacity="0.25"/>
+  <path d="M13.9 7.6h2v2.6h-2z" fill="#000000" fill-opacity="0.3"/>
+  <path d="M7.5 2h9v9l-3 7h-3l-3-7z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
   <path d="M10.5 18h3L12 22.2z" fill="#ff00ff" stroke="currentColor" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M12.2 18.3h1L12.1 21z" fill="#000000" fill-opacity="0.3"/>
 "##;
 
 /// The pencil: a hexagonal prism lit from the left (light face, shadowed face, a sheen), its paint in its colour with two edges showing, sharpened to
@@ -175,9 +182,16 @@ const PENCIL: &str = r##"
 
 /// The highlighter: a broad white body with a cap band in its colour, and a slanted chisel tip.
 const HIGHLIGHTER: &str = r##"
-  <path d="M5 2h14v8l-2.5 4h-9L5 10z" fill="#ffffff" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M5 2h14v8l-2.5 4h-9L5 10z" fill="#ffffff"/>
+  <path d="M15 2h4v8l-2.5 4h-2.5z" fill="#000000" fill-opacity="0.16"/>
+  <path d="M8 2.6h1v10.8h-1z" fill="#ffffff"/>
   <path d="M5.6 2.6h12.8v3.2H5.6z" fill="#ff00ff"/>
-  <path d="M7.5 14h9v3.6l-9 3.4z" fill="#ff00ff" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M15 2.6h3.4v3.2H15z" fill="#000000" fill-opacity="0.25"/>
+  <path d="M5.6 2.6h3v3.2h-3z" fill="#ffffff" fill-opacity="0.3"/>
+  <path d="M5 2h14v8l-2.5 4h-9L5 10z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M7.5 14h9v3.6l-9 3.4z" fill="#ff00ff"/>
+  <path d="M13.5 14h3v3.6l-3 1.1z" fill="#000000" fill-opacity="0.25"/>
+  <path d="M7.5 14h9v3.6l-9 3.4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
 "##;
 
 /// The icon as OneCoat draws it when the folder has no file of its own for it.

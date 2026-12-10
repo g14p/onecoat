@@ -2083,7 +2083,8 @@ impl App {
         if enabled && resp.hovered() && !on {
             p.rect_filled(rect, 4.0, Color32::from_black_alpha(if resp.is_pointer_button_down_on() { 26 } else { 14 }));
         }
-        let line = if on { Color32::from_rgb(0x4b, 0x10, 0x6c) } else { Color32::from_gray(60) };
+        // Drawing tools keep black outlines, in use or not (INTENTIONS 117): the lowered pen shows it.
+        let line = Color32::from_gray(20);
         // The SVG is square with the pen upright in its middle third: a square as tall as the button.
         // The pen in use is lowered onto the page and has just drawn a short stroke (the owner's
         // sketches, INTENTIONS 114); it stays inside the ribbon.
