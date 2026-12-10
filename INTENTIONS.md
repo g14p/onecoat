@@ -2457,3 +2457,21 @@ the direction, not current work.
   page fills the pane's width, its title still in view (`pagefit::fill_width`). Settings saved
   before hold the old default (A4 landscape) under `new_note`: that turns into upright once; the
   kind is now saved as `new_note_kind`. The button's tooltip names the kind set.
+
+## 121. Ink drawn around flow text stays where it was drawn on the phone (Dec 10)
+- **Request**: "please make sure that circle that closely was drawn around a word in flow text of
+  xnotes comes out the same way in OneCoat. It happened to be now and then that the circle was
+  half a line or a line below or above from where it should be." With the note "C2 Math" and
+  screenshots of it on the phone and in OneCoat.
+- **Found**: every typed line on that page sat ~15 units (≈ 5 pt) lower than on the phone. Four
+  inline-code lines above it (`ax² + bx² + c = 0` and a fraction drawn in code) were each 3.7
+  units taller: OneCoat draws the generic mono with Roboto Mono, whose lines are 12.5 % taller
+  than the phone's Droid Sans Mono.
+- **Change (awaiting the owner's test)**: the generic mono measures its lines with Droid Sans
+  Mono's metrics (ascent 1901, descent 483 per 2048), as the phone does; its glyphs are still
+  Roboto Mono (same advance width). `src/flowfonts.rs`; tests in `tests/flowlayout.rs`.
+- **Requirement** (the owner): "flow text and strokes must be rendered with the same positional
+  relation to each other as in xnotes meaning so that marking text with a highlighter and syncing
+  wont lead to a weird displacement between highlighted text and highlight." Every line of flow
+  text must sit exactly where xnotes lays it out (same line heights, breaks and positions), in
+  both directions of sync; any layout difference to the phone is a bug.

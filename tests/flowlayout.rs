@@ -441,3 +441,37 @@ fn hit_tests_and_carets_find_their_lines() {
     let slot = default_slot_height(&TextFlow::default(), &fonts);
     assert!(frame.empty_lines_to_reach(0, 1500.0, slot) > 10);
 }
+
+/// The phone's generic monospace is Droid Sans Mono; OneCoat draws it with Roboto Mono but must
+/// measure lines as the phone does (ascent 1901, descent 483 per 2048), or every inline-code line
+/// sits lower and ink drawn around text further down misses it (INTENTIONS 121).
+#[test]
+fn generic_mono_lines_are_as_tall_as_on_the_phone() {
+    let f = fonts();
+    let m = f.metrics(&FontSpec::new(12.0, "mono", false, false));
+    let px = 12.0 / 72.0 * 150.0;
+    assert!((m.ascent - 1901.0 / 2048.0 * px).abs() < 0.01, "ascent {}", m.ascent);
+    assert!((m.descent - 483.0 / 2048.0 * px).abs() < 0.01, "descent {}", m.descent);
+    // Roboto Mono chosen by name keeps its own metrics.
+    let named = f.metrics(&FontSpec::new(12.0, "Roboto Mono", false, false));
+    assert!(named.ascent + named.descent > m.ascent + m.descent + 2.0);
+}
+
+/// A note whose text has inline code lines above a word keeps that word where the phone puts it:
+/// 12 pt mono and sans lines differ by under 0.3 px (the owner's "C2 Math", INTENTIONS 121).
+#[test]
+fn code_lines_do_not_push_text_down() {
+    let mut flow = TextFlow::default();
+    let code = r#"<text:p><text:span text:style-name="T2">ax² + bx² + c = 0</text:span></text:p>"#;
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xnotes="urn:xnotes:flow:1.0" office:version="1.2"><office:automatic-styles><style:style style:name="T2" style:family="text"><style:text-properties xnotes:code="true"/></style:style></office:automatic-styles><office:body><office:text>{0}{0}{0}{0}<text:p>Trigonometry</text:p></office:text></office:body></office:document-content>"#,
+        code
+    );
+    assert!(onecoat_viewer::flow::read_into(&mut flow, xml.as_bytes()));
+    let fr = layout(&flow, &[PageBox { width: 1754.0, height: 1240.0 }], 150, &fonts(), &LayoutOptions::default());
+    let lines = &fr.pages[0].lines;
+    let sans = lines[4].bottom - lines[4].top;
+    for l in &lines[..4] {
+        assert!(((l.bottom - l.top) - sans).abs() < 0.3, "code line {} vs {}", l.bottom - l.top, sans);
+    }
+}

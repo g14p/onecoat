@@ -7,6 +7,8 @@ first; `tests/about.rs` fails while the running version has none.
 ## 0.38.0
 - New notes are A4 upright and open zoomed in, the page filling the width. Settings, Notes still chooses another kind.
   de: Neue Notizen sind A4 hochkant und öffnen vergrößert, die Seite füllt die Breite. Einstellungen, Notizen wählt weiterhin eine andere Art.
+- Typed text below inline code sits where the phone puts it, so circles and marks drawn around words on the phone fit again.
+  de: Getippter Text unter Inline-Code steht, wo das Handy ihn hinsetzt, sodass auf dem Handy um Wörter gezeichnete Kreise und Markierungen wieder passen.
 
 ## 0.37.0
 - Notes pane: s marks a note for the split view (first right, then left; again unmarks), also across folders; v opens the two side by side.

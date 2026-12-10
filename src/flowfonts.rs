@@ -167,6 +167,9 @@ impl Loaded {
 /// Roboto's line metrics in ems, what text measures with when no font file can be read.
 const FALLBACK_METRICS: LineMetrics = LineMetrics { ascent: 1900.0 / 2048.0, descent: 500.0 / 2048.0 };
 
+/// Droid Sans Mono's line metrics in ems: the phone's generic monospace (`Typeface.MONOSPACE`).
+const DROID_SANS_MONO: LineMetrics = LineMetrics { ascent: 1901.0 / 2048.0, descent: 483.0 / 2048.0 };
+
 /// The phone's fonts, loaded from a directory holding one folder per family
 /// (`<dir>/<family>/{regular,bold,italic,bolditalic}.ttf`) as the app's `assets/fonts` does.
 /// Files load on first use and stay loaded. Missing files never fail: a family that cannot be
@@ -249,6 +252,11 @@ impl Fonts {
     /// Baseline metrics of [font] in content px; ascent plus descent is its line height.
     pub fn metrics(&self, font: &FontSpec) -> LineMetrics {
         let px = font.size_px();
+        // The generic mono is drawn with Roboto Mono, but the phone's is Droid Sans Mono, whose
+        // lines are lower: measure as the phone does, so code lines take its height (INTENTIONS 121).
+        if font.face == "mono" {
+            return LineMetrics { ascent: DROID_SANS_MONO.ascent * px, descent: DROID_SANS_MONO.descent * px };
+        }
         let em = self.chain(font).first().and_then(|(l, w)| l.metrics_em(*w)).unwrap_or(FALLBACK_METRICS);
         LineMetrics { ascent: em.ascent * px, descent: em.descent * px }
     }
