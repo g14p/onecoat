@@ -5,6 +5,10 @@ Each change is one bullet in English, then its German after `de:`. A release add
 first; `tests/about.rs` fails while the running version has none.
 
 ## 0.36.0
+- The pen tools sit further right; the one in use sinks a little and has just drawn a small stroke in its colour.
+  de: Die Stifte stehen weiter rechts; der benutzte sinkt etwas ab und hat gerade einen kleinen Strich in seiner Farbe gezogen.
+- Pen, pencil and highlighter are shaded in 3D with black outlines; the pencil shows its grade (6B, HB, 2H, 4H).
+  de: Stift, Bleistift und Textmarker sind plastisch schattiert mit schwarzem Rand; der Bleistift zeigt seine Härte (6B, HB, 2H, 4H).
 - Highlighter keys: C 1 R is width 10 in red, C 2 G width 20 in green; the highlighter has a red now.
   de: Textmarker-Tasten: C 1 R ist Stärke 10 in Rot, C 2 G Stärke 20 in Grün; der Textmarker hat jetzt ein Rot.
 
