@@ -5,22 +5,30 @@
 
 use crate::settings::{Action, Settings};
 
-/// The topics of the settings window, in its order.
+/// The topics of the settings window, in its order: the settings by subject, then the
+/// shortcuts by the mode they work in (INTENTIONS 110, [crate::modes]), the debug settings last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Topic {
     Saving,
     Moving,
     Tools,
-    Pages,
-    Typing,
     Notes,
-    Search,
     App,
+    /// Shortcuts that work in every mode.
+    Everywhere,
+    /// Navigation mode: between the folder list, the notes list and the page.
+    Panes,
+    /// Paging mode: on the page, nothing typed.
+    Paging,
+    /// The folder and notes lists.
+    Lists,
+    /// Typing into the text or a text box.
+    Typing,
     Debug,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 9] = [Topic::Saving, Topic::Moving, Topic::Tools, Topic::Pages, Topic::Typing, Topic::Notes, Topic::Search, Topic::App, Topic::Debug];
+    pub const ALL: [Topic; 11] = [Topic::Saving, Topic::Moving, Topic::Tools, Topic::Notes, Topic::App, Topic::Everywhere, Topic::Panes, Topic::Paging, Topic::Lists, Topic::Typing, Topic::Debug];
 
     pub fn title(self, de: bool) -> &'static str {
         match (self, de) {
@@ -30,18 +38,163 @@ impl Topic {
             (Topic::Moving, true) => "Bewegen",
             (Topic::Tools, false) => "Tools and drawing",
             (Topic::Tools, true) => "Werkzeuge und Zeichnen",
-            (Topic::Pages, false) => "Pages and pictures",
-            (Topic::Pages, true) => "Seiten und Bilder",
-            (Topic::Typing, false) => "Typing and formatting",
-            (Topic::Typing, true) => "Schreiben und Formatieren",
             (Topic::Notes, false) => "Notes and folders",
             (Topic::Notes, true) => "Notizen und Ordner",
-            (Topic::Search, false) => "Search",
-            (Topic::Search, true) => "Suchen",
             (Topic::App, false) => "Language, help and settings",
             (Topic::App, true) => "Sprache, Hilfe und Einstellungen",
+            (Topic::Everywhere, false) => "Shortcuts everywhere",
+            (Topic::Everywhere, true) => "Tastenkürzel überall",
+            (Topic::Panes, false) => "Navigation mode: between the panes",
+            (Topic::Panes, true) => "Navigationsmodus: zwischen den Bereichen",
+            (Topic::Paging, false) => "Paging mode: on the page",
+            (Topic::Paging, true) => "Blättermodus: auf der Seite",
+            (Topic::Lists, false) => "In the folder and notes lists",
+            (Topic::Lists, true) => "In der Ordner- und Notizliste",
+            (Topic::Typing, false) => "While typing",
+            (Topic::Typing, true) => "Beim Schreiben",
             (Topic::Debug, _) => "Debug",
         }
+    }
+
+    /// The mode topic of shortcuts of [scope].
+    pub fn of_scope(scope: crate::modes::Scope) -> Topic {
+        use crate::modes::Scope;
+        match scope {
+            Scope::Everywhere => Topic::Everywhere,
+            Scope::Panes => Topic::Panes,
+            Scope::Page => Topic::Paging,
+            Scope::Lists => Topic::Lists,
+            Scope::Typing => Topic::Typing,
+        }
+    }
+
+    /// A topic of shortcuts by mode (shown with a line saying when they work).
+    pub fn is_mode(self) -> bool {
+        matches!(self, Topic::Everywhere | Topic::Panes | Topic::Paging | Topic::Lists | Topic::Typing)
+    }
+
+    /// When the shortcuts of a mode topic work, in a sentence.
+    pub fn when(self, de: bool) -> &'static str {
+        match (self, de) {
+            (Topic::Everywhere, false) => "In every mode; while typing only those with Ctrl or Alt.",
+            (Topic::Everywhere, true) => "In jedem Modus; beim Schreiben nur die mit Strg oder Alt.",
+            (Topic::Panes, false) => "Nothing typed: the folder list, the notes list and the page side by side, with Vim keys on the page (also from vim's normal mode in the text).",
+            (Topic::Panes, true) => "Nichts wird geschrieben: Ordnerliste, Notizliste und Seite nebeneinander, mit Vim-Tasten auf der Seite (auch aus Vims Normalmodus im Text).",
+            (Topic::Paging, false) => "The page has the keys and nothing is typed: page through the note, pick a tool.",
+            (Topic::Paging, true) => "Die Seite hat die Tasten und es wird nichts geschrieben: durch die Notiz blättern, ein Werkzeug wählen.",
+            (Topic::Lists, false) => "The folder or the notes list has the keys (Ctrl+W h, or a click into it).",
+            (Topic::Lists, true) => "Die Ordner- oder Notizliste hat die Tasten (Strg+W h oder ein Klick hinein).",
+            (Topic::Typing, false) => "Typing into the note's text or a text box.",
+            (Topic::Typing, true) => "Beim Schreiben in den Text der Notiz oder in ein Textfeld.",
+            _ => "",
+        }
+    }
+}
+
+/// The keys that cannot be changed, listed with their mode so each mode's list is whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fixed {
+    OpenVault,
+    OpenNote,
+    Quit,
+    RedoAlt,
+    AltMenu,
+    PaneLeft,
+    PaneRight,
+    Count,
+    PageKeys,
+    Arrows,
+    HomeEnd,
+    Zoom,
+    DeleteSelection,
+    Deselect,
+    ListMove,
+    ListOut,
+    ListIn,
+    ListRename,
+    ListNew,
+    ListAll,
+    ListDelete,
+    ListIndent,
+    VimNormal,
+    VimKeys,
+    Indent,
+    LineDelete,
+}
+
+impl Fixed {
+    pub const ALL: [Fixed; 26] = [
+        Fixed::OpenVault,
+        Fixed::OpenNote,
+        Fixed::Quit,
+        Fixed::RedoAlt,
+        Fixed::AltMenu,
+        Fixed::PaneLeft,
+        Fixed::PaneRight,
+        Fixed::Count,
+        Fixed::PageKeys,
+        Fixed::Arrows,
+        Fixed::HomeEnd,
+        Fixed::Zoom,
+        Fixed::DeleteSelection,
+        Fixed::Deselect,
+        Fixed::ListMove,
+        Fixed::ListOut,
+        Fixed::ListIn,
+        Fixed::ListRename,
+        Fixed::ListNew,
+        Fixed::ListAll,
+        Fixed::ListDelete,
+        Fixed::ListIndent,
+        Fixed::VimNormal,
+        Fixed::VimKeys,
+        Fixed::Indent,
+        Fixed::LineDelete,
+    ];
+
+    /// The keys, the name in English and German, and the mode.
+    fn row(self) -> (&'static str, &'static str, &'static str, crate::modes::Scope) {
+        use crate::modes::Scope::*;
+        match self {
+            Fixed::OpenVault => ("Ctrl+O", "Open a vault", "Tresor öffnen", Everywhere),
+            Fixed::OpenNote => ("Ctrl+Shift+O", "Open a note file", "Notizdatei öffnen", Everywhere),
+            Fixed::Quit => ("Ctrl+Q", "Quit", "Beenden", Everywhere),
+            Fixed::RedoAlt => ("Ctrl+Shift+Z", "Redo (also)", "Wiederholen (auch)", Everywhere),
+            Fixed::AltMenu => ("Alt", "Alt alone: the File menu", "Alt allein: das Datei-Menü", Everywhere),
+            Fixed::PaneLeft => ("Ctrl+W h", "One pane to the left", "Ein Bereich nach links", Panes),
+            Fixed::PaneRight => ("Ctrl+W l", "One pane to the right", "Ein Bereich nach rechts", Panes),
+            Fixed::Count => ("4j, 22k, 5G", "A count first: that many pages, or page 5", "Erst eine Zahl: so viele Seiten, oder Seite 5", Page),
+            Fixed::PageKeys => ("PageDown, Space / PageUp, Shift+Space", "Most of a screen down / up", "Fast eine Bildschirmhöhe hinunter / hinauf", Page),
+            Fixed::Arrows => ("Arrow keys", "Scroll a little", "Ein Stück scrollen", Page),
+            Fixed::HomeEnd => ("Home / End", "To the note's start / end", "Zum Anfang / Ende der Notiz", Page),
+            Fixed::Zoom => ("Ctrl + / Ctrl − / Ctrl 0", "Zoom in / out / to 100 %", "Vergrößern / verkleinern / 100 %", Page),
+            Fixed::DeleteSelection => ("Delete", "Delete the selection", "Die Auswahl löschen", Page),
+            Fixed::Deselect => ("Escape", "Select nothing", "Nichts auswählen", Page),
+            Fixed::ListMove => ("j k / ↓ ↑", "Next / previous row", "Nächste / vorige Zeile", Lists),
+            Fixed::ListOut => ("h", "A level out", "Eine Ebene hinaus", Lists),
+            Fixed::ListIn => ("l", "A level in, or open", "Eine Ebene hinein oder öffnen", Lists),
+            Fixed::ListRename => ("ciw / F2", "Rename", "Umbenennen", Lists),
+            Fixed::ListNew => ("A or %", "New note", "Neue Notiz", Lists),
+            Fixed::ListAll => ("Ctrl+A", "Pick every note", "Alle Notizen wählen", Lists),
+            Fixed::ListDelete => ("Delete", "Delete the picked notes", "Die gewählten Notizen löschen", Lists),
+            Fixed::ListIndent => ("Tab / Shift+Tab", "Make subnotes / take them out (with Subnotes on)", "Zu Unterseiten machen / herausnehmen (mit Unterseiten an)", Lists),
+            Fixed::VimNormal => ("Escape", "Vim's normal mode (with Vim keys while typing); again: stop typing", "Vims Normalmodus (mit Vim-Tasten beim Schreiben); noch einmal: aufhören zu schreiben", Typing),
+            Fixed::VimKeys => ("h j k l, w b e, 5jdd, ciw, yy, p, u, v V, i a o", "In vim's normal mode: move, edit, select, write on", "In Vims Normalmodus: bewegen, ändern, auswählen, weiterschreiben", Typing),
+            Fixed::Indent => ("Tab / Shift+Tab", "Indent / outdent", "Einrücken / ausrücken", Typing),
+            Fixed::LineDelete => ("Ctrl+U / Ctrl+K", "Delete to the line's start / end", "Bis zum Zeilenanfang / -ende löschen", Typing),
+        }
+    }
+
+    pub fn keys(self) -> &'static str {
+        self.row().0
+    }
+
+    pub fn label(self, de: bool) -> &'static str {
+        if de { self.row().2 } else { self.row().1 }
+    }
+
+    pub fn scope(self) -> crate::modes::Scope {
+        self.row().3
     }
 }
 
@@ -108,6 +261,8 @@ pub enum Item {
     ZoomSmoothing,
     SmoothingStages,
     Shortcut(Action),
+    /// A key that cannot be changed ([Fixed]).
+    Fixed(Fixed),
 }
 
 impl Item {
@@ -116,6 +271,7 @@ impl Item {
     pub fn key(self) -> String {
         match self {
             Item::Shortcut(a) => format!("shortcut.{}", a.id()),
+            Item::Fixed(f) => format!("fixed.{f:?}"),
             Item::Toggle(t) => format!("setting.{t:?}"),
             other => format!("setting.{other:?}"),
         }
@@ -124,21 +280,45 @@ impl Item {
     /// Every item, topic after topic: in each, the settings, then the shortcuts.
     pub fn all() -> Vec<Item> {
         use Action as A;
+        use Fixed as F;
         let sc = |v: &[Action]| v.iter().map(|a| Item::Shortcut(*a)).collect::<Vec<_>>();
+        let fx = |v: &[Fixed]| v.iter().map(|f| Item::Fixed(*f)).collect::<Vec<_>>();
         let mut out = vec![];
         for t in Topic::ALL {
             let (settings, shortcuts): (Vec<Item>, Vec<Item>) = match t {
-                Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], sc(&[A::Undo, A::Redo, A::Save])),
-                Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::VimPaging)], sc(&[A::ScrollDown, A::ScrollUp, A::FirstPage, A::LastPage, A::ScrollLeft, A::ScrollRight, A::Fullscreen, A::ToggleSidebar])),
-                Topic::Tools => (vec![Item::Toggle(Toggle::TapDragDraw), Item::Toggle(Toggle::GpuStrokes)], sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::Colors])),
-                Topic::Pages => (vec![], sc(&[A::InsertPicture, A::InsertPage, A::DeletePage])),
+                Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], vec![]),
+                Topic::Moving => (vec![Item::ScrollSpeed], vec![]),
+                Topic::Tools => (vec![Item::Toggle(Toggle::TapDragDraw), Item::Toggle(Toggle::GpuStrokes)], vec![]),
+                Topic::Notes => (vec![Item::NewNoteKind, Item::NotesWidth, Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], vec![]),
+                Topic::App => (vec![Item::Language, Item::Toggle(Toggle::UsageMetrics)], vec![]),
+                Topic::Everywhere => (
+                    vec![],
+                    [
+                        sc(&[A::Undo, A::Redo, A::Save, A::Search, A::FindNotes, A::NewNote, A::NewFolder, A::ExportPdf, A::Fullscreen, A::ToggleSidebar, A::Palette, A::Settings, A::Help]),
+                        fx(&[F::RedoAlt, F::OpenVault, F::OpenNote, F::Quit, F::AltMenu]),
+                    ]
+                    .concat(),
+                ),
+                Topic::Panes => (vec![], fx(&[F::PaneLeft, F::PaneRight])),
+                Topic::Paging => (
+                    vec![Item::Toggle(Toggle::VimPaging)],
+                    [
+                        sc(&[A::ScrollDown, A::ScrollUp, A::FirstPage, A::LastPage, A::ScrollLeft, A::ScrollRight, A::SearchSlash]),
+                        fx(&[F::Count]),
+                        sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::Colors, A::InsertPicture, A::InsertPage, A::DeletePage]),
+                        fx(&[F::PageKeys, F::Arrows, F::HomeEnd, F::Zoom, F::DeleteSelection, F::Deselect]),
+                    ]
+                    .concat(),
+                ),
+                Topic::Lists => (vec![], fx(&[F::ListMove, F::ListOut, F::ListIn, F::ListRename, F::ListNew, F::ListAll, F::ListDelete, F::ListIndent])),
                 Topic::Typing => (
                     vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
-                    sc(&[A::Bold, A::Italic, A::Underline, A::Heading1, A::Heading2, A::Heading3, A::BulletList, A::NumberedList]),
+                    [
+                        sc(&[A::Bold, A::Italic, A::Underline, A::Heading1, A::Heading2, A::Heading3, A::BulletList, A::NumberedList]),
+                        fx(&[F::Indent, F::LineDelete, F::VimNormal, F::VimKeys]),
+                    ]
+                    .concat(),
                 ),
-                Topic::Notes => (vec![Item::NewNoteKind, Item::NotesWidth, Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], sc(&[A::NewNote, A::NewFolder, A::ExportPdf])),
-                Topic::Search => (vec![], sc(&[A::Search, A::SearchSlash, A::FindNotes])),
-                Topic::App => (vec![Item::Language, Item::Toggle(Toggle::UsageMetrics)], sc(&[A::Palette, A::Settings, A::Help])),
                 Topic::Debug => (
                     vec![Item::Toggle(Toggle::Debug), Item::ScrollSmoothing, Item::ZoomSmoothing, Item::SmoothingStages, Item::Toggle(Toggle::IgnoreScrollWhilePinching)],
                     vec![],
@@ -153,22 +333,15 @@ impl Item {
     pub fn topic(self) -> Topic {
         match self {
             Item::Toggle(Toggle::SmartSync) => Topic::Saving,
-            Item::ScrollSpeed | Item::Toggle(Toggle::VimPaging) => Topic::Moving,
+            Item::ScrollSpeed => Topic::Moving,
+            Item::Toggle(Toggle::VimPaging) => Topic::Paging,
             Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) => Topic::Tools,
             Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing) => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
             Item::Toggle(Toggle::Debug | Toggle::IgnoreScrollWhilePinching) | Item::ScrollSmoothing | Item::ZoomSmoothing | Item::SmoothingStages => Topic::Debug,
-            Item::Shortcut(a) => match a {
-                Action::Undo | Action::Redo | Action::Save => Topic::Saving,
-                Action::ScrollDown | Action::ScrollUp | Action::FirstPage | Action::LastPage | Action::ScrollLeft | Action::ScrollRight | Action::Fullscreen | Action::ToggleSidebar => Topic::Moving,
-                Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser | Action::Colors => Topic::Tools,
-                Action::InsertPicture | Action::InsertPage | Action::DeletePage => Topic::Pages,
-                Action::NewNote | Action::NewFolder | Action::ExportPdf => Topic::Notes,
-                Action::Search | Action::SearchSlash | Action::FindNotes => Topic::Search,
-                Action::Palette | Action::Settings | Action::Help => Topic::App,
-                _ => Topic::Typing,
-            },
+            Item::Shortcut(a) => Topic::of_scope(a.scope()),
+            Item::Fixed(f) => Topic::of_scope(f.scope()),
         }
     }
 
@@ -199,6 +372,7 @@ impl Item {
             Item::ZoomSmoothing => t("Zoom smoothing", "Zoom-Glättung"),
             Item::SmoothingStages => t("Filter stages", "Filterstufen"),
             Item::Shortcut(a) => t(a.label(), a.label_de()),
+            Item::Fixed(f) => f.label(de).to_string(),
         }
     }
 
@@ -224,6 +398,7 @@ impl Item {
             Item::ZoomSmoothing => "Low-pass filter for pinch zoom: a longer time smooths more but lags more; 0 turns it off.",
             Item::SmoothingStages => "How many low-pass filters run one after another.",
             Item::Shortcut(_) => "Click the shortcut, then press the new keys (Esc keeps the old one). A key another action had moves over to it.",
+            Item::Fixed(_) => "A fixed key: it cannot be changed here.",
         }
     }
 
@@ -234,6 +409,10 @@ impl Item {
         if let Item::Shortcut(a) = self {
             h.push_str(" | shortcut tastenkürzel ");
             h.push_str(&a.default_binding().label());
+        }
+        if let Item::Fixed(f) = self {
+            h.push_str(" | shortcut tastenkürzel ");
+            h.push_str(f.keys());
         }
         h.to_lowercase()
     }

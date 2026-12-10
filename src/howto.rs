@@ -216,12 +216,17 @@ pub fn catalogue() -> Vec<Answer> {
         let action = if let Item::Shortcut(a) = item {
             add_words(&mut words, "shortcut key", 1.0);
             Some(a)
+        } else if let Item::Fixed(f) = item {
+            add_words(&mut words, "shortcut key", 1.0);
+            add_words(&mut words, f.keys(), 1.0);
+            None
         } else {
             add_words(&mut words, "setting", 1.0);
             None
         };
         let (limits_en, limits_de) = match item {
             Item::Shortcut(_) => ("Shown where to change it.".to_string(), "Gezeigt, wo man es ändert.".to_string()),
+            Item::Fixed(f) => (format!("{} (fixed, under \"{}\").", f.keys(), item.topic().title(false)), format!("{} (fest, unter „{}“).", f.keys(), item.topic().title(true))),
             _ => (format!("A setting under \"{}\".", item.topic().title(false)), format!("Eine Einstellung unter „{}“.", item.topic().title(true))),
         };
         let steps = vec![

@@ -257,6 +257,11 @@ list, the page. In the folder and notes lists `j k` browse, `h` takes a level ou
 becomes a note, a subfolder goes to the vault's top), `l` one in (a note becomes a subnote;
 folders never go into folders), and `ciw` renames (F2 also without vim keys).
 
+**Modes.** The keys go to one mode at a time: an overlay (a shortcut being set, the colour menu),
+typing (a field, a text box, the text), or navigation in a pane; on the page that is paging mode,
+where the tool keys (v, p, Shift+P …) work too. The settings window lists the shortcuts by mode
+(`src/modes.rs`).
+
 The two are switched on and off apart. Both are on by default and for the Developer profile,
 both off for the Rentner and the Winlover. Details in [profile.md](profile.md).
 

@@ -65,3 +65,36 @@ fn ctrl_p_opens_the_palette_by_default() {
         }
     }
 }
+
+#[test]
+fn shortcuts_are_listed_by_the_mode_they_work_in() {
+    use onecoat_viewer::modes::Scope;
+    use onecoat_viewer::settingslist::Fixed;
+    // The settings first, then the shortcuts mode by mode, the debug settings last.
+    let modes = [Topic::Everywhere, Topic::Panes, Topic::Paging, Topic::Lists, Topic::Typing];
+    let at = |t: Topic| Topic::ALL.iter().position(|x| *x == t).unwrap();
+    assert!(modes.windows(2).all(|w| at(w[0]) + 1 == at(w[1])), "the modes in a row, in this order");
+    assert_eq!(*Topic::ALL.last().unwrap(), Topic::Debug);
+    for a in Action::ALL {
+        let want = match a.scope() {
+            Scope::Everywhere => Topic::Everywhere,
+            Scope::Panes => Topic::Panes,
+            Scope::Page => Topic::Paging,
+            Scope::Lists => Topic::Lists,
+            Scope::Typing => Topic::Typing,
+        };
+        assert_eq!(Item::Shortcut(a).topic(), want, "{a:?}");
+    }
+    assert_eq!(Action::Pen.scope(), Scope::Page);
+    assert_eq!(Action::ScrollDown.scope(), Scope::Page);
+    assert_eq!(Action::Save.scope(), Scope::Everywhere);
+    assert_eq!(Action::Bold.scope(), Scope::Typing);
+    // The keys that cannot be changed are listed too, so each mode's list is whole.
+    let all = Item::all();
+    let fixed: Vec<Fixed> = all.iter().filter_map(|i| if let Item::Fixed(f) = i { Some(*f) } else { None }).collect();
+    assert_eq!(fixed.len(), Fixed::ALL.len());
+    let keys_in = |t: Topic| fixed.iter().filter(|f| Item::Fixed(**f).topic() == t).map(|f| f.keys()).collect::<Vec<_>>();
+    assert!(keys_in(Topic::Panes).contains(&"Ctrl+W h") && keys_in(Topic::Panes).contains(&"Ctrl+W l"));
+    assert!(keys_in(Topic::Lists).iter().any(|k| k.starts_with('j')));
+    assert!(keys_in(Topic::Paging).iter().any(|k| k.contains("4j")));
+}

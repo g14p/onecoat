@@ -56,6 +56,7 @@ impl App {
             Item::ZoomSmoothing => format!("{} ms", self.settings.zoom_smoothing_ms),
             Item::SmoothingStages => self.settings.smoothing_stages.to_string(),
             Item::Shortcut(a) => self.settings.binding(a).label(),
+            Item::Fixed(f) => f.keys().to_string(),
         }
     }
 
@@ -220,7 +221,7 @@ impl App {
             Item::ScrollSmoothing => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms"))).on_hover_text(item.help()).changed(),
             Item::ZoomSmoothing => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.zoom_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms"))).on_hover_text(item.help()).changed(),
             Item::SmoothingStages => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.smoothing_stages, 1..=4).text(label))).on_hover_text(item.help()).changed(),
-            Item::Shortcut(_) => {}
+            Item::Shortcut(_) | Item::Fixed(_) => {}
         }
         changed
     }
@@ -325,13 +326,26 @@ impl App {
                     }
                     ui.add_space(6.0);
                     ui.heading(topic.title(de));
-                    for &i in items.iter().filter(|i| !matches!(i, Item::Shortcut(_))) {
+                    if topic.is_mode() {
+                        ui.label(egui::RichText::new(topic.when(de)).color(Color32::from_gray(90)));
+                    }
+                    for &i in items.iter().filter(|i| !matches!(i, Item::Shortcut(_) | Item::Fixed(_))) {
                         changed |= self.settings_row(ui, i, de);
                     }
-                    let keys: Vec<Action> = items.iter().filter_map(|i| if let Item::Shortcut(a) = i { Some(*a) } else { None }).collect();
+                    let keys: Vec<Item> = items.iter().copied().filter(|i| matches!(i, Item::Shortcut(_) | Item::Fixed(_))).collect();
                     if !keys.is_empty() {
                         egui::Grid::new(("shortcuts", topic.title(false))).striped(true).num_columns(2).min_col_width(260.0).show(ui, |ui| {
-                            for a in keys {
+                            for item in keys {
+                                let a = match item {
+                                    Item::Fixed(f) => {
+                                        super::helpui::mark(item.key(), ui.label(f.label(de))).on_hover_text(item.help());
+                                        ui.label(egui::RichText::new(f.keys()).color(Color32::from_gray(70))).on_hover_text(self.tr("Fixed: cannot be changed", "Fest: nicht änderbar"));
+                                        ui.end_row();
+                                        continue;
+                                    }
+                                    Item::Shortcut(a) => a,
+                                    _ => continue,
+                                };
                                 super::helpui::mark(Item::Shortcut(a).key(), ui.label(if de { a.label_de() } else { a.label() })).on_hover_text(Item::Shortcut(a).help());
                                 let text = if self.rebinding == Some(a) { self.tr("Press the keys…", "Tasten drücken…").to_string() } else { self.settings.binding(a).label() };
                                 if ui.selectable_label(self.rebinding == Some(a), text).clicked() {

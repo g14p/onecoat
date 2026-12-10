@@ -20,6 +20,9 @@ first; `tests/about.rs` fails while the running version has none.
 - Ctrl+ and Ctrl− only zoom: the page no longer jumps away and back first.
   de: Strg+ und Strg− zoomen nur noch: die Seite springt nicht mehr erst weg und zurück.
 
+- Settings list the shortcuts by the mode they work in (everywhere, panes, paging, lists, typing), with the fixed keys too. Tool and page keys work only on the page.
+  de: Die Einstellungen zeigen die Kürzel nach dem Modus, in dem sie gelten (überall, Bereiche, Blättern, Listen, Schreiben), auch die festen Tasten. Werkzeug- und Seitentasten gelten nur auf der Seite.
+
 ## 0.34.0
 - PDF export is vector, like xnotes': strokes are paths and text is real, selectable text. About
   35 times faster and 16 times smaller.

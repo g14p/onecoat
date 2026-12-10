@@ -2264,3 +2264,26 @@ the direction, not current work.
   (pictures, strokes, text boxes), not only pictures. A Shift/Ctrl click beside every item keeps
   the selection; a plain click selects only the item clicked, as before. An item on another page
   starts a new selection there (a selection is on one page). Tests: `tests/select.rs`.
+
+## 110. Keyboard modes, and shortcuts listed by mode (Dec 10)
+
+- **Request** (Dec 10): "i see that there are many modes in onecoat and many events that have to
+  be handled. please restructure the settings file to list the shortcuts in the order depending
+  in which mode i am in. F.e. i think it should be one navigation mode in that i can do Ctrl+w+h
+  to one tab left and Ctrl+w l to go one tab right. navigation mode has this submode i call
+  paging mode where i can do j or k or G to page the note. Then in paging mode i can do all these
+  things like v,p, Shift+p to use the tools like hand,pen,pencil etc. Maybe you can also
+  restructure the code to use such modes if it helps for organization".
+- **Decided**: the keyboard is in one mode at a time, decided once per frame (`src/modes.rs`):
+  an **overlay** (a shortcut being set, the colour menu), **typing** (a field, a text box, the
+  note's text, or vim's normal mode in it), or **navigation** in one of the three panes. On the
+  page, navigation is **paging mode**. Every shortcut has a scope: everywhere, panes (Ctrl+W h/l,
+  in navigation and vim's normal mode), paging, lists, typing (`Action::scope`).
+- **Change (awaiting the owner's test)**: the settings window lists the shortcuts under these
+  modes, in this order: Everywhere, Panes (navigation), Paging mode, Folder and notes lists,
+  Typing, each with a line saying when it works. Under each mode, the keys that cannot be changed
+  (Ctrl+W h, 4j, arrows, Home/End, Delete, Escape, the list keys, vim's normal mode keys …) are
+  shown greyed out beside the ones that can. The settings that belong to a mode (vim keys on the
+  page, vim keys while typing) are at its top. Paging mode's keys (tools, paging, page changes)
+  now work only on the page, no longer while the folder or notes list has the keys. Tests:
+  `tests/modes.rs`, `tests/settingslist.rs`.

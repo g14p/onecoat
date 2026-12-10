@@ -5611,6 +5611,7 @@ impl App {
             return;
         }
         let typing = ctx.memory(|m| m.focused().is_some());
+        let mode = self.key_mode(ctx);
         let mut actions = vec![];
         for (k, m) in presses {
             if crate::settings::is_modifier(k) {
@@ -5636,6 +5637,12 @@ impl App {
             }
             if a.in_flow() {
                 continue; // only while typing into the flow (flow_keys)
+            }
+            // Paging mode's keys (tools, paging, page changes) only on the page (INTENTIONS 110).
+            // (In the colour menu, C still closes it.)
+            if a.scope() == crate::modes::Scope::Page && matches!(mode, crate::modes::Mode::Navigation(p) if p != crate::panes::Pane::Page) {
+                self.count.clear();
+                continue;
             }
             if typing && (!self.settings.binding(a).ctrl || matches!(a, Action::Undo | Action::Redo)) {
                 continue; // the text field's own key
@@ -5666,6 +5673,19 @@ impl App {
             self.run(a, ctx);
             self.run_count = None;
         }
+    }
+
+    /// The mode the keyboard is in this frame (INTENTIONS 110, [crate::modes]).
+    fn key_mode(&self, ctx: &egui::Context) -> crate::modes::Mode {
+        let popup = self.colors_popup.is_some_and(|(id, _)| egui::Popup::is_id_open(ctx, id));
+        crate::modes::mode(&crate::modes::Facts {
+            overlay: self.rebinding.is_some() || popup,
+            field: ctx.memory(|m| m.focused().is_some()) || self.renaming.is_some(),
+            text_box: self.typing.is_some(),
+            flow: self.flow_typing.is_some(),
+            flow_vim_normal: self.settings.vim_editing && self.flow_vim.block_caret(),
+            pane: self.pane(),
+        })
     }
 
     fn run(&mut self, a: Action, ctx: &egui::Context) {

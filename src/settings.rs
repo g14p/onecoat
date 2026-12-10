@@ -292,6 +292,19 @@ impl Action {
         matches!(self, Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash)
     }
 
+    /// The modes it works in (INTENTIONS 110): on the page only in paging mode, the text's
+    /// formatting only while typing, the rest everywhere.
+    pub fn scope(self) -> crate::modes::Scope {
+        use crate::modes::Scope;
+        match self {
+            Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser | Action::Colors => Scope::Page,
+            Action::InsertPicture | Action::InsertPage | Action::DeletePage => Scope::Page,
+            Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash => Scope::Page,
+            a if a.in_flow() => Scope::Typing,
+            _ => Scope::Everywhere,
+        }
+    }
+
     pub fn from_id(s: &str) -> Option<Action> {
         Action::ALL.into_iter().find(|a| a.id() == s)
     }
