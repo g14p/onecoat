@@ -3358,6 +3358,12 @@ impl App {
             let caret_on = self.caret_blink(ui.ctx());
             let Some(shown) = self.open.as_mut() else { return };
             let painter = painter.with_clip_rect(area);
+            // The zoom and the offset of the same moment: the step above may have zoomed, and
+            // pages laid out at the zoom before it but placed at the offset after it seemed to
+            // scroll away and back on every key zoom.
+            let z = self.view.zoom;
+            let s = BASE * z;
+            let (header, margin, gap) = (96.0 * z, 40.0 * z, PAGE_GAP * z);
             let off = self.view.offset;
             let mut layout = Vec::with_capacity(shown.note.pages.len());
             self.scale = s;

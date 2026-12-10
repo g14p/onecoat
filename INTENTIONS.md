@@ -2201,3 +2201,15 @@ the direction, not current work.
   the two g's need no hurry; any other key between starts over. Both are shortcuts that can be
   changed in Settings → Moving around (gg: the key pressed twice). Tests: `tests/settings.rs`,
   `tests/pagefit.rs`.
+
+## 105. Ctrl+ and Ctrl− only zoom (Dec 10)
+
+- **Request** (Dec 10): "bugfix : ctrl+ seems to for no reason scroll down scroll back up and
+  then zoom in instead of simply zooming in. Ctrl - as well".
+- **Found**: in each frame the window took the zoom for laying out the pages *before* moving the
+  view on, and the scroll offset *after*. While a zoom glided, every frame drew the pages at the
+  previous frame's zoom but at the new offset: the page jumped up, then caught up. A zoom key
+  (25 % at once) made it plain; pinch and Ctrl+wheel had it too, in smaller steps.
+- **Change (awaiting the owner's test)**: zoom and offset are both taken after the view has moved.
+  Measured live (zoom slowed down, frames captured): the page gap went 593 → 590 → 587 → 615 …
+  before, and 593 → 607 → 619 → 623 → 624 after, which is just the zoom about the window's middle.

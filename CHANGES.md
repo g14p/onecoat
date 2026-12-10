@@ -9,6 +9,8 @@ first; `tests/about.rs` fails while the running version has none.
   de: Das Einstellungsfenster hat einen Tab „Über“: Version, diese Änderungen, die Lizenzen.
 - Vim keys on the page: gg goes to the first page, G to the last.
   de: Vim-Tasten auf der Seite: gg springt zur ersten Seite, G zur letzten.
+- Ctrl+ and Ctrl− only zoom: the page no longer jumps away and back first.
+  de: Strg+ und Strg− zoomen nur noch: die Seite springt nicht mehr erst weg und zurück.
 
 ## 0.34.0
 - PDF export is vector, like xnotes': strokes are paths and text is real, selectable text. About
