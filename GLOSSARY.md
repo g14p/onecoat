@@ -126,3 +126,19 @@ is updated.
 | **mode** (of the keyboard) | What the keys go to at a moment, one at a time (`src/modes.rs`): an **overlay** (a shortcut being set, the colour menu); **typing** (a field such as a rename or a search box, a text box, the note's text, or vim's normal mode in them); or **navigation** in one of the panes, nothing being typed. Navigation in the content pane is **paging mode**; in the folder or notes pane the list keys work. Each shortcut works in some modes (its scope: everywhere, panes, paging, lists, typing); the settings window lists the shortcuts by these modes. | A tool (pen, hand …), which is what the mouse does on the page. |
 | **paging mode** | Navigation in the content pane: j k gg G and counts (4j, 5G) page the note, v p Shift+P … pick the tools, : opens the command line. | The navigation panes, where j k browse and v opens a note beside. |
 | **navigation mode** | The keys are in one of the panes and nothing is typed: Ctrl+W h / l move between the panes (or the two notes side by side). | The **navigation panes**, which are two of the panes. |
+
+## Tools used while building and testing OneCoat
+
+| Term | Means | Not to be confused with |
+|---|---|---|
+| **xdotool** | A command-line program that types keys, clicks, moves the mouse and finds, moves or resizes windows on an X display. The live checks drive OneCoat (and Firefox, for comparison) with it, as a person would. | OneCoat's own keys; a test in `tests/`. |
+| **Xvfb** | A virtual X display with no screen (display `:98` here): OneCoat and Firefox run in it during live checks. | A real monitor; Wayland. |
+| **xwd** | Takes a screenshot of the X display; it is turned into a PNG to look at ("shot" in the harness). | OneCoat's own screenshot setting. |
+| **live check** | OneCoat started on the test vault in Xvfb, driven with xdotool, and checked by screenshots. | The automated tests. |
+| **cargo** | Rust's build tool: `cargo build`, `cargo test` (the automated tests), `cargo clippy` (the lint checks, kept clean). | The Nix build. |
+| **the full suite** | Every test target, run twice before a release: as normal, and one at a time with `TMPDIR=/dev/shm/oc-tmp --test-threads=1`. | One test file run alone. |
+| **Nix build** | The reproducible build of a release from its zip: `nix build .#debug` (debug) and `nix build .` (release), each running the tests again. | A cargo build in the working folder. |
+| **release zip** | `dist/onecoat-viewer-X.zip`: the source of a release with its README "New in X", sent before the Nix builds start. | A pushed commit (nothing is pushed unless asked). |
+| **Firefox harness** | Firefox 161 run in Xvfb on a test page that records its scroll position every frame into the window title, read with xdotool: the measure OneCoat's scrolling is compared with. | OneCoat's input log. |
+| **input log** | Settings → Debug: every pointer, wheel, button and touch event OneCoat gets and what it made of it. | The Firefox harness. |
+| **scratchpad** | The temporary folder of the work session where test homes, screenshots, release folders and logs live; not part of the project. | The vault; `dist/`. |
