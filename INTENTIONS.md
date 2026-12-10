@@ -2213,3 +2213,16 @@ the direction, not current work.
 - **Change (awaiting the owner's test)**: zoom and offset are both taken after the view has moved.
   Measured live (zoom slowed down, frames captured): the page gap went 593 → 590 → 587 → 615 …
   before, and 593 → 607 → 619 → 623 → 624 after, which is just the zoom about the window's middle.
+
+## 106. Counts before the vim page keys: 4j, 22k (Dec 10)
+
+- **Request** (Dec 10): "also feature: j and k in paging mode should also allow things like 4j
+  or 22k or so".
+- **Change (awaiting the owner's test)**: with "Vim keys on the page" on and not typing, digits
+  typed first are a count, as in vim:
+  - **4j** / **22k** show the page that many pages on or back, fitted, stopping at the first
+    and last page;
+  - **5G** or **5gg** shows page 5;
+  - **3h** / **3l** scroll three times as far.
+  Any other key drops the count; a 0 first is no count. Nothing shows the count while it is
+  typed. Tests: `tests/settings.rs` (Count) and `tests/pagefit.rs` (step_by, numbered).

@@ -39,6 +39,22 @@ pub fn fit(l: &Layout, i: usize, viewport: [f32; 2]) -> (f32, [f32; 2]) {
     (z, o)
 }
 
+/// [n] pages on ([n] < 0: back) from the page in view, fitted: 4j, 22k (INTENTIONS 106). One page
+/// is [step] (the page in view fitted first, if it is not). Stops at the first and last page.
+pub fn step_by(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2], n: i32) -> Option<(f32, [f32; 2])> {
+    if n.abs() <= 1 {
+        return step(l, rest, viewport, n.signum());
+    }
+    let cur = current(l, rest, viewport)?;
+    Some(fit(l, (cur as i64 + n as i64).clamp(0, l.pages.len() as i64 - 1) as usize, viewport))
+}
+
+/// Page [number] (counted from 1) fitted, as vim's 5G: within the pages there are.
+pub fn numbered(l: &Layout, viewport: [f32; 2], number: u32) -> Option<(f32, [f32; 2])> {
+    let n = l.pages.len();
+    (n > 0).then(|| fit(l, (number.max(1) as usize - 1).min(n - 1), viewport))
+}
+
 /// The first page ([last] false) or the last fitted, as vim's gg and G. None without pages.
 pub fn edge(l: &Layout, viewport: [f32; 2], last: bool) -> Option<(f32, [f32; 2])> {
     let n = l.pages.len();

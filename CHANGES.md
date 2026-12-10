@@ -9,6 +9,8 @@ first; `tests/about.rs` fails while the running version has none.
   de: Das Einstellungsfenster hat einen Tab „Über“: Version, diese Änderungen, die Lizenzen.
 - Vim keys on the page: gg goes to the first page, G to the last.
   de: Vim-Tasten auf der Seite: gg springt zur ersten Seite, G zur letzten.
+- Counts before the vim page keys: 4j and 22k move that many pages, 5G goes to page 5.
+  de: Zahlen vor den Vim-Seitentasten: 4j und 22k gehen so viele Seiten weiter, 5G zu Seite 5.
 - Ctrl+ and Ctrl− only zoom: the page no longer jumps away and back first.
   de: Strg+ und Strg− zoomen nur noch: die Seite springt nicht mehr erst weg und zurück.
 

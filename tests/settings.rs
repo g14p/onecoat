@@ -277,3 +277,22 @@ fn gg_needs_g_twice_in_a_row() {
     assert!(!t.press(true));
     assert!(t.press(true));
 }
+
+#[test]
+fn digits_before_a_key_make_its_count() {
+    use onecoat_viewer::settings::Count;
+    let mut c = Count::default();
+    assert!(!c.digit(0), "0 alone is no count");
+    assert!(c.digit(2) && c.digit(2));
+    assert_eq!(c.take(), Some(22));
+    assert_eq!(c.take(), None, "used up");
+    c.digit(4);
+    c.digit(0);
+    assert_eq!(c.peek(), Some(40));
+    c.clear();
+    assert_eq!(c.take(), None);
+    for _ in 0..9 {
+        c.digit(9);
+    }
+    assert_eq!(c.take(), Some(9999), "kept sane");
+}

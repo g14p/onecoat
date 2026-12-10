@@ -126,3 +126,30 @@ fn first_and_last_fit_the_ends() {
     let empty = Layout { pages: vec![], content: [0.0, 0.0], center_x: true };
     assert_eq!(edge(&empty, vp, true), None);
 }
+
+fn ten_pages() -> Layout {
+    let pages = (0..10).map(|i| [0.0, i as f32 * 150.0, 100.0, i as f32 * 150.0 + 140.0]).collect();
+    Layout { pages, content: [100.0, 1500.0], center_x: true }
+}
+
+#[test]
+fn a_count_moves_that_many_pages() {
+    use onecoat_viewer::pagefit::step_by;
+    let l = ten_pages();
+    let vp = [400.0, 300.0];
+    let at2 = fit(&l, 2, vp);
+    assert_eq!(step_by(&l, at2, vp, 4), Some(fit(&l, 6, vp)), "4j from page 3 shows page 7");
+    assert_eq!(step_by(&l, fit(&l, 6, vp), vp, -22), Some(fit(&l, 0, vp)), "22k stops at the first page");
+    assert_eq!(step_by(&l, at2, vp, 40), Some(fit(&l, 9, vp)), "and 40j at the last");
+    assert_eq!(step_by(&l, at2, vp, 1), step(&l, at2, vp, 1), "1j is j");
+}
+
+#[test]
+fn a_count_with_g_goes_to_that_page() {
+    use onecoat_viewer::pagefit::numbered;
+    let l = ten_pages();
+    let vp = [400.0, 300.0];
+    assert_eq!(numbered(&l, vp, 5), Some(fit(&l, 4, vp)), "5G: page 5");
+    assert_eq!(numbered(&l, vp, 99), Some(fit(&l, 9, vp)));
+    assert_eq!(numbered(&l, vp, 0), Some(fit(&l, 0, vp)));
+}

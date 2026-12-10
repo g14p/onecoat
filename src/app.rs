@@ -483,6 +483,9 @@ pub struct App {
     settings_about: bool,
     /// The first g of gg.
     gg: crate::settings::PressedTwice,
+    /// Digits typed before a vim page key, and the count of the action being run.
+    count: crate::settings::Count,
+    run_count: Option<u32>,
     settings_focus: bool,
     /// The Ctrl+P palette over every setting, while open.
     palette: Option<settingsui::Palette>,
@@ -837,6 +840,8 @@ impl App {
             settings_query: String::new(),
             settings_about: false,
             gg: Default::default(),
+            count: Default::default(),
+            run_count: None,
             settings_focus: false,
             palette: None,
             settings_open: false,
@@ -4131,6 +4136,18 @@ impl App {
     }
 
     /// J / K: fit the page in view into the window, or, when it is already, go on a page ([dir]).
+    /// 5G or 5gg: page 5, fitted (INTENTIONS 106).
+    fn page_number(&mut self, n: u32) {
+        let Some(l) = self.page_layout() else { return };
+        let vp = [self.canvas_rect.width(), self.canvas_rect.height()];
+        if vp[0] <= 0.0 || vp[1] <= 0.0 {
+            return;
+        }
+        if let Some((z, o)) = crate::pagefit::numbered(&l, vp, n) {
+            self.view.fly_to(z, o);
+        }
+    }
+
     /// gg and G: the first or the last page, fitted (INTENTIONS 104).
     fn page_edge(&mut self, last: bool) {
         let Some(l) = self.page_layout() else { return };
@@ -4149,7 +4166,7 @@ impl App {
         if vp[0] <= 0.0 || vp[1] <= 0.0 {
             return;
         }
-        if let Some((z, o)) = crate::pagefit::step(&l, self.view.rest(), vp, dir) {
+        if let Some((z, o)) = crate::pagefit::step_by(&l, self.view.rest(), vp, dir) {
             self.view.fly_to(z, o);
         }
     }
@@ -5537,10 +5554,24 @@ impl App {
         let typing = ctx.memory(|m| m.focused().is_some());
         let mut actions = vec![];
         for (k, m) in presses {
+            if crate::settings::is_modifier(k) {
+                continue; // Shift on the way to G keeps a count
+            }
+            // A count before a vim page key: 4j, 22k, 5G (INTENTIONS 106).
+            if self.settings.vim_paging && !typing && !(m.ctrl || m.command || m.alt || m.shift) {
+                if let Some(d) = digit_of(k) {
+                    if self.count.digit(d) {
+                        continue;
+                    }
+                }
+            }
             let a = self.settings.action_for(k, m);
             // gg: g twice in a row (INTENTIONS 104).
             let twice = self.gg.press(a == Some(Action::FirstPage) && !typing);
-            let Some(a) = a else { continue };
+            let Some(a) = a else {
+                self.count.clear();
+                continue;
+            };
             if a == Action::FirstPage && !twice {
                 continue;
             }
@@ -5550,23 +5581,31 @@ impl App {
             if typing && (!self.settings.binding(a).ctrl || matches!(a, Action::Undo | Action::Redo)) {
                 continue; // the text field's own key
             }
-            actions.push((a, k, m));
+            let n = if matches!(a, Action::ScrollDown | Action::ScrollUp | Action::ScrollLeft | Action::ScrollRight | Action::FirstPage | Action::LastPage) {
+                self.count.take()
+            } else {
+                self.count.clear();
+                None
+            };
+            actions.push((a, k, m, n));
         }
         if actions.is_empty() {
             return;
         }
         ctx.input_mut(|i| {
-            for (_, k, m) in &actions {
+            for (_, k, m, _) in &actions {
                 i.consume_key(*m, *k);
             }
             // The letter a plain-key shortcut also typed ("/" opening the search) is not typed.
-            if actions.iter().any(|(_, _, m)| !(m.ctrl || m.command || m.alt)) {
+            if actions.iter().any(|(_, _, m, _)| !(m.ctrl || m.command || m.alt)) {
                 i.events.retain(|e| !matches!(e, egui::Event::Text(_)));
             }
         });
-        for (a, _, _) in actions {
+        for (a, _, _, n) in actions {
             self.record_use(a);
+            self.run_count = n;
             self.run(a, ctx);
+            self.run_count = None;
         }
     }
 
@@ -5593,12 +5632,14 @@ impl App {
             Action::ToggleSidebar => self.toggle_sidebar(),
             Action::FindNotes => self.open_find(),
             Action::ExportPdf => self.export_pdf(ctx, None),
-            Action::ScrollLeft => self.view.scroll_lines([-0.5, 0.0]),
-            Action::ScrollDown => self.page_step(1),
-            Action::ScrollUp => self.page_step(-1),
-            Action::FirstPage => self.page_edge(false),
-            Action::LastPage => self.page_edge(true),
-            Action::ScrollRight => self.view.scroll_lines([0.5, 0.0]),
+            Action::ScrollLeft => self.view.scroll_lines([-0.5 * self.run_count.unwrap_or(1) as f32, 0.0]),
+            Action::ScrollDown => self.page_step(self.run_count.unwrap_or(1) as i32),
+            Action::ScrollUp => self.page_step(-(self.run_count.unwrap_or(1) as i32)),
+            Action::FirstPage | Action::LastPage => match self.run_count {
+                Some(n) => self.page_number(n),
+                None => self.page_edge(a == Action::LastPage),
+            },
+            Action::ScrollRight => self.view.scroll_lines([0.5 * self.run_count.unwrap_or(1) as f32, 0.0]),
             Action::Search | Action::SearchSlash => self.open_search(ctx),
             Action::Undo => self.undo_redo(true),
             Action::Redo => self.undo_redo(false),
@@ -6875,4 +6916,10 @@ mod find_row_tests {
         });
         out.textures_delta.clear();
     }
+}
+
+/// The digit a key is, for vim counts.
+fn digit_of(k: egui::Key) -> Option<u32> {
+    use egui::Key::*;
+    [Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9].iter().position(|d| *d == k).map(|i| i as u32)
 }

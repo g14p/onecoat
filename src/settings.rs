@@ -313,6 +313,36 @@ impl PressedTwice {
     }
 }
 
+/// Digits typed before a vim page key: its count, as 4j or 22G (INTENTIONS 106).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Count {
+    n: Option<u32>,
+}
+
+impl Count {
+    /// A digit typed; false when it makes no count (a 0 first).
+    pub fn digit(&mut self, d: u32) -> bool {
+        if d == 0 && self.n.is_none() {
+            return false;
+        }
+        self.n = Some((self.n.unwrap_or(0) * 10 + d).min(9999));
+        true
+    }
+
+    /// The count, used up.
+    pub fn take(&mut self) -> Option<u32> {
+        self.n.take()
+    }
+
+    pub fn peek(&self) -> Option<u32> {
+        self.n
+    }
+
+    pub fn clear(&mut self) {
+        self.n = None;
+    }
+}
+
 /// How wide the notes list can be, in points (96 to an inch): 1.5 to 8 inches.
 pub const NOTES_WIDTH_RANGE: std::ops::RangeInclusive<f32> = 144.0..=768.0;
 
