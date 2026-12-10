@@ -59,9 +59,6 @@ impl App {
             Item::NewNoteKind => self.settings.new_note.label(self.de()).to_string(),
             Item::NotesWidth => format!("{:.1} in", self.settings.notes_width / 96.0),
             Item::ScrollSpeed => format!("{:.2}×", self.settings.scroll_speed),
-            Item::ScrollSmoothing => format!("{} ms", self.settings.scroll_smoothing_ms),
-            Item::ZoomSmoothing => format!("{} ms", self.settings.zoom_smoothing_ms),
-            Item::SmoothingStages => self.settings.smoothing_stages.to_string(),
             Item::Shortcut(a) => self.settings.binding(a).label(),
             Item::Fixed(f) => f.keys().to_string(),
         }
@@ -248,9 +245,6 @@ impl App {
                 }
             }
             Item::ScrollSpeed => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text(label).suffix("×").fixed_decimals(2))).on_hover_text(item.help()).changed(),
-            Item::ScrollSmoothing => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms"))).on_hover_text(item.help()).changed(),
-            Item::ZoomSmoothing => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.zoom_smoothing_ms, crate::settings::SMOOTHING_RANGE).text(label).suffix(" ms"))).on_hover_text(item.help()).changed(),
-            Item::SmoothingStages => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.smoothing_stages, 1..=4).text(label))).on_hover_text(item.help()).changed(),
             Item::Shortcut(_) | Item::Fixed(_) => {}
         }
         changed

@@ -473,15 +473,10 @@ pub struct Settings {
     pub smart_sync: bool,
     /// Wheel, touchpad and keys scroll this many times as far.
     pub scroll_speed: f32,
-    /// Debug mode: the smoothing below can be changed, and the input is logged on the terminal.
+    /// Debug mode: status messages, and the input is logged on the terminal.
     pub debug: bool,
-    /// Smoothing of touchpad scrolling and zooming: time constant per stage (ms), and stages.
-    pub scroll_smoothing_ms: f32,
-    pub zoom_smoothing_ms: f32,
-    pub smoothing_stages: usize,
-    /// Touchpad scrolling that arrives while a pinch is in progress (and just after) is dropped:
-    /// fingers spreading are never meant to scroll.
-    pub ignore_scroll_while_pinching: bool,
+    /// Zooming with the touchpad (pinch, Ctrl+two fingers). Off by default (INTENTIONS 112).
+    pub touchpad_zoom: bool,
     /// On a touchpad, a tap then a move draws, no button held (INTENTIONS 102). Off by default.
     pub tap_drag_draw: bool,
     /// Draw strokes on the graphics card where it can (pencil first). Off by default: the card's
@@ -521,10 +516,7 @@ impl Default for Settings {
             smart_sync: true,
             scroll_speed: 1.0,
             debug: false,
-            scroll_smoothing_ms: (crate::view::SCROLL_TAU * 1000.0) as f32,
-            zoom_smoothing_ms: (crate::view::ZOOM_TAU * 1000.0) as f32,
-            smoothing_stages: crate::view::STAGES,
-            ignore_scroll_while_pinching: true,
+            touchpad_zoom: false,
             tap_drag_draw: false,
             gpu_strokes: false,
             format_whole_part: true,
@@ -545,7 +537,6 @@ impl Default for Settings {
 }
 
 pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=4.0;
-pub const SMOOTHING_RANGE: std::ops::RangeInclusive<f32> = 0.0..=120.0;
 
 impl Settings {
     pub fn default_file() -> Option<PathBuf> {
@@ -595,13 +586,10 @@ impl Settings {
             "smart_sync": self.smart_sync,
             "scroll_speed": self.scroll_speed,
             "debug": self.debug,
-            "scroll_smoothing_ms": self.scroll_smoothing_ms,
-            "zoom_smoothing_ms": self.zoom_smoothing_ms,
-            "smoothing_stages": self.smoothing_stages,
             "language": self.language.id(),
             "new_note": self.new_note.id(),
             "notes_width": self.notes_width,
-            "ignore_scroll_while_pinching": self.ignore_scroll_while_pinching,
+            "touchpad_zoom": self.touchpad_zoom,
             "tap_drag_draw": self.tap_drag_draw,
             "gpu_strokes": self.gpu_strokes,
             "format_whole_part": self.format_whole_part,
@@ -626,8 +614,8 @@ impl Settings {
         if let Some(b) = v.get("debug").and_then(Value::as_bool) {
             s.debug = b;
         }
-        if let Some(b) = v.get("ignore_scroll_while_pinching").and_then(Value::as_bool) {
-            s.ignore_scroll_while_pinching = b;
+        if let Some(b) = v.get("touchpad_zoom").and_then(Value::as_bool) {
+            s.touchpad_zoom = b;
         }
         if let Some(b) = v.get("tap_drag_draw").and_then(Value::as_bool) {
             s.tap_drag_draw = b;
@@ -657,15 +645,6 @@ impl Settings {
         s.tutorial = v.get("tutorial").and_then(|t| Some((t.get("profile")?.as_str()?.to_string(), t.get("step")?.as_u64()? as usize)));
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());
-        }
-        if let Some(x) = f("scroll_smoothing_ms") {
-            s.scroll_smoothing_ms = (x as f32).clamp(*SMOOTHING_RANGE.start(), *SMOOTHING_RANGE.end());
-        }
-        if let Some(x) = f("zoom_smoothing_ms") {
-            s.zoom_smoothing_ms = (x as f32).clamp(*SMOOTHING_RANGE.start(), *SMOOTHING_RANGE.end());
-        }
-        if let Some(x) = f("smoothing_stages") {
-            s.smoothing_stages = (x as usize).clamp(1, 4);
         }
         if let Some(l) = v.get("language").and_then(Value::as_str).and_then(crate::when::Language::from_id) {
             s.language = l;

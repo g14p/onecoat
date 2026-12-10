@@ -2323,3 +2323,35 @@ the direction, not current work.
     (`:qall`, `:quitall`) closes OneCoat. Without vim keys the commands are found by name
     ("close", "quit", "beenden"). With manual saving and edits not saved, `:q` leaves the note
     and says to save first. Tests: `tests/split.rs`, `tests/panes.rs`.
+
+## 112. Scrolling and zooming exactly as in Firefox; touchpad zoom behind a setting (Dec 10)
+- **Request**: "Please reconsider the whole scoll and zoom logic and make scrolling behave exactly
+  like in firefox. Thoroughly test with screenshots that is behaves the same and look into
+  forefox code as well. You can discard what is said before about how zooming should behave or
+  be smoothed etc and the corresponding debug settings. I gave up to teach you remotely what i
+  want in this setting i think its better you look at how firefox does it and implement it in a
+  way the display behaves the same. and please put zooming with the touchpad altogether behind a
+  setting that is per default off." Then: "you can make release 0.35 after the zooming works
+  correctly".
+- **Decided**: Firefox's model replaces the earlier ones (INTENTIONS on smoothing, low-pass
+  filters, pinch-ignoring and their debug settings are void). Numbers from Firefox's source
+  (layout/generic/ScrollAnimationBezierPhysics, apz) and measured on Firefox 161 under Xvfb:
+  - Wheel notch: 6 lines × 19 px = 114 px, Bezier glide of clamp(2 × average of the last three
+    notch intervals, 50, 200) ms (no history: 200 ms). A notch mid-glide retargets and keeps the
+    speed (first control point from the current velocity, second at (0.6, 1)). Notches add up
+    exactly.
+  - Arrow keys 3 lines (57 px), Page Up/Down and Space the window less 2 lines, Home/End: 150 ms.
+  - Touchpad (pixel deltas) moves at once; after the fingers lift it flings with friction
+    0.002/ms, from 0.5 px/ms, stopping under 0.01 px/ms.
+  - Zoom: Firefox's levels 20 %…500 % (`ZOOM_STEPS`), one per Ctrl+wheel notch, Ctrl± and the
+    buttons, at once, keeping the top of the view; Ctrl 0 to 100 %.
+  - Touchpad zoom (pinch, Ctrl with two fingers) only with Settings → Moving around → "Zoom with
+    the touchpad", off by default. Removed: scroll/zoom smoothing, filter stages, ignore
+    scrolling during a pinch.
+- **Change (awaiting the owner's test)**: `src/view.rs` rewritten (`smooth.rs` gone),
+  `tests/view.rs` 18 tests on the Firefox numbers. Side by side with Firefox (same Xvfb, same
+  xdotool input): two notches 228 px in ~135 ms vs Firefox ~150 ms; arrow 57 px in ~145 vs ~170
+  ms with the same curve; PageDown the same curve to within 5 %. Found on the way: keys glided
+  from the last frame's clock (after an idle they jumped); `View::set_clock` fixes it. Under
+  xdotool (XTest) winit reports one wheel click twice (press and release); real wheels go
+  through XInput valuators and give one notch.

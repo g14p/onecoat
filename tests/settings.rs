@@ -74,20 +74,20 @@ fn settings_survive_a_round_trip_and_bad_files() {
     s.smart_sync = false;
     s.scroll_speed = 1.75;
     s.debug = true;
-    s.scroll_smoothing_ms = 25.0;
+    s.touchpad_zoom = true;
     s.set_binding(Action::Hand, Binding::parse("Ctrl+Alt+H").unwrap());
     let dir = std::env::temp_dir().join(format!("ocv-settings-{}", std::process::id()));
     let f = dir.join("settings.json");
     s.save(&f).unwrap();
     assert_eq!(Settings::load(&f), s);
     // Broken or missing values fall back; known ones are kept; out of range is clamped.
-    let v = json!({"smart_sync": "yes", "scroll_speed": 99, "shortcuts": {"hand": "Nonsense+Q", "lasso": "W", "nope": "X"}, "smoothing_stages": 0});
+    let v = json!({"smart_sync": "yes", "scroll_speed": 99, "shortcuts": {"hand": "Nonsense+Q", "lasso": "W", "nope": "X"}});
     let t = Settings::from_json(&v);
     assert!(t.smart_sync);
     assert_eq!(t.scroll_speed, 4.0);
     assert_eq!(t.binding(Action::Hand).label(), "V");
     assert_eq!(t.binding(Action::Lasso).label(), "W");
-    assert_eq!(t.smoothing_stages, 1);
+    assert!(!t.touchpad_zoom, "touchpad zoom is off unless switched on");
     std::fs::write(&f, b"{ not json").unwrap();
     assert_eq!(Settings::load(&f), Settings::default());
     assert_eq!(Settings::load(&dir.join("missing.json")), Settings::default());

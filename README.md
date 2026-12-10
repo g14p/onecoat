@@ -205,22 +205,24 @@ strokes take a moment to read the first time (on the order of a second for 14 MB
 
 ## Moving around
 
-Moving around works like in the xnotes app:
-* **Mouse wheel:** each notch glides, and quick notches in a row speed up.
-* **Touchpad:** two-finger scrolling follows your fingers and keeps gliding after they lift.
+Scrolling and zooming behave as in Firefox on Linux (its own numbers, measured side by side):
+* **Mouse wheel:** a notch scrolls 6 lines (114 px) in a glide of up to 200 ms; notches in quick
+  succession glide shorter (twice the time between them) and add up exactly, and a new notch
+  keeps the speed of the glide it joins.
+* **Touchpad:** two-finger scrolling follows your fingers at once and keeps gliding after they lift
+  (Firefox's fling friction).
 * **Drag:** with the left or middle button, and a flick keeps it moving.
-* **Zoom:** a touchpad pinch, Ctrl+wheel, or Ctrl + / Ctrl − / Ctrl 0 zoom around the pointer.
-  winit doesn't report pinches on Linux, so the viewer listens for them itself: on Wayland
-  through the compositor's pointer-gestures protocol (GNOME, KDE, Sway, Hyprland), and on X11
-  through XInput 2.4 (X.Org 21.1 or newer). If neither is there, it says so on the terminal,
-  and Ctrl+scroll still zooms.
-* **Keys:** Page Up/Down, Space, Home/End, the arrow keys, and h and l.
+* **Zoom:** Ctrl+wheel (one notch, one step), Ctrl + / Ctrl − and the buttons go through Firefox's
+  zoom levels (20 % … 100 %, 110 %, 120 % … 300 %, 400 %, 500 %), at once, keeping the top of
+  the view; Ctrl 0 goes back to 100 %. Zooming with the touchpad (pinch, Ctrl with two fingers)
+  is off; switch it on under Settings → Moving around → "Zoom with the touchpad". winit doesn't report
+  pinches on Linux, so the viewer listens for them itself: on Wayland through the compositor's
+  pointer-gestures protocol, and on X11 through XInput 2.4.
+* **Keys:** the arrows scroll 3 lines (57 px), Page Up/Down and Space a window less two lines,
+  Home/End to the ends, each in a 150 ms glide; h and l sideways.
 * **Page by page (J / K):** the first press fits the page in view into the window, whole and
   centred (zooming in or out). Each further press goes to the next page (J) or the previous
   one (K), fitted the same way. After any other scrolling or zooming, the next press fits again first.
-* **Smoothing:** touchpads report movement in uneven bursts and pinches jitter, so scrolling and
-  zooming follow your fingers through a low-pass filter (two 12 ms stages for scrolling, 30 ms for
-  zooming). The speed is set in the settings, the filter in debug mode there.
 * **Smooth zooming:** while a zoom moves, text is drawn from a few cached sizes scaled to fit, and
   PDF pages, templates and ink keep their last rendering, scaled; they are made sharp again once
   the zoom rests. (Text laid out at a new size every frame made egui rasterize and upload its whole

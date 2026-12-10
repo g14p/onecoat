@@ -551,12 +551,8 @@ pub struct App {
     content_origin: Pos2,
     /// Debug mode's input log (Settings → Debug).
     input_log: crate::inputlog::InputLog,
-    /// Touchpad scrolling is not taken as scrolling until then (input clock): a pinch just ended.
-    pinch_quiet_until: f64,
 }
 
-/// How long after a pinch the touchpad's scrolling is still taken as part of it (seconds).
-const PINCH_QUIET: f64 = 0.15;
 
 /// What to do once the user said what happens to unsaved edits (manual saving).
 #[derive(Debug, Clone)]
@@ -886,7 +882,6 @@ impl App {
             scale: BASE,
             content_origin: Pos2::ZERO,
             input_log: crate::inputlog::InputLog::new(50_000),
-            pinch_quiet_until: 0.0,
         };
         let wake = cc.egui_ctx.clone();
         app.opener.on_done(move || wake.request_repaint());
@@ -1656,6 +1651,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
+        let clock = ctx.input(|i| i.time);
+        self.view.set_clock(clock);
         self.gpu.set_gl(frame.gl());
         self.flow_faces.register(ui.ctx(), crate::flowview::shared_fonts());
         if self.changed.swap(false, Ordering::SeqCst) {
@@ -2035,19 +2032,19 @@ impl App {
                         }
                     }
                     Ribbon::View => {
-                        let mid = [self.canvas_rect.width() / 2.0, self.canvas_rect.height() / 2.0];
+                        let mid = [self.canvas_rect.width() / 2.0, 0.0]; // Firefox: zoom keeps the top
                         if helpui::mark("view.zoom_out", self.icon_button(ui, Icon::ZoomOut, false, has_note, None, "Zoom out (Ctrl −)".into())).clicked() {
                             self.count("zoom_out", false);
-                            self.view.zoom_by(0.8, mid);
+                            self.view.zoom_step(-1, mid);
                         }
                         let pct = egui::Button::new(egui::RichText::new(format!("{:.0} %", self.view.zoom * 100.0)).size(13.0)).frame(false).min_size(Vec2::new(54.0, 32.0));
                         if helpui::mark("view.zoom_reset", ui.add_enabled(has_note, pct).on_hover_text("Back to 100 % (Ctrl 0)")).clicked() {
                             self.count("zoom_reset", false);
-                            self.view.zoom_by(1.0 / self.view.zoom_target(), mid);
+                            self.view.zoom_reset(mid);
                         }
-                        if helpui::mark("view.zoom_in", self.icon_button(ui, Icon::ZoomIn, false, has_note, None, "Zoom in (Ctrl +, Ctrl+wheel, pinch)".into())).clicked() {
+                        if helpui::mark("view.zoom_in", self.icon_button(ui, Icon::ZoomIn, false, has_note, None, "Zoom in (Ctrl +, Ctrl+wheel)".into())).clicked() {
                             self.count("zoom_in", false);
-                            self.view.zoom_by(1.25, mid);
+                            self.view.zoom_step(1, mid);
                         }
                         ribbon_gap(ui);
                         let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
@@ -3309,7 +3306,7 @@ impl App {
                 let view = &mut self.view;
                 let log = &mut self.input_log;
                 let logging = log.recording();
-                let ignore_during_pinch = self.settings.ignore_scroll_while_pinching;
+                let touchpad_zoom = self.settings.touchpad_zoom;
                 if logging {
                     let moves: Vec<Pos2> = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::PointerMoved(p) = e { Some(*p) } else { None }).collect());
                     for p in moves {
@@ -3346,18 +3343,11 @@ impl App {
                         if logging {
                             log.push(now, format!("pinch {e:?} -> factor {f:?}{}", if over_page { "" } else { " (not over the page)" }));
                         }
-                        if matches!(e, crate::pinch::PinchEvent::Begin) {
-                            view.hold(); // scrolling just before must not coast on under the fingers
-                        }
-                        if matches!(e, crate::pinch::PinchEvent::End) {
-                            self.pinch_quiet_until = now + PINCH_QUIET;
-                        }
-                        if let (Some(f), true) = (f, over_page) {
+                        if let (Some(f), true, true) = (f, over_page, touchpad_zoom) {
                             view.zoom_by(f, pointer);
                         }
                     }
                 }
-                let pinching = self.pinch.as_ref().is_some_and(|(_, p)| p.active()) || now < self.pinch_quiet_until;
                 let wheels: Vec<(egui::MouseWheelUnit, Vec2, egui::Modifiers)> = ui.input(|i| {
                     i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { unit, delta, modifiers, .. } => Some((*unit, *delta, *modifiers)), _ => None }).collect()
                 });
@@ -3366,12 +3356,12 @@ impl App {
                     log.push(now, format!("egui zoom_delta {zd:.5}{}", if over_page { "" } else { " (not over the page)" }));
                 }
                 for (unit, d, m) in &wheels {
-                    let what = if m.command || m.ctrl {
-                        "zoom (Ctrl)"
+                    let what = if (m.command || m.ctrl) && *unit != egui::MouseWheelUnit::Point {
+                        "zoom step (Ctrl)"
+                    } else if m.command || m.ctrl {
+                        if touchpad_zoom { "touchpad zoom (Ctrl)" } else { "IGNORED: touchpad zoom is off" }
                     } else if !over_page {
                         "not over the page"
-                    } else if pinching && ignore_during_pinch && *unit == egui::MouseWheelUnit::Point {
-                        "IGNORED: pinch in progress"
                     } else {
                         "scroll"
                     };
@@ -3380,15 +3370,18 @@ impl App {
                     }
                 }
                 if over_page {
-                    if zd != 1.0 {
+                    // Firefox: a Ctrl+wheel notch is one step along the zoom levels; the touchpad
+                    // (pinch, Ctrl+two fingers) zooms smoothly only with its setting on.
+                    let notch = wheels.iter().any(|(u, _, m)| (m.command || m.ctrl) && *u != egui::MouseWheelUnit::Point);
+                    if touchpad_zoom && !notch && zd != 1.0 {
                         view.zoom_by(zd, pointer);
                     }
                     for (unit, d, m) in wheels {
                         if m.command || m.ctrl {
-                            continue; // zoom, handled above
-                        }
-                        if pinching && ignore_during_pinch && unit == egui::MouseWheelUnit::Point {
-                            continue; // the touchpad's scrolling inside a pinch (debug setting)
+                            if unit != egui::MouseWheelUnit::Point && d.y != 0.0 {
+                                view.zoom_step(if d.y > 0.0 { 1 } else { -1 }, [area.width() / 2.0, 0.0]);
+                            }
+                            continue;
                         }
                         // egui moves content by delta; we scroll by the opposite. Shift turns the wheel sideways.
                         let mut amt = [-d.x, -d.y];
@@ -3436,15 +3429,15 @@ impl App {
                     use egui::{Key, Modifiers as M};
                     if i.consume_key(M::NONE, Key::PageDown) || i.consume_key(M::NONE, Key::Space) { view.page(1.0) }
                     if i.consume_key(M::NONE, Key::PageUp) || i.consume_key(M::SHIFT, Key::Space) { view.page(-1.0) }
-                    if i.consume_key(M::NONE, Key::ArrowDown) { view.scroll_lines([0.0, 0.5]) }
-                    if i.consume_key(M::NONE, Key::ArrowUp) { view.scroll_lines([0.0, -0.5]) }
-                    if i.consume_key(M::NONE, Key::ArrowRight) { view.scroll_lines([0.5, 0.0]) }
-                    if i.consume_key(M::NONE, Key::ArrowLeft) { view.scroll_lines([-0.5, 0.0]) }
+                    if i.consume_key(M::NONE, Key::ArrowDown) { view.scroll_lines([0.0, 1.0]) }
+                    if i.consume_key(M::NONE, Key::ArrowUp) { view.scroll_lines([0.0, -1.0]) }
+                    if i.consume_key(M::NONE, Key::ArrowRight) { view.scroll_lines([1.0, 0.0]) }
+                    if i.consume_key(M::NONE, Key::ArrowLeft) { view.scroll_lines([-1.0, 0.0]) }
                     if i.consume_key(M::NONE, Key::Home) || i.consume_key(M::COMMAND, Key::Home) { view.to_start() }
                     if i.consume_key(M::NONE, Key::End) || i.consume_key(M::COMMAND, Key::End) { view.to_end() }
-                    if i.consume_key(M::COMMAND, Key::Plus) || i.consume_key(M::COMMAND, Key::Equals) { view.zoom_by(1.25, mid) }
-                    if i.consume_key(M::COMMAND, Key::Minus) { view.zoom_by(0.8, mid) }
-                    if i.consume_key(M::COMMAND, Key::Num0) { view.zoom_by(1.0 / view.zoom_target(), mid) }
+                    if i.consume_key(M::COMMAND, Key::Plus) || i.consume_key(M::COMMAND, Key::Equals) { view.zoom_step(1, mid) }
+                    if i.consume_key(M::COMMAND, Key::Minus) { view.zoom_step(-1, mid) }
+                    if i.consume_key(M::COMMAND, Key::Num0) { view.zoom_reset(mid) }
                 });
                 if let Some(search) = self.search.as_mut().filter(|x| x.reveal) {
                     search.reveal = false;
@@ -3456,7 +3449,7 @@ impl App {
                 }
                 view.center = [!canvas, false];
                 let moved = view.step(now, [cw, ch], [area.width(), area.height()]);
-                zooming = view.zooming() || pinching;
+                zooming = view.zooming() || self.pinch.as_ref().is_some_and(|(_, p)| p.active());
                 if logging && moved {
                     let g = view.goal();
                     let dt = ui.input(|i| i.unstable_dt) * 1000.0;
@@ -5779,14 +5772,14 @@ impl App {
             Action::ToggleSidebar => self.toggle_sidebar(),
             Action::FindNotes => self.open_find(),
             Action::ExportPdf => self.export_pdf(ctx, None),
-            Action::ScrollLeft => self.view.scroll_lines([-0.5 * self.run_count.unwrap_or(1) as f32, 0.0]),
+            Action::ScrollLeft => self.view.scroll_lines([-(self.run_count.unwrap_or(1) as f32), 0.0]),
             Action::ScrollDown => self.page_step(self.run_count.unwrap_or(1) as i32),
             Action::ScrollUp => self.page_step(-(self.run_count.unwrap_or(1) as i32)),
             Action::FirstPage | Action::LastPage => match self.run_count {
                 Some(n) => self.page_number(n),
                 None => self.page_edge(a == Action::LastPage),
             },
-            Action::ScrollRight => self.view.scroll_lines([0.5 * self.run_count.unwrap_or(1) as f32, 0.0]),
+            Action::ScrollRight => self.view.scroll_lines([self.run_count.unwrap_or(1) as f32, 0.0]),
             Action::Search | Action::SearchSlash => self.open_search(ctx),
             Action::Undo => self.undo_redo(true),
             Action::Redo => self.undo_redo(false),
@@ -5830,9 +5823,6 @@ impl App {
     fn apply_settings(&mut self) {
         let s = &self.settings;
         self.view.speed = s.scroll_speed;
-        self.view.scroll_tau = s.scroll_smoothing_ms as f64 / 1000.0;
-        self.view.zoom_tau = s.zoom_smoothing_ms as f64 / 1000.0;
-        self.view.stages = s.smoothing_stages;
         DEBUG.store(s.debug, Ordering::Relaxed);
         let mode = self.sync_mode();
         if let Some(shown) = self.open.as_mut() {
@@ -6292,16 +6282,13 @@ impl App {
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         let s = &self.settings;
         format!(
-            "OneCoat {} input log; session={session} desktop={desktop} wayland={} pinch={} ppp={:.2}\nscroll_speed={} scroll_smoothing={}ms zoom_smoothing={}ms stages={} ignore_scroll_while_pinching={}\nlines: seconds since start, then the event; wheel dx/dy in egui's direction (content moves by it); view offsets in points; \"button\" lines are clicks and the taps the system turns into clicks (no button line: the tap never reached OneCoat), \"page:\" lines how the page read them",
+            "OneCoat {} input log; session={session} desktop={desktop} wayland={} pinch={} ppp={:.2}\nscroll_speed={} touchpad_zoom={}\nlines: seconds since start, then the event; wheel dx/dy in egui's direction (content moves by it); view offsets in points; \"button\" lines are clicks and the taps the system turns into clicks (no button line: the tap never reached OneCoat), \"page:\" lines how the page read them",
             env!("CARGO_PKG_VERSION"),
             std::env::var_os("WAYLAND_DISPLAY").is_some(),
             if self.pinch.is_some() { "listening" } else { "unavailable" },
             ctx.pixels_per_point(),
             s.scroll_speed,
-            s.scroll_smoothing_ms,
-            s.zoom_smoothing_ms,
-            s.smoothing_stages,
-            s.ignore_scroll_while_pinching,
+            s.touchpad_zoom,
         )
     }
 

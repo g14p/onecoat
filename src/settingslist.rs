@@ -222,7 +222,7 @@ pub enum Toggle {
     Subnotes,
     UsageMetrics,
     Debug,
-    IgnoreScrollWhilePinching,
+    TouchpadZoom,
     TapDragDraw,
 }
 
@@ -238,7 +238,7 @@ impl Toggle {
         Toggle::Subnotes,
         Toggle::UsageMetrics,
         Toggle::Debug,
-        Toggle::IgnoreScrollWhilePinching,
+        Toggle::TouchpadZoom,
     ];
 }
 
@@ -254,7 +254,7 @@ pub fn toggle_mut(s: &mut Settings, t: Toggle) -> &mut bool {
         Toggle::Subnotes => &mut s.subnotes,
         Toggle::UsageMetrics => &mut s.usage_metrics,
         Toggle::Debug => &mut s.debug,
-        Toggle::IgnoreScrollWhilePinching => &mut s.ignore_scroll_while_pinching,
+        Toggle::TouchpadZoom => &mut s.touchpad_zoom,
         Toggle::TapDragDraw => &mut s.tap_drag_draw,
     }
 }
@@ -269,9 +269,6 @@ pub enum Item {
     /// The notes list's width (INTENTIONS 94).
     NotesWidth,
     ScrollSpeed,
-    ScrollSmoothing,
-    ZoomSmoothing,
-    SmoothingStages,
     Shortcut(Action),
     /// A key that cannot be changed ([Fixed]).
     Fixed(Fixed),
@@ -299,7 +296,7 @@ impl Item {
         for t in Topic::ALL {
             let (settings, shortcuts): (Vec<Item>, Vec<Item>) = match t {
                 Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], vec![]),
-                Topic::Moving => (vec![Item::ScrollSpeed], vec![]),
+                Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::TouchpadZoom)], vec![]),
                 Topic::Tools => (vec![Item::Toggle(Toggle::TapDragDraw), Item::Toggle(Toggle::GpuStrokes)], vec![]),
                 Topic::Notes => (vec![Item::NewNoteKind, Item::NotesWidth, Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes)], vec![]),
                 Topic::App => (vec![Item::Language, Item::Toggle(Toggle::UsageMetrics)], vec![]),
@@ -332,7 +329,7 @@ impl Item {
                     .concat(),
                 ),
                 Topic::Debug => (
-                    vec![Item::Toggle(Toggle::Debug), Item::ScrollSmoothing, Item::ZoomSmoothing, Item::SmoothingStages, Item::Toggle(Toggle::IgnoreScrollWhilePinching)],
+                    vec![Item::Toggle(Toggle::Debug)],
                     vec![],
                 ),
             };
@@ -345,13 +342,13 @@ impl Item {
     pub fn topic(self) -> Topic {
         match self {
             Item::Toggle(Toggle::SmartSync) => Topic::Saving,
-            Item::ScrollSpeed => Topic::Moving,
+            Item::ScrollSpeed | Item::Toggle(Toggle::TouchpadZoom) => Topic::Moving,
             Item::Toggle(Toggle::VimPaging) => Topic::Paging,
             Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) => Topic::Tools,
             Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing) => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
-            Item::Toggle(Toggle::Debug | Toggle::IgnoreScrollWhilePinching) | Item::ScrollSmoothing | Item::ZoomSmoothing | Item::SmoothingStages => Topic::Debug,
+            Item::Toggle(Toggle::Debug) => Topic::Debug,
             Item::Shortcut(a) => Topic::of_scope(a.scope()),
             Item::Fixed(f) => Topic::of_scope(f.scope()),
         }
@@ -359,7 +356,7 @@ impl Item {
 
     /// Shown in the settings window only in debug mode (or when searched for).
     pub fn debug_only(self) -> bool {
-        matches!(self, Item::ScrollSmoothing | Item::ZoomSmoothing | Item::SmoothingStages | Item::Toggle(Toggle::IgnoreScrollWhilePinching))
+        false
     }
 
     pub fn label(self, de: bool) -> String {
@@ -375,14 +372,11 @@ impl Item {
             Item::Toggle(Toggle::Subnotes) => t("Subnotes", "Unterseiten"),
             Item::Toggle(Toggle::UsageMetrics) => t("Usage metrics", "Nutzungsstatistik"),
             Item::Toggle(Toggle::Debug) => t("Debug mode", "Debug-Modus"),
-            Item::Toggle(Toggle::IgnoreScrollWhilePinching) => t("Ignore touchpad scrolling during a pinch", "Touchpad-Scrollen beim Zoomen mit zwei Fingern ignorieren"),
+            Item::Toggle(Toggle::TouchpadZoom) => t("Zoom with the touchpad", "Mit dem Touchpad zoomen"),
             Item::Language => t("Language", "Sprache"),
             Item::NewNoteKind => t("New notes are", "Neue Notizen sind"),
             Item::NotesWidth => t("Width of the notes list", "Breite der Notizliste"),
             Item::ScrollSpeed => t("Scroll speed", "Scrollgeschwindigkeit"),
-            Item::ScrollSmoothing => t("Scroll smoothing", "Scroll-Glättung"),
-            Item::ZoomSmoothing => t("Zoom smoothing", "Zoom-Glättung"),
-            Item::SmoothingStages => t("Filter stages", "Filterstufen"),
             Item::Shortcut(a) => t(a.label(), a.label_de()),
             Item::Fixed(f) => f.label(de).to_string(),
         }
@@ -400,15 +394,12 @@ impl Item {
             Item::Toggle(Toggle::NoteOrder) => "Drag a note up or down the list. Off: the notes are listed as they were made, oldest first. The order is kept in .onecoat/note-display-order.json at the top of the vault, never in the notes.",
             Item::Toggle(Toggle::Subnotes) => "Tab (or right-click → Make subnote) puts the picked notes under the note above them, Shift+Tab takes them back out; the triangle before a note folds its subnotes away. Kept in the same file as the order.",
             Item::Toggle(Toggle::UsageMetrics) => "Count how often each OneCoat feature is used (bold, full screen, new note …) and on which day last: no keys, no mouse positions, no names of notes, no text. Kept on this computer only (metrics.json beside settings.json); in debug mode the settings show it as a chart and export it. Helps find features few use. The Rentner's reminders of learnt shortcuts need it.",
-            Item::Toggle(Toggle::Debug) => "Show status messages, log input and frame times on the terminal, and tune the touchpad smoothing.",
-            Item::Toggle(Toggle::IgnoreScrollWhilePinching) => "Touchpads often report some scrolling along with a pinch; with this on it does not move the page.",
+            Item::Toggle(Toggle::Debug) => "Show status messages, and log input and frame times on the terminal.",
+            Item::Toggle(Toggle::TouchpadZoom) => "Pinch or Ctrl with two fingers zooms. Off: the touchpad only scrolls; zoom with Ctrl+wheel or Ctrl+Plus/Minus.",
             Item::Language => "The language of the date under a note's name and of OneCoat's messages.",
             Item::NotesWidth => "How wide the list of notes is, in inches. Dragging its right edge changes it too; nothing else does.",
             Item::NewNoteKind => "What \"+ Add note\", Ctrl+N and A or % in the notes list make: an A4 page landscape or upright, or an infinite canvas. The others stay in the button's right-click menu.",
             Item::ScrollSpeed => "How far the wheel and the touchpad scroll the page.",
-            Item::ScrollSmoothing => "Low-pass filter for touchpad scrolling: a longer time smooths more but lags more; 0 turns it off.",
-            Item::ZoomSmoothing => "Low-pass filter for pinch zoom: a longer time smooths more but lags more; 0 turns it off.",
-            Item::SmoothingStages => "How many low-pass filters run one after another.",
             Item::Shortcut(_) => "Click the shortcut, then press the new keys (Esc keeps the old one). A key another action had moves over to it.",
             Item::Fixed(_) => "A fixed key: it cannot be changed here.",
         }
