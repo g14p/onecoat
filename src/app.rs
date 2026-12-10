@@ -427,6 +427,8 @@ pub struct App {
     open_colors: bool,
     /// The colour menu's popup and its tool, as last drawn (its keys work while it is open).
     colors_popup: Option<(egui::Id, Kind)>,
+    /// A colour and a width typed in the open colour menu (the highlighter's waits for both).
+    color_typed: (bool, bool),
     /// A PDF export under way: its news (INTENTIONS 96).
     exporting: Option<std::sync::mpsc::Receiver<ExportNews>>,
     /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
@@ -807,6 +809,7 @@ impl App {
             icon_tex: HashMap::new(),
             open_colors: false,
             colors_popup: None,
+            color_typed: (false, false),
             exporting: None,
             icon_svgs: {
                 // Missing icons are written into the icon folder; what is there stays.
@@ -5454,6 +5457,7 @@ impl App {
     fn color_keys(&mut self, ctx: &egui::Context) {
         let Some((id, kind)) = self.colors_popup else { return };
         if !egui::Popup::is_id_open(ctx, id) || self.tool != Tool::Draw(kind) {
+            self.color_typed = (false, false);
             return;
         }
         let mut steps = vec![];
@@ -5478,11 +5482,18 @@ impl App {
         for s in steps {
             let b = &mut self.brushes[kind as usize];
             match s {
-                crate::colorkeys::Step::Color(c) => b.rgba = [c[0], c[1], c[2], 255],
+                crate::colorkeys::Step::Color(c) => {
+                    b.rgba = [c[0], c[1], c[2], 255];
+                    self.color_typed.0 = true;
+                }
                 crate::colorkeys::Step::Width(w) => {
                     b.width = w;
-                    egui::Popup::close_id(ctx, id);
+                    self.color_typed.1 = true;
                 }
+            }
+            if crate::colorkeys::closes(kind, self.color_typed.0, self.color_typed.1) {
+                egui::Popup::close_id(ctx, id);
+                self.color_typed = (false, false);
             }
             self.count("color_keys", false);
         }
@@ -5501,9 +5512,9 @@ impl App {
         ui.painter().text(rect.left_center() + Vec2::new(26.0, 0.0), egui::Align2::LEFT_CENTER, format!("{}", b.width), FontId::proportional(13.0), Color32::from_gray(40));
         let c = self.settings.binding(Action::Colors).label();
         let resp = resp.on_hover_text(if self.settings.language == crate::when::Language::German {
-            format!("Farbe und Stärke ({c}). Im Menü: Ziffer = Stärke, Buchstabe = Farbe (R rot, G grün, Y gelb, O orange, B schwarz, W weiß), z. B. {c} R 3")
+            format!("Farbe und Stärke ({c}). Im Menü: Ziffer = Stärke, Buchstabe = Farbe (R rot, G grün, Y gelb, O orange, B schwarz, W weiß), z. B. {c} R 3; der Textmarker in Zehnern, Stärke zuerst: {c} 1 R = 10 in Rot")
         } else {
-            format!("Colour and width ({c}). In the menu: a digit = width, a letter = colour (R red, G green, Y yellow, O orange, B black, W white), e.g. {c} R 3")
+            format!("Colour and width ({c}). In the menu: a digit = width, a letter = colour (R red, G green, Y yellow, O orange, B black, W white), e.g. {c} R 3; the highlighter in tens, size first: {c} 1 R = 10 in red")
         });
         self.colors_popup = Some((egui::Popup::default_response_id(&resp), kind));
         let note_colors = if kind == Kind::Pen { self.open.as_ref().map(|s| crate::draw::note_colors(&s.note)).unwrap_or_default() } else { vec![] };

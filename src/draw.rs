@@ -60,6 +60,7 @@ pub const HIGHLIGHTER_COLORS: &[Swatch] = &[
     ([0xff, 0x66, 0xff], "Pink", "Pink"),
     ([0xff, 0xa5, 0x00], "Orange", "Orange"),
     ([0x60, 0xa0, 0xff], "Blue", "Blau"),
+    ([0xff, 0x30, 0x30], "Red", "Rot"),
 ];
 
 /// The pencil's leads: greys only, or it would not be pencil.

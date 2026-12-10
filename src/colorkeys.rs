@@ -2,6 +2,9 @@
 //! colour button) a letter picks a colour and a digit the width, which also closes the menu:
 //! C5 = width 5, CR3 = red at width 3, CG = green, CY = yellow, CO = orange, CB = black,
 //! CW = white. The swatches' tooltips show the letters.
+//!
+//! The highlighter counts in tens and takes the size first (INTENTIONS 113): C1R = width 10 in
+//! red, C2G = width 20 in green; its menu closes once it has both, in either order.
 
 use crate::draw::Kind;
 
@@ -28,11 +31,18 @@ const LETTERS: &[(char, &[&str])] = &[
 /// colour this tool does not have).
 pub fn press(kind: Kind, ch: char) -> Option<Step> {
     if let Some(d) = ch.to_digit(10) {
-        return (d > 0).then_some(Step::Width(d as f64));
+        let tens = if kind == Kind::Highlighter { 10.0 } else { 1.0 };
+        return (d > 0).then_some(Step::Width(d as f64 * tens));
     }
     let ch = ch.to_ascii_lowercase();
     let (_, names) = LETTERS.iter().find(|(l, _)| *l == ch)?;
     names.iter().find_map(|n| kind.colors().iter().find(|(_, en, _)| en == n)).map(|(c, _, _)| Step::Color(*c))
+}
+
+/// Whether the menu closes, given that a colour and a width have been typed in it: the
+/// highlighter's needs both, the others close on a width.
+pub fn closes(kind: Kind, color: bool, width: bool) -> bool {
+    if kind == Kind::Highlighter { color && width } else { width }
 }
 
 /// The letter (upper case) that picks colour [rgb] of [kind], for the swatch's tooltip.

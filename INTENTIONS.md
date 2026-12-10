@@ -2355,3 +2355,15 @@ the direction, not current work.
   from the last frame's clock (after an idle they jumped); `View::set_clock` fixes it. Under
   xdotool (XTest) winit reports one wheel click twice (press and release); real wheels go
   through XInput valuators and give one notch.
+
+## 113. Highlighter colour menu keys: size in tens first, then the colour (Dec 10)
+- **Request**: "for the highlighter color menu btw shortcuts should work in a way that c1r does
+  the highlighter in pensize 10 in a low opacity red. and c2g in pensize 20 low opacity green
+  etc."
+- **Decided**: in the highlighter's colour menu a digit is the width in tens (1 = 10 … 9 = 90)
+  and the menu stays open until it also has a colour; the letter may come first too (C Y 4 =
+  yellow, 40). "Low opacity" is the highlighter's own 35 % strength (`HIGHLIGHTER_ALPHA`). The
+  highlighter had no red: red (#ff3030) is added to its colours. Pen and pencil keep C R 3
+  (digit = width, closes the menu).
+- **Change (awaiting the owner's test)**: `src/colorkeys.rs` (`closes`, tens for the
+  highlighter), `tests/colorkeys.rs`.

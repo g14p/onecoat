@@ -4,6 +4,10 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.36.0
+- Highlighter keys: C 1 R is width 10 in red, C 2 G width 20 in green; the highlighter has a red now.
+  de: Textmarker-Tasten: C 1 R ist Stärke 10 in Rot, C 2 G Stärke 20 in Grün; der Textmarker hat jetzt ein Rot.
+
 ## 0.35.0
 - Two notes side by side: v in the notes pane, or right-click a note, Split vertical left. Ctrl+W h and l move between them.
   de: Zwei Notizen nebeneinander: v im Notizbereich oder Rechtsklick auf eine Notiz, Links daneben öffnen. Strg+W h und l wechseln zwischen ihnen.
