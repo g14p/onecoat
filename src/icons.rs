@@ -160,7 +160,7 @@ const PEN: &str = r##"
 /// bare wood with the scalloped edge sharpening leaves, and the lead in its colour.
 const PENCIL: &str = r##"
   <path d="M6 2h12v9H6z" fill="#ff00ff" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
-  <path d="M10 2.7v7.8M14 2.7v7.8" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.9"/>
+  <path d="M10 2.7v1.6M14 2.7v1.6M10 8.9v1.6M14 8.9v1.6" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.9"/>
   <path d="M6 11q1 1.3 2 0q1 1.3 2 0q1 1.3 2 0q1 1.3 2 0q1 1.3 2 0q1 1.3 2 0L13.3 19h-2.6z" fill="#efcf9f" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
   <path d="M10.7 19h2.6L12 22.4z" fill="#ff00ff" stroke="currentColor" stroke-width="0.9" stroke-linejoin="round"/>
 "##;

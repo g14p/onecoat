@@ -2381,3 +2381,10 @@ the direction, not current work.
 - **Change (awaiting the owner's test)**: `pen_button` in `src/app.rs`. Then: "then pen tools and
   stroke should though not get out of bounds": resting pens sit 5 pt higher and the one in use
   sinks 6 pt, so pen and stroke stay inside the ribbon (clipped to it).
+
+## 115. The pencil icon shows its lead's grade (Dec 10)
+- **Request**: "also make sure that the pencil icon has on it the B HB or 4H sing when the User
+  changes color of pencil like following:" (the example image did not arrive).
+- **Change (awaiting the owner's test)**: the grade from the lead's name (6B, HB, 2H, 4H) is
+  written across the pencil's body in the toolbar; the two white edge lines are shortened so it
+  reads. `pencil_grade` in `src/app.rs`.

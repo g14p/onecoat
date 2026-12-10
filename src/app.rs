@@ -2102,6 +2102,14 @@ impl App {
         } else {
             self.draw_icon(ui, at, icon, line, ink, enabled);
         }
+        // The pencil wears its lead's grade on its body (6B, HB, 2H, 4H), as real pencils do.
+        if icon == Icon::Pencil {
+            if let Some(grade) = pencil_grade([ink.r(), ink.g(), ink.b()]) {
+                let c = at.min + Vec2::new(12.0, 6.6) * (PEN_H / 24.0);
+                let text = if ink.r() > 0x80 { Color32::from_gray(30) } else { Color32::WHITE };
+                ui.painter().text(c, egui::Align2::CENTER_CENTER, grade, FontId::proportional(11.0), text);
+            }
+        }
         resp.on_hover_text(tip)
     }
 
@@ -4914,6 +4922,13 @@ fn ribbon_tab(ui: &mut egui::Ui, name: &str, on: bool) -> egui::Response {
 const RIBBON_H: f32 = 64.0;
 const PEN_W: f32 = 38.0;
 const PEN_H: f32 = 54.0;
+
+/// The grade of the pencil lead drawn in [rgb] ("HB" from "Medium (HB)"), if it is one.
+fn pencil_grade(rgb: [u8; 3]) -> Option<&'static str> {
+    let (_, name, _) = crate::draw::PENCIL_COLORS.iter().find(|(c, _, _)| *c == rgb)?;
+    let (_, rest) = name.split_once('(')?;
+    rest.strip_suffix(')')
+}
 /// Room before the pens, and how far the pen in use sinks (points, about 3 mm).
 const PEN_GAP: f32 = 14.0;
 const PEN_DOWN: f32 = 6.0;
