@@ -2378,4 +2378,6 @@ the direction, not current work.
   ribbon's edge) with no box behind it, and a short curl leaves its tip in its colour (the
   highlighter: a short broad translucent band from its chisel). Body band, lead/tip and the curl
   all take the chosen colour.
-- **Change (awaiting the owner's test)**: `pen_button` in `src/app.rs`.
+- **Change (awaiting the owner's test)**: `pen_button` in `src/app.rs`. Then: "then pen tools and
+  stroke should though not get out of bounds": resting pens sit 5 pt higher and the one in use
+  sinks 6 pt, so pen and stroke stay inside the ribbon (clipped to it).

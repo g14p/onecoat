@@ -2086,11 +2086,11 @@ impl App {
         let line = if on { Color32::from_rgb(0x4b, 0x10, 0x6c) } else { Color32::from_gray(60) };
         // The SVG is square with the pen upright in its middle third: a square as tall as the button.
         // The pen in use is lowered onto the page and has just drawn a short stroke (the owner's
-        // sketches, INTENTIONS 114); it is drawn above the panels so the ribbon edge does not cut it.
-        let at = Rect::from_center_size(rect.center() + Vec2::new(0.0, if on { PEN_DOWN } else { 0.0 }), Vec2::splat(PEN_H));
+        // sketches, INTENTIONS 114); it stays inside the ribbon.
+        // Resting pens sit higher, so the one in use sinks and its stroke stays inside the ribbon.
+        let at = Rect::from_center_size(rect.center() + Vec2::new(0.0, if on { PEN_DOWN - PEN_LIFT } else { -PEN_LIFT }), Vec2::splat(PEN_H));
         if on {
-            let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("pen_down"));
-            let painter = ui.ctx().layer_painter(layer);
+            let painter = ui.painter().clone();
             let u = |x: f32, y: f32| at.min + Vec2::new(x, y) * (PEN_H / 24.0);
             let (pts, width, color) = match icon {
                 Icon::Highlighter => ([u(-2.5, 21.4), u(1.0, 21.0), u(4.0, 21.3), u(7.5, 21.0)], 7.0, ink.gamma_multiply(0.7)),
@@ -4916,7 +4916,8 @@ const PEN_W: f32 = 38.0;
 const PEN_H: f32 = 54.0;
 /// Room before the pens, and how far the pen in use sinks (points, about 3 mm).
 const PEN_GAP: f32 = 14.0;
-const PEN_DOWN: f32 = 11.0;
+const PEN_DOWN: f32 = 6.0;
+const PEN_LIFT: f32 = 5.0;
 
 fn ribbon_gap(ui: &mut egui::Ui) {
     ui.add_space(5.0);
