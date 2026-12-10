@@ -455,3 +455,19 @@ fn flow_typing_joins_into_one_undo_step_and_is_saved_with_the_note() {
     s.edit_flow(flow("abc"), true).unwrap();
     assert_eq!(s.can_undo(), steps);
 }
+
+/// Ink moved with the text is in the same undo step as the text change (INTENTIONS 122).
+#[test]
+fn ink_moved_with_the_text_undoes_with_it() {
+    use std::sync::Arc;
+    let (mut s, _store) = session();
+    let flow = |t: &str| Some(Arc::new(t.as_bytes().to_vec()));
+    s.edit(vec![Op::Add { page: 1, at: 1, item: stroke(5.0, 5.0, RED) }]).unwrap();
+    let old = s.doc().items(1)[1].clone();
+    let new = onecoat_viewer::doc::translated(&old, 0.0, 29.0);
+    s.edit_flow_with(flow("a\nb"), true, vec![Op::Replace { page: 1, at: 1, old: old.clone(), new: new.clone() }]).unwrap();
+    assert_eq!(s.doc().items(1)[1], new);
+    assert!(s.undo());
+    assert_eq!(s.doc().items(1)[1], old, "the stroke is back");
+    assert_eq!(s.doc().asset("flow.xml"), None, "and the text too, in one step");
+}

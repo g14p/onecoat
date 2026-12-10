@@ -306,3 +306,12 @@ fn digits_before_a_key_make_its_count() {
     }
     assert_eq!(c.take(), Some(9999), "kept sane");
 }
+
+/// Ink follows the typed text unless switched off, and the choice is kept (INTENTIONS 122).
+#[test]
+fn ink_follows_text_by_default_and_is_kept() {
+    assert!(Settings::default().ink_follows_text);
+    let mut s = Settings::default();
+    s.ink_follows_text = false;
+    assert!(!Settings::from_json(&s.to_json()).ink_follows_text);
+}

@@ -6593,7 +6593,16 @@ impl App {
         }
         let bytes = if t.flow.is_empty() { None } else { Some(Arc::new(crate::flow::write(&t.flow))) };
         let join = self.flow_version == Some(shown.session.version()) && self.last_edit.is_some_and(|e| e.elapsed() < FLOW_JOIN);
-        match shown.session.edit_flow(bytes.clone(), join) {
+        // Ink on lines the edit moved moves with them, in the same undo step (INTENTIONS 122).
+        let moves = match (self.settings.ink_follows_text, shown.flow.clone(), shown.flow_text.clone()) {
+            (true, Some(old_frame), Some(old_flow)) => {
+                let new_frame = crate::flowview::layout_note(&t.flow, &shown.note, crate::flowview::shared_fonts());
+                crate::inkfollow::ops(shown.session.doc(), (&old_flow, &old_frame), (&t.flow, &new_frame))
+            }
+            _ => Vec::new(),
+        };
+        let moved = !moves.is_empty();
+        match shown.session.edit_flow_with(bytes.clone(), join, moves) {
             Ok(()) => {
                 // Only the flow changed: the rest of the note is not read again.
                 match bytes {
@@ -6601,6 +6610,12 @@ impl App {
                     None => shown.note.assets.remove(crate::flowview::ENTRY),
                 };
                 shown.set_flow(&t.flow);
+                if moved {
+                    // The ink moved too: its pages are drawn again.
+                    self.ink_gen += 1;
+                    let touched = shown.session.touched().to_vec();
+                    shown.reshape(Some(&touched), self.ink_gen);
+                }
                 self.flow_version = Some(shown.session.version());
                 self.save_at = Some(Instant::now() + SAVE_DELAY);
                 self.last_edit = Some(Instant::now());

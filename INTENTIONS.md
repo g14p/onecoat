@@ -2475,3 +2475,23 @@ the direction, not current work.
   wont lead to a weird displacement between highlighted text and highlight." Every line of flow
   text must sit exactly where xnotes lays it out (same line heights, breaks and positions), in
   both directions of sync; any layout difference to the phone is a bug.
+
+## 122. Ink on a line of typed text moves with the line (Dec 10)
+- **Request**: "What are the problems when making strokes that are touching flow text move along
+  with flowtext when it gets moved by insertion of newlines or so?" Then, of the options offered:
+  "i like the first option. Implement that!" (OneCoat moves the ink when an edit in OneCoat moves
+  its line; the moved ink is saved, so the phone shows it there too; no format change.)
+- **Change (awaiting the owner's test)**: when typing in OneCoat moves a line up or down on its
+  page (Enter, deleting lines, pasting), strokes and shapes on that line move with it, in the same
+  undo step. On a line means: not taller than 1.8 lines, its middle within the line, and most of
+  its width over the line's words (half a line height of room each side), as a circle round a
+  word, an underline or a highlight is. Ink beside the words (handwritten formulas), taller
+  drawings, ink on empty lines and ink on a line that moves to another page stay. Paragraphs are
+  matched between before and after by their text, so the edited one and those around it are told
+  apart. `src/inkfollow.rs`; Settings, Typing: "Ink follows the typed text" (on).
+- Then: "maybe make sure for this feature that only visible characters can drag strokes that
+  they are covered by. but not invisible characters like spaces and tabs page breaks .." A line's
+  words are its visible characters only: spaces, tabs, page breaks and other control characters
+  and zero-width characters carry no ink (`visible` in `src/inkfollow.rs`).
+- **Decided** (by me): edits on the phone do not move ink (xnotes is unchanged); a handwritten
+  letter lying right on a single typed letter counts as marking it.

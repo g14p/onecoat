@@ -245,6 +245,26 @@ impl Session {
         Ok(())
     }
 
+    /// Like [edit_flow], with [ops] (ink moved with the text, INTENTIONS 122) in the same undo
+    /// step. With no [ops] it is [edit_flow].
+    pub fn edit_flow_with(&mut self, new: Option<std::sync::Arc<Vec<u8>>>, join: bool, ops: Vec<Op>) -> Result<(), String> {
+        if ops.is_empty() {
+            return self.edit_flow(new, join);
+        }
+        let old = self.doc.asset(crate::flowview::ENTRY).cloned();
+        let mut step = Vec::with_capacity(ops.len() + 1);
+        if old != new {
+            step.push(Op::Flow { old, new });
+        }
+        step.extend(ops);
+        apply_all(&mut self.doc, &step).map_err(|m| m.to_string())?;
+        self.touch(&step);
+        self.undo.push(step);
+        self.redo.clear();
+        self.changed();
+        Ok(())
+    }
+
     fn changed(&mut self) {
         self.dirty = true;
         self.version += 1;

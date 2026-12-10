@@ -236,16 +236,18 @@ pub enum Toggle {
     Debug,
     TouchpadZoom,
     TapDragDraw,
+    InkFollowsText,
 }
 
 impl Toggle {
-    pub const ALL: [Toggle; 11] = [
+    pub const ALL: [Toggle; 12] = [
         Toggle::SmartSync,
         Toggle::VimPaging,
         Toggle::GpuStrokes,
         Toggle::TapDragDraw,
         Toggle::FormatWholePart,
         Toggle::VimEditing,
+        Toggle::InkFollowsText,
         Toggle::NoteOrder,
         Toggle::Subnotes,
         Toggle::UsageMetrics,
@@ -262,6 +264,7 @@ pub fn toggle_mut(s: &mut Settings, t: Toggle) -> &mut bool {
         Toggle::GpuStrokes => &mut s.gpu_strokes,
         Toggle::FormatWholePart => &mut s.format_whole_part,
         Toggle::VimEditing => &mut s.vim_editing,
+        Toggle::InkFollowsText => &mut s.ink_follows_text,
         Toggle::NoteOrder => &mut s.note_order,
         Toggle::Subnotes => &mut s.subnotes,
         Toggle::UsageMetrics => &mut s.usage_metrics,
@@ -333,7 +336,7 @@ impl Item {
                 ),
                 Topic::Lists => (vec![], fx(&[F::ListMove, F::ListOut, F::ListIn, F::ListRename, F::ListNew, F::ListAll, F::ListDelete, F::ListIndent, F::ListSplit, F::ListMarkSplit, F::ListMarkSelect, F::ListSelectRange])),
                 Topic::Typing => (
-                    vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
+                    vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing), Item::Toggle(Toggle::InkFollowsText)],
                     [
                         sc(&[A::Bold, A::Italic, A::Underline, A::Heading1, A::Heading2, A::Heading3, A::BulletList, A::NumberedList]),
                         fx(&[F::Indent, F::LineDelete, F::VimNormal, F::VimKeys]),
@@ -357,7 +360,7 @@ impl Item {
             Item::ScrollSpeed | Item::Toggle(Toggle::TouchpadZoom) => Topic::Moving,
             Item::Toggle(Toggle::VimPaging) => Topic::Paging,
             Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) => Topic::Tools,
-            Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing) => Topic::Typing,
+            Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing | Toggle::InkFollowsText) => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
             Item::Toggle(Toggle::Debug) => Topic::Debug,
@@ -380,6 +383,7 @@ impl Item {
             Item::Toggle(Toggle::GpuStrokes) => t("Use GPU for strokes", "Striche mit der Grafikkarte zeichnen"),
             Item::Toggle(Toggle::FormatWholePart) => t("Formatting shortcuts take the part of the line", "Formatierungs-Shortcuts nehmen den Teil der Zeile"),
             Item::Toggle(Toggle::VimEditing) => t("Vim keys while typing", "Vim-Tasten beim Schreiben"),
+            Item::Toggle(Toggle::InkFollowsText) => t("Ink follows the typed text", "Tinte folgt dem getippten Text"),
             Item::Toggle(Toggle::NoteOrder) => t("Sort notes by dragging", "Notizen durch Ziehen sortieren"),
             Item::Toggle(Toggle::Subnotes) => t("Subnotes", "Unterseiten"),
             Item::Toggle(Toggle::UsageMetrics) => t("Usage metrics", "Nutzungsstatistik"),
@@ -402,6 +406,7 @@ impl Item {
             Item::Toggle(Toggle::TapDragDraw) => "Tap the touchpad, then move a finger on it within half a second: the pen draws without a click held down (tap-tap-drag). The stroke ends when the finger rests for a moment, at the next tap, or at a click. A tap with no move after it leaves a dot. Taps reach OneCoat only with tap-to-click on in the system's touchpad settings.",
             Item::Toggle(Toggle::GpuStrokes) => "Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.",
             Item::Toggle(Toggle::FormatWholePart) => "Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.",
+            Item::Toggle(Toggle::InkFollowsText) => "When typing in OneCoat moves a line up or down (Enter, deleting lines), circles, underlines and highlights drawn on that line move with it, in the same undo step. Larger drawings and ink between lines stay. Edits on the phone do not move ink.",
             Item::Toggle(Toggle::VimEditing) => "In the text and in text boxes, Escape goes to normal mode: h j k l move the caret, commands like 5jdd, dw, ciw, yy and p work, v and V select; i, a or o write on, u undoes, Escape again stops typing.",
             Item::Toggle(Toggle::NoteOrder) => "Drag a note up or down the list. Off: the notes are listed as they were made, oldest first. The order is kept in .onecoat/note-display-order.json at the top of the vault, never in the notes.",
             Item::Toggle(Toggle::Subnotes) => "Tab (or right-click → Make subnote) puts the picked notes under the note above them, Shift+Tab takes them back out; the triangle before a note folds its subnotes away. Kept in the same file as the order.",
