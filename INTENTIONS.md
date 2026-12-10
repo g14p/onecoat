@@ -2385,6 +2385,9 @@ the direction, not current work.
 ## 115. The pencil icon shows its lead's grade (Dec 10)
 - **Request**: "also make sure that the pencil icon has on it the B HB or 4H sing when the User
   changes color of pencil like following:" (the example image did not arrive).
+- Then the owner's picture of a dark pencil with "4H" in white between its two edge lines,
+  turned a quarter, and: "the text should be 90 deg rotated like i showed"; the picture was
+  "blurred accidentally".
 - **Change (awaiting the owner's test)**: the grade from the lead's name (6B, HB, 2H, 4H) is
-  written across the pencil's body in the toolbar; the two white edge lines are shortened so it
-  reads. `pencil_grade` in `src/app.rs`.
+  written small and white between the pencil body's two edge lines, along the pencil, reading
+  upwards (as in the picture). `pencil_grade` in `src/app.rs`.

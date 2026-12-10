@@ -2105,9 +2105,14 @@ impl App {
         // The pencil wears its lead's grade on its body (6B, HB, 2H, 4H), as real pencils do.
         if icon == Icon::Pencil {
             if let Some(grade) = pencil_grade([ink.r(), ink.g(), ink.b()]) {
-                let c = at.min + Vec2::new(12.0, 6.6) * (PEN_H / 24.0);
-                let text = if ink.r() > 0x80 { Color32::from_gray(30) } else { Color32::WHITE };
-                ui.painter().text(c, egui::Align2::CENTER_CENTER, grade, FontId::proportional(11.0), text);
+                let c = at.min + Vec2::new(12.0, 6.7) * (PEN_H / 24.0);
+                // Small and white between the two edge lines, along the pencil (reading upwards), as
+                // printed on a real pencil.
+                let galley = ui.painter().layout_no_wrap(grade.to_string(), FontId::proportional(9.0), Color32::WHITE);
+                let size = galley.size();
+                // Rotated a quarter turn back: the galley's top left goes to the bottom left of the text.
+                let pos = c + Vec2::new(-size.y / 2.0, size.x / 2.0);
+                ui.painter().add(egui::epaint::TextShape::new(pos, galley, Color32::WHITE).with_angle(-std::f32::consts::FRAC_PI_2));
             }
         }
         resp.on_hover_text(tip)
