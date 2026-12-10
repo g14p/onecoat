@@ -265,3 +265,16 @@ pub fn erased(items: &[Item], values: &[Value], from: P, to: P, radius: f64) -> 
         .map(|(i, _)| i)
         .collect()
 }
+
+/// Shift- or Ctrl-click on an item (INTENTIONS 109): [group] (the item and its group) joins the
+/// selection [sel], or leaves it when it is in it. In page order, without repeats.
+pub fn toggled(sel: &[usize], group: &[usize]) -> Vec<usize> {
+    let mut out: Vec<usize> = if group.iter().any(|i| sel.contains(i)) {
+        sel.iter().copied().filter(|i| !group.contains(i)).collect()
+    } else {
+        sel.iter().chain(group).copied().collect()
+    };
+    out.sort_unstable();
+    out.dedup();
+    out
+}

@@ -2252,3 +2252,15 @@ the direction, not current work.
   drawn 54 points high in the colour it draws in. The other buttons stay as they were, centred
   in the row. The icons are SVG files drawn at the size and screen density they are shown at, so
   they are as sharp large as small (`tests/icons.rs`).
+
+## 109. Shift or Ctrl click adds to the selection and takes out of it (Dec 10)
+
+- **Request** (Dec 10): "when selecting images per click i would like that i can use Shift or
+  ctrl to click and add other images to selection", then "also removing an image from selection
+  should work with shift or ctrl".
+- **Change (awaiting the owner's test)**: with the Hand or Lasso tool, Shift+click or Ctrl+click
+  on an item adds it (with its group) to the selection, or takes it out when it is in it already;
+  taking out the last one leaves nothing selected. It works for every item a click can select
+  (pictures, strokes, text boxes), not only pictures. A Shift/Ctrl click beside every item keeps
+  the selection; a plain click selects only the item clicked, as before. An item on another page
+  starts a new selection there (a selection is on one page). Tests: `tests/select.rs`.

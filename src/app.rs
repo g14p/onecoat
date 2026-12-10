@@ -406,6 +406,8 @@ pub struct App {
     flow_drop: Option<(usize, crate::flowlayout::Rect)>,
     /// Shift was held for the click being handled (it extends the flow's selection).
     click_shift: bool,
+    /// Ctrl (or Cmd) held at the last click on the page.
+    click_ctrl: bool,
     /// The phone's font files registered with egui for the flow text.
     flow_faces: crate::flowdraw::FlowFaces,
 
@@ -789,6 +791,7 @@ impl App {
             flow_moving: false,
             flow_drop: None,
             click_shift: false,
+            click_ctrl: false,
             pinch: {
                 let c = cc.egui_ctx.clone();
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
@@ -5081,6 +5084,7 @@ impl App {
             self.right_click(p);
         }
         self.click_shift = ui.input(|i| i.modifiers.shift);
+        self.click_ctrl = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
         if let Some(p) = pos.filter(|_| !self.tap_draw_on()) {
             if resp.triple_clicked() {
                 self.click(p, 3);
@@ -5532,8 +5536,17 @@ impl App {
             (_, Some(i)) => {
                 let mut items = vec![i];
                 crate::select::with_groups(values, &mut items);
-                self.sel = Some(Selection { page, items });
+                // Shift or Ctrl: into the selection, or out of it (INTENTIONS 109).
+                let more = self.click_shift || self.click_ctrl;
+                self.sel = match self.sel.take() {
+                    Some(s) if more && s.page == page => {
+                        let items = crate::select::toggled(&s.items, &items);
+                        (!items.is_empty()).then_some(Selection { page, items })
+                    }
+                    _ => Some(Selection { page, items }),
+                };
             }
+            (_, None) if self.click_shift || self.click_ctrl => {} // a slip beside an item keeps the selection
             (_, None) => self.sel = None,
         }
     }

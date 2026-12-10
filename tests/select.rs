@@ -160,3 +160,16 @@ fn the_eraser_does_not_empty_a_filled_shape_it_touches_inside() {
     assert!(erased(items, d.items(0), [300.0, 300.0], [300.0, 300.0], 12.0).is_empty(), "inside, away from the outline");
     assert_eq!(erased(items, d.items(0), [100.0, 300.0], [100.0, 300.0], 12.0), vec![0], "on the outline");
 }
+
+#[test]
+fn shift_or_ctrl_click_adds_an_item_or_takes_it_out() {
+    use onecoat_viewer::select::toggled;
+    assert_eq!(toggled(&[2], &[5]), vec![2, 5], "added");
+    assert_eq!(toggled(&[2, 5], &[5]), vec![2], "taken out");
+    assert_eq!(toggled(&[2, 5], &[2]), vec![5]);
+    assert_eq!(toggled(&[5], &[5]), Vec::<usize>::new(), "the last one out: nothing selected");
+    // A group goes in and out whole.
+    assert_eq!(toggled(&[1], &[3, 4]), vec![1, 3, 4]);
+    assert_eq!(toggled(&[1, 3, 4], &[3, 4]), vec![1]);
+    assert_eq!(toggled(&[7, 1], &[4]), vec![1, 4, 7], "kept in page order");
+}

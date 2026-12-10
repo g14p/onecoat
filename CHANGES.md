@@ -15,6 +15,8 @@ first; `tests/about.rs` fails while the running version has none.
   de: Das Eingabeprotokoll (Einstellungen, Debug) zeichnet auch Klicks, Touchpad-Tipper und Berührungen auf.
 - The pens in the toolbar are big, upright and side by side.
   de: Die Stifte in der Werkzeugleiste sind groß, aufrecht und nebeneinander.
+- Shift+click or Ctrl+click adds pictures and strokes to the selection, or takes them out.
+  de: Umschalt- oder Strg-Klick nimmt Bilder und Striche in die Auswahl auf oder heraus.
 - Ctrl+ and Ctrl− only zoom: the page no longer jumps away and back first.
   de: Strg+ und Strg− zoomen nur noch: die Seite springt nicht mehr erst weg und zurück.
 
