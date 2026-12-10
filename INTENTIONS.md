@@ -2391,3 +2391,11 @@ the direction, not current work.
 - **Change (awaiting the owner's test)**: the grade from the lead's name (6B, HB, 2H, 4H) is
   written small and white between the pencil body's two edge lines, along the pencil, reading
   upwards (as in the picture). `pencil_grade` in `src/app.rs`.
+
+## 116. A more three-dimensional pencil (Dec 10)
+- **Request**: "can you make the pencil more 3d?"
+- **Change (awaiting the owner's test)**: the pencil icon is lit from the left: a lighter left
+  face, a shadowed right face and a sheen on the middle one; the sharpened wood is lighter on
+  the left and darker on the right; the lead has a small highlight. All shading is white or
+  black over the lead's colour, so every grade keeps it. `PENCIL` in `src/icons.rs` and
+  `icons/pencil.svg` (the app reads that file before its built-in drawing).
