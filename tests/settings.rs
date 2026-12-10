@@ -251,3 +251,29 @@ fn drawing_after_a_tap_is_off_by_default_and_kept() {
     let back = onecoat_viewer::settings::Settings::from_json(&on.to_json());
     assert!(back.tap_drag_draw);
 }
+
+#[test]
+fn g_and_shift_g_go_to_the_first_and_last_page_only_with_vim_paging() {
+    let mut s = Settings::default();
+    s.vim_paging = true;
+    assert_eq!(s.action_for(Key::G, Modifiers::NONE), Some(Action::FirstPage));
+    assert_eq!(s.action_for(Key::G, Modifiers::SHIFT), Some(Action::LastPage));
+    assert!(Action::FirstPage.is_vim() && Action::LastPage.is_vim());
+    s.vim_paging = false;
+    assert_eq!(s.action_for(Key::G, Modifiers::NONE), None);
+    assert_eq!(s.action_for(Key::G, Modifiers::SHIFT), None);
+}
+
+#[test]
+fn gg_needs_g_twice_in_a_row() {
+    use onecoat_viewer::settings::PressedTwice;
+    let mut t = PressedTwice::default();
+    assert!(!t.press(true), "one g only waits");
+    assert!(t.press(true), "the second g goes");
+    assert!(!t.press(true), "a third starts over");
+    assert!(t.press(true));
+    t.press(true);
+    assert!(!t.press(false), "another key between");
+    assert!(!t.press(true));
+    assert!(t.press(true));
+}

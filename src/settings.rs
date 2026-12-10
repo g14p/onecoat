@@ -20,6 +20,8 @@ pub enum Action {
     ScrollDown,
     ScrollUp,
     ScrollRight,
+    FirstPage,
+    LastPage,
     Search,
     SearchSlash,
     Undo,
@@ -54,7 +56,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 37] = [
+    pub const ALL: [Action; 39] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -64,6 +66,8 @@ impl Action {
         Action::ScrollDown,
         Action::ScrollUp,
         Action::ScrollRight,
+        Action::FirstPage,
+        Action::LastPage,
         Action::Search,
         Action::SearchSlash,
         Action::Undo,
@@ -114,6 +118,8 @@ impl Action {
             Action::ScrollDown => "scroll_down",
             Action::ScrollUp => "scroll_up",
             Action::ScrollRight => "scroll_right",
+            Action::FirstPage => "first_page",
+            Action::LastPage => "last_page",
             Action::Search => "search",
             Action::SearchSlash => "search_alt",
             Action::Undo => "undo",
@@ -157,6 +163,8 @@ impl Action {
             Action::ScrollDown => "Fit page, then next page",
             Action::ScrollUp => "Fit page, then previous page",
             Action::ScrollRight => "Scroll right",
+            Action::FirstPage => "First page (g twice: gg)",
+            Action::LastPage => "Last page",
             Action::Search => "Search",
             Action::SearchSlash => "Search (second key)",
             Action::Undo => "Undo",
@@ -200,6 +208,8 @@ impl Action {
             Action::ScrollDown => "Seite einpassen, dann nächste Seite",
             Action::ScrollUp => "Seite einpassen, dann vorige Seite",
             Action::ScrollRight => "Nach rechts",
+            Action::FirstPage => "Erste Seite (zweimal g: gg)",
+            Action::LastPage => "Letzte Seite",
             Action::Search => "Suchen",
             Action::SearchSlash => "Suchen (zweite Taste)",
             Action::Undo => "Rückgängig",
@@ -244,6 +254,8 @@ impl Action {
             Action::ScrollDown => k(Key::J),
             Action::ScrollUp => k(Key::K),
             Action::ScrollRight => k(Key::L),
+            Action::FirstPage => k(Key::G),
+            Action::LastPage => Binding { key: Key::G, ctrl: false, shift: true, alt: false },
             Action::Search => ctrl(Key::F),
             Action::SearchSlash => k(Key::Slash),
             Action::Undo => ctrl(Key::Z),
@@ -277,11 +289,27 @@ impl Action {
 
     /// Vim's keys on the page (h j k l, /), switched off together with "vim_paging".
     pub fn is_vim(self) -> bool {
-        matches!(self, Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::SearchSlash)
+        matches!(self, Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash)
     }
 
     pub fn from_id(s: &str) -> Option<Action> {
         Action::ALL.into_iter().find(|a| a.id() == s)
+    }
+}
+
+/// A key that acts when pressed twice in a row, as vim's `gg` (INTENTIONS 104): any other key
+/// between starts over; no time limit, as in vim.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PressedTwice {
+    armed: bool,
+}
+
+impl PressedTwice {
+    /// A key press: [this] whether it is the key. True on its second press in a row.
+    pub fn press(&mut self, this: bool) -> bool {
+        let fire = this && self.armed;
+        self.armed = this && !fire;
+        fire
     }
 }
 

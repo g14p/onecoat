@@ -2192,3 +2192,12 @@ the direction, not current work.
     with their licences, and, folded away, the GPL's full text and `THIRD-PARTY-NOTICES.txt`.
   `tests/about.rs` fails while the running version has no section in `CHANGES.md`, so a release
   cannot forget its list. The help (F1) finds it under "version" and "licence".
+
+## 104. gg and G in vim paging (Dec 10)
+
+- **Request** (Dec 10): "then pls add gg and G shortcuts to the vim paging mode".
+- **Change (awaiting the owner's test)**: with "Vim keys on the page" on and not typing, **gg**
+  shows the first page fitted, **G** (Shift+G) the last, gliding there as J and K do. As in vim,
+  the two g's need no hurry; any other key between starts over. Both are shortcuts that can be
+  changed in Settings → Moving around (gg: the key pressed twice). Tests: `tests/settings.rs`,
+  `tests/pagefit.rs`.

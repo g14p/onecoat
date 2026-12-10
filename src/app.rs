@@ -481,6 +481,8 @@ pub struct App {
     settings_query: String,
     /// The settings window shows its About tab (INTENTIONS 103).
     settings_about: bool,
+    /// The first g of gg.
+    gg: crate::settings::PressedTwice,
     settings_focus: bool,
     /// The Ctrl+P palette over every setting, while open.
     palette: Option<settingsui::Palette>,
@@ -834,6 +836,7 @@ impl App {
             notice: None,
             settings_query: String::new(),
             settings_about: false,
+            gg: Default::default(),
             settings_focus: false,
             palette: None,
             settings_open: false,
@@ -4122,6 +4125,18 @@ impl App {
     }
 
     /// J / K: fit the page in view into the window, or, when it is already, go on a page ([dir]).
+    /// gg and G: the first or the last page, fitted (INTENTIONS 104).
+    fn page_edge(&mut self, last: bool) {
+        let Some(l) = self.page_layout() else { return };
+        let vp = [self.canvas_rect.width(), self.canvas_rect.height()];
+        if vp[0] <= 0.0 || vp[1] <= 0.0 {
+            return;
+        }
+        if let Some((z, o)) = crate::pagefit::edge(&l, vp, last) {
+            self.view.fly_to(z, o);
+        }
+    }
+
     fn page_step(&mut self, dir: i32) {
         let Some(l) = self.page_layout() else { return };
         let vp = [self.canvas_rect.width(), self.canvas_rect.height()];
@@ -5516,7 +5531,13 @@ impl App {
         let typing = ctx.memory(|m| m.focused().is_some());
         let mut actions = vec![];
         for (k, m) in presses {
-            let Some(a) = self.settings.action_for(k, m) else { continue };
+            let a = self.settings.action_for(k, m);
+            // gg: g twice in a row (INTENTIONS 104).
+            let twice = self.gg.press(a == Some(Action::FirstPage) && !typing);
+            let Some(a) = a else { continue };
+            if a == Action::FirstPage && !twice {
+                continue;
+            }
             if a.in_flow() {
                 continue; // only while typing into the flow (flow_keys)
             }
@@ -5569,6 +5590,8 @@ impl App {
             Action::ScrollLeft => self.view.scroll_lines([-0.5, 0.0]),
             Action::ScrollDown => self.page_step(1),
             Action::ScrollUp => self.page_step(-1),
+            Action::FirstPage => self.page_edge(false),
+            Action::LastPage => self.page_edge(true),
             Action::ScrollRight => self.view.scroll_lines([0.5, 0.0]),
             Action::Search | Action::SearchSlash => self.open_search(ctx),
             Action::Undo => self.undo_redo(true),

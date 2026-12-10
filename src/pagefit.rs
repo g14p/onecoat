@@ -39,6 +39,12 @@ pub fn fit(l: &Layout, i: usize, viewport: [f32; 2]) -> (f32, [f32; 2]) {
     (z, o)
 }
 
+/// The first page ([last] false) or the last fitted, as vim's gg and G. None without pages.
+pub fn edge(l: &Layout, viewport: [f32; 2], last: bool) -> Option<(f32, [f32; 2])> {
+    let n = l.pages.len();
+    (n > 0).then(|| fit(l, if last { n - 1 } else { 0 }, viewport))
+}
+
 /// The page nearest the middle of the window for the view at [rest] (zoom, offset).
 pub fn current(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2]) -> Option<usize> {
     let (z, o) = rest;

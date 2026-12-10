@@ -250,7 +250,7 @@ text boxes, Escape goes to normal mode, where the caret is a block on its letter
 `5jdd`, `yy`); `x p P J r`, `u` and Ctrl+R as in vim; `v` and `V` select; `i a o` and the like
 write on; Escape again stops typing.
 
-**Vim keys on the page** (when not typing): h l scroll sideways, J K go page by page, / searches.
+**Vim keys on the page** (when not typing): h l scroll sideways, J K go page by page, gg to the first page and G to the last, / searches.
 **Ctrl+W h** and **Ctrl+W l** move to the pane on the left or right: the folder list, the notes
 list, the page. In the folder and notes lists `j k` browse, `h` takes a level out (a subnote
 becomes a note, a subfolder goes to the vault's top), `l` one in (a note becomes a subnote;

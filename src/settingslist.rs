@@ -129,7 +129,7 @@ impl Item {
         for t in Topic::ALL {
             let (settings, shortcuts): (Vec<Item>, Vec<Item>) = match t {
                 Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], sc(&[A::Undo, A::Redo, A::Save])),
-                Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::VimPaging)], sc(&[A::ScrollDown, A::ScrollUp, A::ScrollLeft, A::ScrollRight, A::Fullscreen, A::ToggleSidebar])),
+                Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::VimPaging)], sc(&[A::ScrollDown, A::ScrollUp, A::FirstPage, A::LastPage, A::ScrollLeft, A::ScrollRight, A::Fullscreen, A::ToggleSidebar])),
                 Topic::Tools => (vec![Item::Toggle(Toggle::TapDragDraw), Item::Toggle(Toggle::GpuStrokes)], sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::Colors])),
                 Topic::Pages => (vec![], sc(&[A::InsertPicture, A::InsertPage, A::DeletePage])),
                 Topic::Typing => (
@@ -161,7 +161,7 @@ impl Item {
             Item::Toggle(Toggle::Debug | Toggle::IgnoreScrollWhilePinching) | Item::ScrollSmoothing | Item::ZoomSmoothing | Item::SmoothingStages => Topic::Debug,
             Item::Shortcut(a) => match a {
                 Action::Undo | Action::Redo | Action::Save => Topic::Saving,
-                Action::ScrollDown | Action::ScrollUp | Action::ScrollLeft | Action::ScrollRight | Action::Fullscreen | Action::ToggleSidebar => Topic::Moving,
+                Action::ScrollDown | Action::ScrollUp | Action::FirstPage | Action::LastPage | Action::ScrollLeft | Action::ScrollRight | Action::Fullscreen | Action::ToggleSidebar => Topic::Moving,
                 Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser | Action::Colors => Topic::Tools,
                 Action::InsertPicture | Action::InsertPage | Action::DeletePage => Topic::Pages,
                 Action::NewNote | Action::NewFolder | Action::ExportPdf => Topic::Notes,
@@ -206,7 +206,7 @@ impl Item {
     pub fn help(self) -> &'static str {
         match self {
             Item::Toggle(Toggle::SmartSync) => "On: the note is saved on its own, and changes other devices make to it are merged in. Off: manual saving, the note is written only with the Save shortcut, over whatever the file holds; earlier versions stay in the history.",
-            Item::Toggle(Toggle::VimPaging) => "When not typing: h and l scroll sideways, J and K go page by page, / searches. Ctrl+W h and Ctrl+W l move between the folders, the notes and the page; in the folder and notes lists j and k browse, h and l take a level out or in, ciw renames. Off: these keys do nothing (F2 still renames).",
+            Item::Toggle(Toggle::VimPaging) => "When not typing: h and l scroll sideways, J and K go page by page, gg to the first page and G to the last, / searches. Ctrl+W h and Ctrl+W l move between the folders, the notes and the page; in the folder and notes lists j and k browse, h and l take a level out or in, ciw renames. Off: these keys do nothing (F2 still renames).",
             Item::Toggle(Toggle::TapDragDraw) => "Tap the touchpad, then move a finger on it within half a second: the pen draws without a click held down (tap-tap-drag). The stroke ends when the finger rests for a moment, at the next tap, or at a click. A tap with no move after it leaves a dot. Taps reach OneCoat only with tap-to-click on in the system's touchpad settings.",
             Item::Toggle(Toggle::GpuStrokes) => "Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.",
             Item::Toggle(Toggle::FormatWholePart) => "Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.",

@@ -4,6 +4,12 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.35.0
+- The settings window has an About tab: version, these changes, the licences.
+  de: Das Einstellungsfenster hat einen Tab „Über“: Version, diese Änderungen, die Lizenzen.
+- Vim keys on the page: gg goes to the first page, G to the last.
+  de: Vim-Tasten auf der Seite: gg springt zur ersten Seite, G zur letzten.
+
 ## 0.34.0
 - PDF export is vector, like xnotes': strokes are paths and text is real, selectable text. About
   35 times faster and 16 times smaller.
@@ -21,5 +27,3 @@ first; `tests/about.rs` fails while the running version has none.
   de: Beim Löschen eines Strichs werden die anderen nicht mehr neu gezeichnet.
 - Searching the settings puts whole-word matches first.
   de: Die Suche in den Einstellungen zeigt Treffer ganzer Wörter zuerst.
-- The settings window has an About tab: version, these changes, the licences.
-  de: Das Einstellungsfenster hat einen Tab „Über“: Version, diese Änderungen, die Lizenzen.

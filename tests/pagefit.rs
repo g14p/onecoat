@@ -115,3 +115,14 @@ fn flying_at_the_same_zoom_just_scrolls() {
     assert!((v.offset[1] - 900.0).abs() < 1.0, "{:?}", v.offset);
     assert_eq!(v.zoom, 1.0);
 }
+
+#[test]
+fn first_and_last_fit_the_ends() {
+    use onecoat_viewer::pagefit::{edge, fit, Layout};
+    let l = Layout { pages: vec![[0.0, 0.0, 100.0, 140.0], [0.0, 150.0, 100.0, 290.0], [0.0, 300.0, 100.0, 440.0]], content: [100.0, 440.0], center_x: true };
+    let vp = [400.0, 300.0];
+    assert_eq!(edge(&l, vp, false), Some(fit(&l, 0, vp)));
+    assert_eq!(edge(&l, vp, true), Some(fit(&l, 2, vp)));
+    let empty = Layout { pages: vec![], content: [0.0, 0.0], center_x: true };
+    assert_eq!(edge(&empty, vp, true), None);
+}
