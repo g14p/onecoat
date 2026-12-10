@@ -1922,7 +1922,7 @@ impl App {
                 });
             });
         });
-        egui::Panel::top("ribbon").exact_size(44.0).frame(egui::Frame::new().fill(bar).inner_margin(egui::Margin { left: 10, right: 12, top: 4, bottom: 6 })).show(root, |ui| {
+        egui::Panel::top("ribbon").exact_size(RIBBON_H).frame(egui::Frame::new().fill(bar).inner_margin(egui::Margin { left: 10, right: 12, top: 4, bottom: 6 })).show(root, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let has_note = self.open.is_some();
@@ -1962,7 +1962,7 @@ impl App {
                         for (k, icon, tip, key) in pens {
                             let b = self.brushes[k as usize];
                             let tip = format!("{tip} ({})", self.settings.binding(key).label());
-                            if helpui::mark(format!("draw.{}", key.id()), self.icon_button(ui, icon, self.tool == Tool::Draw(k), has_note, Some(swatch_color(k, [b.rgba[0], b.rgba[1], b.rgba[2]])), tip)).clicked() {
+                            if helpui::mark(format!("draw.{}", key.id()), self.pen_button(ui, icon, self.tool == Tool::Draw(k), has_note, swatch_color(k, [b.rgba[0], b.rgba[1], b.rgba[2]]), tip)).clicked() {
                                 self.count(key.id(), false);
                                 self.commit_typing();
                                 self.tool = Tool::Draw(k);
@@ -2038,6 +2038,24 @@ impl App {
     fn icon_button(&mut self, ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, bar: Option<Color32>, tip: String) -> egui::Response {
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(34.0, 32.0), if enabled { Sense::click() } else { Sense::hover() });
         self.paint_icon(ui, rect, icon, on, enabled, &resp, bar, Vec2::ZERO);
+        resp.on_hover_text(tip)
+    }
+
+    /// A pen, the pencil or the highlighter: tall, as big as the toolbar allows, in the colour it
+    /// draws in (INTENTIONS 108). The picture is drawn from its SVG at this size, so it is sharp.
+    fn pen_button(&mut self, ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, ink: Color32, tip: String) -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(PEN_W, PEN_H), if enabled { Sense::click() } else { Sense::hover() });
+        let p = ui.painter();
+        if on {
+            p.rect_filled(rect, 4.0, Color32::from_rgb(0xdc, 0xd9, 0xe6));
+            p.rect_stroke(rect, 4.0, Stroke::new(1.0, Color32::from_rgb(0xb9, 0xa6, 0xcc)), StrokeKind::Inside);
+        } else if enabled && resp.hovered() {
+            p.rect_filled(rect, 4.0, Color32::from_black_alpha(if resp.is_pointer_button_down_on() { 26 } else { 14 }));
+        }
+        let line = if on { Color32::from_rgb(0x4b, 0x10, 0x6c) } else { Color32::from_gray(60) };
+        // The SVG is square with the pen upright in its middle third: a square as tall as the button.
+        let at = Rect::from_center_size(rect.center(), Vec2::splat(PEN_H));
+        self.draw_icon(ui, at, icon, line, ink, enabled);
         resp.on_hover_text(tip)
     }
 
@@ -4806,6 +4824,11 @@ fn ribbon_tab(ui: &mut egui::Ui, name: &str, on: bool) -> egui::Response {
 }
 
 /// The thin upright line between groups of ribbon buttons.
+/// The toolbar's height, and the pen buttons in it (INTENTIONS 108).
+const RIBBON_H: f32 = 64.0;
+const PEN_W: f32 = 38.0;
+const PEN_H: f32 = 54.0;
+
 fn ribbon_gap(ui: &mut egui::Ui) {
     ui.add_space(5.0);
     let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 24.0), Sense::hover());

@@ -124,3 +124,20 @@ fn a_broken_icon_file_falls_back_to_the_default_and_stays() {
     assert_eq!(svg_for(None, Icon::Pen).0, default_svg(Icon::Pen), "no folder: the defaults");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn the_pens_stay_sharp_and_fill_the_height_when_drawn_large() {
+    // The toolbar shows them tall (INTENTIONS 108): drawn from the SVG at that size, not scaled up.
+    for icon in [Icon::Pen, Icon::Pencil, Icon::Highlighter] {
+        let px = 108; // 54 points at 2 pixels per point
+        let img = render(&default_svg(icon), px, [60, 60, 60], [200, 30, 30]).unwrap();
+        assert_eq!(img.len(), (px * px) as usize);
+        let rows: Vec<u32> = (0..px).filter(|y| (0..px).any(|x| img[(y * px + x) as usize][3] > 128)).collect();
+        let (top, bottom) = (rows[0], *rows.last().unwrap());
+        assert!(bottom - top > px * 3 / 4, "{icon:?} fills {}..{} of {px}", top, bottom);
+        // Sharp: mostly fully opaque or clear pixels, few half-covered ones along the edges.
+        let partial = img.iter().filter(|p| p[3] > 20 && p[3] < 235).count();
+        let solid = img.iter().filter(|p| p[3] >= 235).count();
+        assert!(partial * 3 < solid, "{icon:?}: {partial} soft pixels to {solid} solid");
+    }
+}

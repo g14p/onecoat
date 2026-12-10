@@ -2240,3 +2240,15 @@ the direction, not current work.
     `ends`;
   - with "Draw on the touchpad after a tap": each of its steps (Start, Dot, End).
   Test: `tests/inputlog.rs`.
+
+## 108. Big pens in the toolbar (Dec 10)
+
+- **Request** (Dec 10): "currently pen icons are quite small. can you make them bigger and arrange
+  them like so? ofc their resolution should be larger as they are larger in case you stored them
+  as raster images." (with a sketch: the three pens about two and a half times as tall as the
+  other icons, upright side by side after the eraser).
+- **Change (awaiting the owner's test)**: the toolbar is 64 points high (was 44) on every tab;
+  the speed fountain pen, the pencil and the highlighter are tall buttons, 38 × 54 points, each
+  drawn 54 points high in the colour it draws in. The other buttons stay as they were, centred
+  in the row. The icons are SVG files drawn at the size and screen density they are shown at, so
+  they are as sharp large as small (`tests/icons.rs`).

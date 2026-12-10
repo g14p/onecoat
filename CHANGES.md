@@ -13,6 +13,8 @@ first; `tests/about.rs` fails while the running version has none.
   de: Zahlen vor den Vim-Seitentasten: 4j und 22k gehen so viele Seiten weiter, 5G zu Seite 5.
 - The input log (Settings, Debug) also records clicks, touchpad taps and touches.
   de: Das Eingabeprotokoll (Einstellungen, Debug) zeichnet auch Klicks, Touchpad-Tipper und Berührungen auf.
+- The pens in the toolbar are big, upright and side by side.
+  de: Die Stifte in der Werkzeugleiste sind groß, aufrecht und nebeneinander.
 - Ctrl+ and Ctrl− only zoom: the page no longer jumps away and back first.
   de: Strg+ und Strg− zoomen nur noch: die Seite springt nicht mehr erst weg und zurück.
 
