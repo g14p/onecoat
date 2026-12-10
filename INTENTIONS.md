@@ -2226,3 +2226,17 @@ the direction, not current work.
   - **3h** / **3l** scroll three times as far.
   Any other key drops the count; a 0 first is no count. Nothing shows the count while it is
   typed. Tests: `tests/settings.rs` (Count) and `tests/pagefit.rs` (step_by, numbered).
+
+## 107. The input log records taps and clicks (Dec 10)
+
+- **Request** (Dec 10): "can you make the Input log in the settings also record taps and clicks?"
+- **Change (awaiting the owner's test)**: besides wheel, pinch, pointer moves and the view, the
+  log (Settings → Debug → Input log) now has a line for:
+  - every button going down and up, with its place and Shift/Ctrl/Alt (`button Primary down at
+    812.0,433.5 mods=-`). A touchpad tap arrives as such a click only when the system's
+    tap-to-click is on; a tap with no button line never reached OneCoat;
+  - every touch of a touchscreen (`touch 7 Start at …`), and the pointer leaving the window;
+  - what the page made of it: `page: click x2 (tool Draw(Pen))`, `page: drag Primary starts` /
+    `ends`;
+  - with "Draw on the touchpad after a tap": each of its steps (Start, Dot, End).
+  Test: `tests/inputlog.rs`.

@@ -375,7 +375,7 @@ impl App {
     fn input_log_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.add_space(6.0);
         ui.label(egui::RichText::new("Input log").strong());
-        ui.label(egui::RichText::new("Records what the touchpad, wheel and pointer send and how the page moves. Start it, do the gesture that feels wrong, stop it, and copy the log.").color(Color32::from_gray(90)));
+        ui.label(egui::RichText::new("Records what the touchpad, wheel and pointer send (moves, clicks and taps, touches) and how the page moves and reads them. Start it, do the gesture that feels wrong, stop it, and copy the log.").color(Color32::from_gray(90)));
         let now = ctx.input(|i| i.time);
         ui.horizontal(|ui| {
             let rec = self.input_log.recording();

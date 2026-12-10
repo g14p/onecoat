@@ -3228,6 +3228,25 @@ impl App {
                     for p in moves {
                         log.push(now, format!("pointer {:.1},{:.1}", p.x, p.y));
                     }
+                    // Buttons (clicks, and touchpad taps the system turns into clicks) and touches,
+                    // then what the page made of them.
+                    let raw: Vec<String> = ui.input(|i| i.events.iter().filter_map(crate::inputlog::describe).collect());
+                    for l in raw {
+                        log.push(now, l);
+                    }
+                    let clicks = if resp.triple_clicked() { 3 } else if resp.double_clicked() { 2 } else if resp.clicked() || resp.secondary_clicked() || resp.middle_clicked() { 1 } else { 0 };
+                    if clicks > 0 {
+                        let which = if resp.secondary_clicked() { "right " } else if resp.middle_clicked() { "middle " } else { "" };
+                        log.push(now, format!("page: {which}click x{clicks} (tool {:?})", self.tool));
+                    }
+                    for b in [egui::PointerButton::Primary, egui::PointerButton::Secondary, egui::PointerButton::Middle] {
+                        if resp.drag_started_by(b) {
+                            log.push(now, format!("page: drag {b:?} starts (tool {:?})", self.tool));
+                        }
+                        if resp.drag_stopped_by(b) {
+                            log.push(now, format!("page: drag {b:?} ends"));
+                        }
+                    }
                 }
                 // Pinch events are read every frame; they zoom only over the page (over the side
                 // panels the gesture is followed but does nothing).
@@ -5086,7 +5105,11 @@ impl App {
             }
         }
         steps.push((self.tap_draw.tick(now()), None));
+        let t = ui.input(|i| i.time);
         for (step, at) in steps {
+            if step != Step::None {
+                self.input_log.push(t, format!("draw after a tap: {step:?}"));
+            }
             match step {
                 Step::None => {}
                 Step::Dot([x, y]) => self.click(Pos2::new(x, y), 1),
@@ -6145,7 +6168,7 @@ impl App {
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         let s = &self.settings;
         format!(
-            "OneCoat {} input log; session={session} desktop={desktop} wayland={} pinch={} ppp={:.2}\nscroll_speed={} scroll_smoothing={}ms zoom_smoothing={}ms stages={} ignore_scroll_while_pinching={}\nlines: seconds since start, then the event; wheel dx/dy in egui's direction (content moves by it); view offsets in points",
+            "OneCoat {} input log; session={session} desktop={desktop} wayland={} pinch={} ppp={:.2}\nscroll_speed={} scroll_smoothing={}ms zoom_smoothing={}ms stages={} ignore_scroll_while_pinching={}\nlines: seconds since start, then the event; wheel dx/dy in egui's direction (content moves by it); view offsets in points; \"button\" lines are clicks and the taps the system turns into clicks (no button line: the tap never reached OneCoat), \"page:\" lines how the page read them",
             env!("CARGO_PKG_VERSION"),
             std::env::var_os("WAYLAND_DISPLAY").is_some(),
             if self.pinch.is_some() { "listening" } else { "unavailable" },
