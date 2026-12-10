@@ -3,8 +3,8 @@
 //! wired into the app. Usage: `colour_pencils OUT.png [PX]` (PX: content px a pixel, default 0.5).
 //!
 //! Colour pencil differs from graphite in three ways, all done here:
-//! - pigment, not graphite: no metallic glints, and the colour deepens and saturates where the
-//!   lead presses hard (`deepen`);
+//! - pigment, not graphite: no metallic glints; a light touch leaves little wax, so the line is
+//!   lighter and more see-through, and the colour deepens and saturates where the lead presses hard;
 //! - wax laid over wax blends like paint (a weighted geometric mean): blue over yellow is green;
 //! - the pressed paper's light and shadow (the relief) stays, a little softer.
 use onecoat_viewer::ink::ribbon;
@@ -44,8 +44,26 @@ impl Sheet {
             look.glint = 0.0;
         }
         let s = Stroke { tool: "pen".into(), rgba: [col[0], col[1], col[2], 179], base_width: width, pressure_enabled: true, smooth_scale: 1.0, samples, ..Default::default() };
-        let Some(c) = pencil_coverage_with(&ribbon(&s), self.px, &look) else { return };
+        let rb = ribbon(&s);
+        let Some(c) = pencil_coverage_with(&rb, self.px, &look) else { return };
         let pig = col.map(|v| v as f32 / 255.0);
+        // How much pigment the lead leaves at each spot: a light touch scrapes off little wax, so
+        // the line is lighter and the paper shows through more (the pressure at the nearest point
+        // of the line; graphite keeps the renderer's own pressure response).
+        let load = |x: f32, y: f32| -> f32 {
+            if graphite {
+                return 1.0;
+            }
+            let mut best = (f32::MAX, 0.5f32);
+            for (k, q) in rb.centre.iter().enumerate() {
+                let d = (q[0] - x).powi(2) + (q[1] - y).powi(2);
+                if d < best.0 {
+                    best = (d, rb.pressure.get(k).copied().unwrap_or(0.5));
+                }
+            }
+            let p = best.1.clamp(0.0, 1.0);
+            (0.15 + 0.85 * p).powf(1.6)
+        };
         for j in 0..c.height {
             for i in 0..c.width {
                 let x = ((c.x0 + (i as f32 + 0.5) * c.px) / self.px) as isize;
@@ -54,7 +72,10 @@ impl Sheet {
                     continue;
                 }
                 let k = j * c.width + i;
-                let a = c.alpha[k] as f32 / 255.0;
+                if c.alpha[k] == 0 {
+                    continue;
+                }
+                let a = c.alpha[k] as f32 / 255.0 * load(c.x0 + (i as f32 + 0.5) * c.px, c.y0 + (j as f32 + 0.5) * c.px);
                 let v = c.relief.get(k).map_or(0.0, |&r| r as f32 / 127.0 * RELIEF) * if graphite { 1.0 } else { 0.7 };
                 let p = &mut self.rgb[y as usize * self.w + x as usize];
                 for ch in 0..3 {

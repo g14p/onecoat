@@ -2135,3 +2135,30 @@ the direction, not current work.
     pressure and sensitivity as `pressure_min_factor`, speed, smoothing, top speed, neon — copied
     into every stroke) and which only in the tool's settings (stabilization; "constant size" is
     baked into the width).
+
+## 100. Deleting a stroke draws no other stroke again (Dec 10)
+
+- **Request** (Dec 10): "While deleting pencil stroke A a stroke not even overlapping with A is
+  rerendered some how … Reconsider if its necessary to rerender them at all … if not maybe you can
+  optimize this logic so old penstrokes dont need to be rerendered".
+- **Found**: after an edit the window kept a stroke's finished ink (pencil picture, coverage, mesh)
+  only when the item at the *same place in the page's list* was unchanged. Deleting A moves every
+  later item up one place, so all of them counted as changed and were drawn again. There was no
+  reason for it.
+- **Change (awaiting the owner's test)**: `layering::carried` matches each item after the edit to
+  an equal item before it (the same start and end first, then in order); its finished ink moves
+  along to its new place. Only new or changed items are drawn again; the page's composite of
+  overlapping pencil strokes is put together again from the kept pictures (no pencil is drawn
+  again for that). Tests: `tests/carry.rs`.
+
+## 101. Colour pencils: a light touch leaves less colour (Dec 10)
+
+- **Request** (Dec 9–10): "do you think u can just render every stroke made with "Pen" tool to
+  pencil and while doing so invent colour pencils? I would like to see the quality …", then "they
+  should get brighter / more opaque on less pressure as less material is taken of and transfered
+  onto the paper".
+- **Study, not in the app** (`examples/colour_pencils.rs`, sheets sent): ten invented colours plus
+  graphite through the pencil renderer; no graphite glints; wax over wax blends like paint (a
+  weighted geometric mean, so blue over yellow is green); the pigment left follows the pressure
+  ((0.15 + 0.85·p)^1.6), so a light touch is pale and see-through and hard pressure deep and
+  saturated. Turning every pen stroke into colour pencil in the app waits for the owner's word.

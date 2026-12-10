@@ -233,14 +233,39 @@ impl Shown {
             for &p in pages.unwrap_or(&[]) {
                 let Some(page) = note.pages.get(p) else { continue };
                 let (r, t, b, pc) = page_ink(page);
-                // Items that did not change (a stroke was only added after them) keep their shapes,
-                // so the page does not flicker while they are built again.
+                // Items that did not change keep their finished ink, also when items before them
+                // were deleted or added and they only moved up or down the list: deleting one
+                // pencil stroke draws no other stroke again (layering::carried).
                 let old_items = self.note.pages.get(p).map(|q| q.items.as_slice()).unwrap_or(&[]);
-                let same = |i: usize| old_items.get(i).is_some_and(|o| page.items.get(i) == Some(o));
+                let from = crate::layering::carried(old_items, &page.items);
+                let mut to_new: HashMap<usize, usize> = HashMap::new();
+                for (i, o) in from.iter().enumerate() {
+                    if let Some(o) = o {
+                        to_new.insert(*o, i);
+                    }
+                }
                 let mut old_aa = std::mem::take(&mut self.aa[p]);
-                self.aa[p] = (0..r.len()).map(|i| if same(i) { old_aa.get_mut(i).and_then(Option::take) } else { None }).collect();
-                self.cov.retain(|(cp, ci), _| *cp != p || same(*ci));
-                self.pencil_img.retain(|(cp, ci), _| *cp != p || same(*ci));
+                self.aa[p] = (0..r.len()).map(|i| from.get(i).copied().flatten().and_then(|o| old_aa.get_mut(o).and_then(Option::take))).collect();
+                let cov: Vec<_> = self.cov.iter().filter(|((cp, _), _)| *cp == p).map(|(k, _)| *k).collect();
+                let mut moved_cov = vec![];
+                for k in cov {
+                    if let Some(v) = self.cov.remove(&k) {
+                        if let Some(&i) = to_new.get(&k.1) {
+                            moved_cov.push(((p, i), v));
+                        }
+                    }
+                }
+                self.cov.extend(moved_cov);
+                let imgs: Vec<_> = self.pencil_img.keys().filter(|(cp, _)| *cp == p).copied().collect();
+                let mut moved_img = vec![];
+                for k in imgs {
+                    if let Some(v) = self.pencil_img.remove(&k) {
+                        if let Some(&i) = to_new.get(&k.1) {
+                            moved_img.push(((p, i), v));
+                        }
+                    }
+                }
+                self.pencil_img.extend(moved_img);
                 self.layers.remove(&p);
                 self.layers_dirty.insert(p, Instant::now());
                 ink[p] = Arc::new(r);

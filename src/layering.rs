@@ -143,3 +143,34 @@ pub fn composite(images: &[&PencilImage], keep: f32) -> Option<PencilImage> {
         .collect();
     Some(PencilImage { x0, y0, px, width, height, rgba })
 }
+
+/// After an edit, which old item each of [new] is, when it did not change: `Some(old index)` for
+/// an item equal to one of [old] (each old item used once, in order), None for one that is new or
+/// changed. What the window carries finished ink over by, so deleting or adding an item draws no
+/// other item again (the items after it only moved up or down the list).
+pub fn carried<T: PartialEq>(old: &[T], new: &[T]) -> Vec<Option<usize>> {
+    let mut out = vec![None; new.len()];
+    // The common case is one spot edited: the same start and end, checked cheaply first.
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    for (i, o) in out.iter_mut().enumerate().take(head) {
+        *o = Some(i);
+    }
+    for k in 0..tail {
+        out[new.len() - 1 - k] = Some(old.len() - 1 - k);
+    }
+    // In between: each new item takes the first unused equal old one, looking on from the last
+    // match first (strokes erased here and there keep their order).
+    let (lo, hi) = (head, old.len() - tail);
+    let mut used = vec![false; hi - lo];
+    let mut next = lo;
+    for (i, item) in new.iter().enumerate().take(new.len() - tail).skip(head) {
+        let found = (next..hi).chain(lo..next).find(|&j| !used[j - lo] && old[j] == *item);
+        if let Some(j) = found {
+            used[j - lo] = true;
+            out[i] = Some(j);
+            next = j + 1;
+        }
+    }
+    out
+}
