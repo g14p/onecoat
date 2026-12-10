@@ -66,7 +66,7 @@ impl App {
             if pane != Pane::Content {
                 let (mine, cmd) = self.list_vim.feed(k, m, vim);
                 // A new note only from the notes list (INTENTIONS 93).
-                if mine && !(pane == Pane::Folders && matches!(cmd, Some(ListCmd::New | ListCmd::Split))) {
+                if mine && !(pane == Pane::Folders && matches!(cmd, Some(ListCmd::New | ListCmd::Split | ListCmd::MarkSelect | ListCmd::MarkSplit | ListCmd::SelectDown | ListCmd::SelectUp))) {
                     eaten.push((k, m));
                     cmds.extend(cmd);
                 }
@@ -150,7 +150,7 @@ impl App {
                     self.move_folder_up(&path, col);
                 }
             }
-            ListCmd::In | ListCmd::New | ListCmd::Split => {}
+            ListCmd::In | ListCmd::New | ListCmd::Split | ListCmd::MarkSelect | ListCmd::MarkSplit | ListCmd::SelectDown | ListCmd::SelectUp => {}
             ListCmd::Rename => {
                 let (path, name, _, _) = rows[at].clone();
                 if path != self.root {

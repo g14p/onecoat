@@ -146,6 +146,8 @@ const OTHER_EVENTS: &[(&str, &str, &str)] = &[
     ("folder_to_top", "Move a subfolder to the vault's top level", "Unterordner auf die oberste Ebene"),
     ("make_subnote", "Make subnote", "Zur Unterseite machen"),
     ("split_open", "Open a note beside (v)", "Notiz daneben öffnen (v)"),
+    ("split_mark", "Mark a note for the split view (s)", "Notiz für die geteilte Ansicht markieren (s)"),
+    ("split_page_other", "Page the other note (Shift+J/K)", "In der anderen Notiz blättern (Umschalt+J/K)"),
     ("command_line", "Command line (:)", "Befehlszeile (:)"),
     ("command_close", "Close a pane (:q)", "Bereich schließen (:q)"),
     ("command_quit_all", "Quit (:qa)", "Beenden (:qa)"),

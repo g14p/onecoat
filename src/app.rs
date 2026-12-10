@@ -429,6 +429,8 @@ pub struct App {
     colors_popup: Option<(egui::Id, Kind)>,
     /// A colour and a width typed in the open colour menu (the highlighter's waits for both).
     color_typed: (bool, bool),
+    /// Notes marked with s for the split view (INTENTIONS 118).
+    split_marks: crate::splitmarks::SplitMarks,
     /// A PDF export under way: its news (INTENTIONS 96).
     exporting: Option<std::sync::mpsc::Receiver<ExportNews>>,
     /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
@@ -810,6 +812,7 @@ impl App {
             open_colors: false,
             colors_popup: None,
             color_typed: (false, false),
+            split_marks: Default::default(),
             exporting: None,
             icon_svgs: {
                 // Missing icons are written into the icon folder; what is there stays.
@@ -1761,6 +1764,7 @@ impl eframe::App for App {
         self.export_news();
         self.color_keys(ctx);
         self.colon_key(ctx);
+        self.other_page_keys(ctx);
         self.pane_keys(ctx);
         self.list_keys(ctx);
         self.flow_check();
@@ -2635,6 +2639,9 @@ impl App {
                     let dragged = self.note_drag == Some(i);
                     let ink = if dragged { Color32::from_gray(150) } else { LIST_TEXT };
                     ui.painter().text(Pos2::new(text_x, rect.center().y), egui::Align2::LEFT_CENTER, &n.title, FontId::proportional(14.0), ink);
+                    if let Some(side) = self.split_marks.side_of(&n.path) {
+                        split_mark_icon(ui.painter(), Pos2::new(rect.right() - 26.0, rect.center().y), side);
+                    }
                     if f.order && resp.drag_started() {
                         self.note_drag = Some(i);
                     }
@@ -2782,7 +2789,7 @@ impl App {
         let edge = Rect::from_min_max(Pos2::new(list.right() - 3.0, list.top()), Pos2::new(list.right() + 3.0, list.bottom()));
         let mut drag = 0.0;
         let mut done = false;
-        egui::Area::new(egui::Id::unique("notes-edge")).fixed_pos(edge.min).order(egui::Order::Foreground).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("notes-edge")).fixed_pos(edge.min).order(egui::Order::Background).show(ctx, |ui| {
             let r = ui.interact(edge, ui.scope_id().with("drag"), Sense::drag());
             if r.hovered() || r.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
@@ -2922,6 +2929,7 @@ impl App {
         let seen: Vec<PathBuf> = rows.iter().filter(|r| !r.hidden).map(|r| notes[r.note].path.clone()).collect();
         // Tab and Shift+Tab: the picked notes a level deeper or higher, as in OneNote.
         let mut split_to: Option<PathBuf> = None;
+        let mut split_pair: Option<(PathBuf, PathBuf)> = None;
         let mut indent: Option<bool> = None;
         if self.settings.subnotes {
             self.tabs.retain(|e| match e {
@@ -2970,7 +2978,26 @@ impl App {
                 crate::panes::ListCmd::Out if self.settings.subnotes => indent = Some(false),
                 crate::panes::ListCmd::Rename => rename = true,
                 crate::panes::ListCmd::New => new_note = true,
-                crate::panes::ListCmd::Split => split_to = self.selected.clone().or_else(|| self.picks.marked.first().cloned()),
+                crate::panes::ListCmd::Split => {
+                    let cursor = self.picks.cursor.clone().or_else(|| self.selected.clone());
+                    match self.split_marks.pair(cursor.as_deref()) {
+                        Some(pair) => split_pair = Some(pair),
+                        None => split_to = self.selected.clone().or_else(|| self.picks.marked.first().cloned()),
+                    }
+                }
+                crate::panes::ListCmd::MarkSplit => {
+                    if let Some(c) = self.picks.cursor.clone().or_else(|| self.selected.clone()) {
+                        self.count("split_mark", true);
+                        self.split_marks.toggle(c);
+                    }
+                }
+                crate::panes::ListCmd::MarkSelect => {
+                    if let Some(i) = self.picks.cursor.as_ref().and_then(|c| list.iter().position(|x| x == c)) {
+                        self.picks.click(&list, i, crate::notepick::How::Toggle);
+                    }
+                }
+                crate::panes::ListCmd::SelectDown => steps.push((1, crate::notepick::How::Range)),
+                crate::panes::ListCmd::SelectUp => steps.push((-1, crate::notepick::How::Range)),
                 _ => {}
             }
         }
@@ -2987,6 +3014,11 @@ impl App {
         if let Some(p) = split_to {
             self.count("split_open", true);
             self.open_beside(ctx, p);
+        }
+        if let Some((l, r)) = split_pair {
+            self.count("split_open", true);
+            self.split_marks = Default::default();
+            self.open_pair(ctx, l, r);
         }
         if let Some(more) = indent {
             let which = self.picked_rows();
@@ -4297,7 +4329,7 @@ impl App {
         }
     }
 
-    fn page_step(&mut self, dir: i32) {
+    pub(super) fn page_step(&mut self, dir: i32) {
         let Some(l) = self.page_layout() else { return };
         let vp = [self.canvas_rect.width(), self.canvas_rect.height()];
         if vp[0] <= 0.0 || vp[1] <= 0.0 {
@@ -4921,6 +4953,24 @@ fn ribbon_tab(ui: &mut egui::Ui, name: &str, on: bool) -> egui::Response {
         ui.painter().rect_filled(line, 1.5, ACCENT);
     }
     resp
+}
+
+/// The small two-part box after a note marked for the split view: the half it goes to is white,
+/// the other grey (the owner's pictures, INTENTIONS 118).
+fn split_mark_icon(p: &egui::Painter, c: Pos2, side: crate::split::Side) {
+    let r = Rect::from_center_size(c, Vec2::new(24.0, 18.0));
+    let (lh, rh) = (Rect::from_min_max(r.min, Pos2::new(r.center().x, r.max.y)), Rect::from_min_max(Pos2::new(r.center().x, r.min.y), r.max));
+    let (on, off) = match side {
+        crate::split::Side::Left => (lh, rh),
+        crate::split::Side::Right => (rh, lh),
+    };
+    let round = |left: bool| {
+        let k = 4u8;
+        if left { egui::CornerRadius { nw: k, sw: k, ne: 0, se: 0 } } else { egui::CornerRadius { nw: 0, sw: 0, ne: k, se: k } }
+    };
+    p.rect_filled(off, round(off == lh), Color32::from_gray(205));
+    p.rect_filled(on, round(on == lh), Color32::WHITE);
+    p.rect_stroke(r, 4.0, Stroke::new(1.0, Color32::from_gray(190)), StrokeKind::Inside);
 }
 
 /// The thin upright line between groups of ribbon buttons.
@@ -5792,7 +5842,7 @@ impl App {
     }
 
     /// The mode the keyboard is in this frame (INTENTIONS 110, [crate::modes]).
-    fn key_mode(&self, ctx: &egui::Context) -> crate::modes::Mode {
+    pub(super) fn key_mode(&self, ctx: &egui::Context) -> crate::modes::Mode {
         let popup = self.colors_popup.is_some_and(|(id, _)| egui::Popup::is_id_open(ctx, id));
         crate::modes::mode(&crate::modes::Facts {
             overlay: self.rebinding.is_some() || popup,

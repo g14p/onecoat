@@ -120,6 +120,10 @@ pub enum Fixed {
     ListDelete,
     ListIndent,
     ListSplit,
+    ListMarkSplit,
+    ListMarkSelect,
+    ListSelectRange,
+    PageOther,
     VimNormal,
     VimKeys,
     Indent,
@@ -127,7 +131,7 @@ pub enum Fixed {
 }
 
 impl Fixed {
-    pub const ALL: [Fixed; 30] = [
+    pub const ALL: [Fixed; 34] = [
         Fixed::OpenVault,
         Fixed::OpenNote,
         Fixed::Quit,
@@ -154,6 +158,10 @@ impl Fixed {
         Fixed::ListDelete,
         Fixed::ListIndent,
         Fixed::ListSplit,
+        Fixed::ListMarkSplit,
+        Fixed::ListMarkSelect,
+        Fixed::ListSelectRange,
+        Fixed::PageOther,
         Fixed::VimNormal,
         Fixed::VimKeys,
         Fixed::Indent,
@@ -190,6 +198,10 @@ impl Fixed {
             Fixed::ListDelete => ("Delete", "Delete the picked notes", "Die gewählten Notizen löschen", Lists),
             Fixed::ListIndent => ("Tab / Shift+Tab", "Make subnotes / take them out (with Subnotes on)", "Zu Unterseiten machen / herausnehmen (mit Unterseiten an)", Lists),
             Fixed::ListSplit => ("v", "Open the note beside the one shown (left); :q closes it", "Die Notiz neben der gezeigten öffnen (links); :q schließt sie", Lists),
+            Fixed::ListMarkSplit => ("s", "Mark the note for the split view: first right, then left; again unmarks. v opens the two", "Die Notiz für die geteilte Ansicht markieren: erst rechts, dann links; nochmal hebt auf. v öffnet beide", Lists),
+            Fixed::ListMarkSelect => ("ms", "Mark the note for selection, or unmark it", "Die Notiz zur Auswahl markieren oder die Markierung aufheben", Lists),
+            Fixed::ListSelectRange => ("Shift+J / Shift+K", "Select the notes below / above too", "Auch die Notizen darunter / darüber auswählen", Lists),
+            Fixed::PageOther => ("Shift+J / Shift+K", "Beside another note: page the other note, the keys stay here", "Neben einer anderen Notiz: die andere Notiz blättern, die Tasten bleiben hier", Page),
             Fixed::VimNormal => ("Escape", "Vim's normal mode (with Vim keys while typing); again: stop typing", "Vims Normalmodus (mit Vim-Tasten beim Schreiben); noch einmal: aufhören zu schreiben", Typing),
             Fixed::VimKeys => ("h j k l, w b e, 5jdd, ciw, yy, p, u, v V, i a o", "In vim's normal mode: move, edit, select, write on", "In Vims Normalmodus: bewegen, ändern, auswählen, weiterschreiben", Typing),
             Fixed::Indent => ("Tab / Shift+Tab", "Indent / outdent", "Einrücken / ausrücken", Typing),
@@ -313,13 +325,13 @@ impl Item {
                     vec![Item::Toggle(Toggle::VimPaging)],
                     [
                         sc(&[A::ScrollDown, A::ScrollUp, A::FirstPage, A::LastPage, A::ScrollLeft, A::ScrollRight, A::SearchSlash]),
-                        fx(&[F::Count]),
+                        fx(&[F::Count, F::PageOther]),
                         sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::Colors, A::InsertPicture, A::InsertPage, A::DeletePage]),
                         fx(&[F::PageKeys, F::Arrows, F::HomeEnd, F::Zoom, F::DeleteSelection, F::Deselect]),
                     ]
                     .concat(),
                 ),
-                Topic::Lists => (vec![], fx(&[F::ListMove, F::ListOut, F::ListIn, F::ListRename, F::ListNew, F::ListAll, F::ListDelete, F::ListIndent, F::ListSplit])),
+                Topic::Lists => (vec![], fx(&[F::ListMove, F::ListOut, F::ListIn, F::ListRename, F::ListNew, F::ListAll, F::ListDelete, F::ListIndent, F::ListSplit, F::ListMarkSplit, F::ListMarkSelect, F::ListSelectRange])),
                 Topic::Typing => (
                     vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing)],
                     [

@@ -4,6 +4,16 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.37.0
+- Notes pane: s marks a note for the split view (first right, then left; again unmarks), also across folders; v opens the two side by side.
+  de: Notizbereich: s markiert eine Notiz für die geteilte Ansicht (erst rechts, dann links; nochmal hebt auf), auch über Ordner hinweg; v öffnet beide nebeneinander.
+- Notes pane: ms marks a note for selection; Shift+J / Shift+K select the notes below / above too.
+  de: Notizbereich: ms markiert eine Notiz zur Auswahl; Shift+J / Shift+K wählen auch die Notizen darunter / darüber.
+- Beside another note, Shift+J / Shift+K page the other note while the keys stay in yours.
+  de: Neben einer anderen Notiz blättern Shift+J / Shift+K die andere Notiz, die Tasten bleiben bei deiner.
+- The notes pane's border no longer shows through the settings window.
+  de: Der Rand des Notizbereichs scheint nicht mehr durch das Einstellungsfenster.
+
 ## 0.36.0
 - The pen tools sit further right; the one in use sinks a little and has just drawn a small stroke in its colour.
   de: Die Stifte stehen weiter rechts; der benutzte sinkt etwas ab und hat gerade einen kleinen Strich in seiner Farbe gezogen.

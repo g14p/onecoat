@@ -77,10 +77,18 @@ pub enum ListCmd {
     New,
     /// v: open the note beside the one shown (INTENTIONS 111).
     Split,
+    /// ms: pick or unpick the note at the cursor (INTENTIONS 118).
+    MarkSelect,
+    /// s: mark the note for the split view (right first, then left), or unmark it; v opens them.
+    MarkSplit,
+    /// Shift+J / Shift+K: pick the notes below / above as well.
+    SelectDown,
+    SelectUp,
 }
 
 /// The keys of the folder and notes lists: the arrows and F2 always; with vim's page keys also
-/// j k (down, up), h l (out, in) and ciw (rename).
+/// j k (down, up), h l (out, in), ciw (rename), v (open beside), ms (pick), s (mark for the
+/// split view) and Shift+J / Shift+K (pick below / above).
 #[derive(Debug, Default)]
 pub struct ListKeys {
     typed: String,
@@ -114,12 +122,22 @@ impl ListKeys {
             }
             _ => {}
         }
+        if vim && m.shift && matches!(key, Key::J | Key::K) {
+            self.typed.clear();
+            return (true, Some(if key == Key::J { ListCmd::SelectDown } else { ListCmd::SelectUp }));
+        }
         if !vim || m.shift {
             self.typed.clear();
             return (false, None);
         }
+        // "ms".
+        if self.typed == "m" {
+            self.typed.clear();
+            return (true, (key == Key::S).then_some(ListCmd::MarkSelect));
+        }
         // Inside "ciw".
         let next = match key {
+            Key::M if self.typed.is_empty() => Some("m"),
             Key::C if self.typed.is_empty() => Some("c"),
             Key::I if self.typed == "c" => Some("ci"),
             Key::W if self.typed == "ci" => Some("ciw"),
@@ -140,6 +158,7 @@ impl ListKeys {
             Key::H => (true, Some(ListCmd::Out)),
             Key::L => (true, Some(ListCmd::In)),
             Key::V => (true, Some(ListCmd::Split)),
+            Key::S => (true, Some(ListCmd::MarkSplit)),
             _ => (false, None),
         }
     }

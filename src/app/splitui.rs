@@ -112,6 +112,37 @@ impl App {
         self.set_pane(Pane::Content);
     }
 
+    /// v with notes marked (s): [left] and [right] side by side, the keys on the left; a split
+    /// already open is replaced (INTENTIONS 118).
+    pub(super) fn open_pair(&mut self, ctx: &egui::Context, left: PathBuf, right: PathBuf) {
+        let (left, right) = (left.canonicalize().unwrap_or(left), right.canonicalize().unwrap_or(right));
+        if self.unsaved_stays() {
+            return;
+        }
+        if self.split.is_some() {
+            self.with_parked(|app| app.leave_note());
+        }
+        self.leave_note();
+        self.split = Some((crate::split::Split::new(), Box::new(Parked::fresh(ctx))));
+        self.with_parked(|app| app.select(ctx, right));
+        self.select(ctx, left);
+        self.set_pane(Pane::Content);
+    }
+
+    /// Shift+J / Shift+K in the content pane with two notes side by side: the other note pages,
+    /// the keys stay here (INTENTIONS 118).
+    pub(super) fn other_page_keys(&mut self, ctx: &egui::Context) {
+        if self.split.is_none() || self.pane() != Pane::Content || !matches!(self.key_mode(ctx), crate::modes::Mode::Navigation(Pane::Content)) {
+            return;
+        }
+        let (down, up) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::SHIFT, egui::Key::J), i.consume_key(egui::Modifiers::SHIFT, egui::Key::K)));
+        let dir = down as i32 - up as i32;
+        if dir != 0 {
+            self.count("split_page_other", true);
+            self.with_parked(|app| app.page_step(dir));
+        }
+    }
+
     /// Ctrl+W h / l with two notes side by side.
     pub(super) fn split_step(&mut self, s: Step) {
         let moved = self.split.as_mut().is_some_and(|(sp, _)| sp.step(s));

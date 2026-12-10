@@ -2409,3 +2409,42 @@ the direction, not current work.
   outlines are black whether in use or not. `src/icons.rs`, `icons/*.svg`, `pen_button`.
   GLOSSARY: pen tools / drawing tools, pen (speed fountain pen), pencil, highlighter, eraser,
   hand, lasso, text tool.
+
+## 118. Split marks (s, v), selection marks (ms, Shift+J/K) and paging the other note (Dec 10)
+- **Request**: "when in split view i want that i can press Shift j or Shift k to page the *other*
+  note without switching the focus permanently using Ctrl+w j or Ctrl +w k. So Shift should in
+  content mode (when in split view) shift temporarily shift the focus to the other content
+  window to be able to page in it without leaving your own!"
+- **Request**: "i want to be able to type ms ("mark for selection") on a note in the notes pane.
+  To select and deselect it. also Shift +j / k should enable me to select multiple notes below
+  or above it."
+- **Request**: "i want to be able to type mv ("mark for vertical split") on a note to it receives
+  a small split view icon … mv should also unmark from split view and only 2 files can be seen in
+  split view at a time. also when i have marked a note for split view i need to be able to go to
+  another folder to select the other note and mark that for split view. the first time i press mv
+  on a note it marks it for right split view the second time on the same time unmarks it. if i
+  already marked one for right split view and press mv on another note it becomes marked for left
+  split view." With two pictures: a small rounded box split in two at the row's right end, the
+  marked half white, the other grey.
+- Then: "for now it should start the split as soon as soon as v is typed. also please i want to
+  change some shortcuts from before. it should be "s" not "mv""
+- **Change (awaiting the owner's test)**:
+  - In the notes pane (vim keys) `s` marks the note for the split view: the first mark is right,
+    the next note marked is left; `s` again on a marked note unmarks it; a third note takes the
+    left place. Marks stay while you go to other folders. The row shows the split icon (marked
+    half white). `src/splitmarks.rs`.
+  - `v` opens the split at once: both marked notes (left and right); with only one marked, that
+    one on its side and the note under the cursor on the other. Opening clears the marks. With
+    no marks `v` works as before.
+  - `ms` marks or unmarks the note under the cursor for selection; Shift+J / Shift+K select on
+    to the notes below / above.
+  - Beside another note, in the page, Shift+J / Shift+K page the other note; the keys stay in
+    your own (`other_page_keys` in `src/app/splitui.rs`).
+- **Decided** (by me, following "don't ask about edge cases"): a third `s` replaces the left
+  mark; with one mark and the cursor on that same note, `v` falls back to the old split.
+
+## 119. The notes pane's right border no longer shines through the settings window (Dec 10)
+- **Request**: "bugfix: please fix that the notes pane right border shines through the settings
+  window"
+- **Change (awaiting the owner's test)**: the border's drag strip is drawn in the background
+  layer, so windows cover it.
