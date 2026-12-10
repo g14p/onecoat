@@ -39,6 +39,7 @@ pub mod colorkeys;
 pub mod notepick;
 pub mod pinch;
 pub mod watch;
+pub mod about;
 pub mod app;
 pub mod browse;
 pub mod recent;

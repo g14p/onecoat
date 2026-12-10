@@ -7,6 +7,8 @@ COPY src ./src
 COPY tests ./tests
 COPY assets ./assets
 COPY fonts ./fonts
+COPY icons ./icons
+COPY LICENSE THIRD-PARTY-NOTICES.txt CHANGES.md video_urls.json ./
 RUN cargo build --release --locked && cargo test --release --locked
 
 FROM ubuntu:24.04

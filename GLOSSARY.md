@@ -56,6 +56,7 @@ is updated.
 | **Speed fountain pen** | OneCoat's pen (P): writes xnotes' Speed pen strokes (tool `speed`, strength 0.8), thinner where the hand moves fast; each sample keeps its time (ms) and its width. | xnotes' plain Pen (`pen`), Calligraphy (width from the direction of travel, not speed). |
 | **Very hard (4H)** | The pencil's lightest lead, 9a9a9a, after Soft (6B), Medium (HB) and Hard (2H). | — |
 | **Draw after a tap** | The setting under which a tap on the touchpad, then a move, draws without a click held; the stroke ends when the pointer rests. | The system's tap-and-drag (a held click made from a tap). |
+| **About tab** | The settings window's second tab: the version, what is new in it (from `CHANGES.md`) and the licences. | — |
 | **PDF export** | Ctrl+E / File → Export as PDF…: the note as a PDF in Downloads, as xnotes makes one: ink as vector paths, typed text as selectable text; pencil without its grain. | Importing a PDF (a PDF made into a note). |
 | **item** | One thing on a page or canvas: a stroke, text box, picture, shape, tape. | |
 | **Share button** | The purple button at the far right of the top bar. It opens the Share window, which explains how to share the vault's folder through Nextcloud (OneCoat shares nothing itself). | OneNote's Share, which sends invitations |

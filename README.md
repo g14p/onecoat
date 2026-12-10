@@ -549,6 +549,9 @@ and the `onecoat` branch.
 
 GPL-3.0-or-later. See `LICENSE`.
 
+The settings window's **About** tab shows the version, what is new in it (from `CHANGES.md`,
+which each release adds to) and these licences, with the full texts.
+
 OneCoat contains works by others under their own licenses, all of which may be combined into a
 GPL-3.0 program. Their notices and license texts are in `THIRD-PARTY-NOTICES.txt`, which ships
 with the source, the zip and the Nix package (`share/doc/onecoat-viewer/`):

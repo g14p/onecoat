@@ -225,6 +225,58 @@ impl App {
         changed
     }
 
+    /// The About tab (INTENTIONS 103): the version, what changed in it, the licences.
+    fn about_ui(&mut self, ui: &mut egui::Ui, de: bool, h: f32) {
+        let v = env!("CARGO_PKG_VERSION");
+        let grey = Color32::from_gray(90);
+        egui::ScrollArea::vertical().id_salt("about").max_height(h * 0.75).auto_shrink([false, false]).show(ui, |ui| {
+            ui.label(egui::RichText::new(format!("OneCoat {v}")).size(22.0).strong().color(ACCENT)).on_hover_text("The version of this OneCoat build");
+            ui.label(egui::RichText::new(self.tr("An editor for xnotes notes that keeps in step with the folder as it changes.", "Ein Editor für xnotes-Notizen, der mit dem Ordner Schritt hält, wenn er sich ändert.")).color(grey));
+            ui.add_space(10.0);
+            ui.heading(format!("{} {v}", self.tr("New in", "Neu in")));
+            let changes = crate::about::changes(v, de);
+            if changes.is_empty() {
+                ui.label(egui::RichText::new(self.tr("No list for this version.", "Für diese Version gibt es keine Liste.")).color(grey));
+            }
+            for c in changes {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("•");
+                    ui.label(c);
+                });
+            }
+            ui.add_space(10.0);
+            ui.heading(self.tr("Licence", "Lizenz"));
+            ui.label(self.tr(
+                "OneCoat is free software: you may use, study, share and change it under the GNU General Public License, version 3 or (at your choice) any later version (GPL-3.0-or-later). It comes with ABSOLUTELY NO WARRANTY.",
+                "OneCoat ist freie Software: Sie dürfen sie unter der GNU General Public License, Version 3 oder (nach Ihrer Wahl) jeder späteren Version (GPL-3.0-or-later), nutzen, untersuchen, weitergeben und ändern. Sie kommt OHNE JEDE GEWÄHRLEISTUNG.",
+            ));
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(self.tr("It contains works by others, under their own licences:", "Sie enthält Werke anderer unter deren eigenen Lizenzen:")).strong());
+            egui::Grid::new("about-third-party").striped(true).num_columns(2).show(ui, |ui| {
+                for (what, lic) in crate::about::third_party(de) {
+                    ui.label(what);
+                    ui.label(egui::RichText::new(lic).color(grey));
+                    ui.end_row();
+                }
+            });
+            ui.add_space(6.0);
+            for (title, text, id) in [
+                (self.tr("The GNU General Public License, full text", "Die GNU General Public License, voller Text"), crate::about::LICENSE_TEXT, "about-gpl"),
+                (self.tr("Notices and licence texts of the works above", "Hinweise und Lizenztexte der Werke oben"), crate::about::NOTICES, "about-notices"),
+            ] {
+                egui::CollapsingHeader::new(title).id_salt(id).show(ui, |ui| {
+                    let lines: Vec<&str> = text.lines().collect();
+                    let row = ui.text_style_height(&egui::TextStyle::Monospace);
+                    egui::ScrollArea::vertical().id_salt((id, "text")).max_height(h * 0.4).show_rows(ui, row, lines.len(), |ui, range| {
+                        for l in &lines[range] {
+                            ui.label(egui::RichText::new(*l).monospace().size(11.0));
+                        }
+                    });
+                });
+            }
+        });
+    }
+
     /// The settings window: a search field, then every setting and shortcut under its topic.
     pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
         if !self.settings_open {
@@ -238,9 +290,20 @@ impl App {
         let h = ctx.content_rect().height();
         egui::Window::new(title).id(egui::Id::unique("onecoat-settings")).open(&mut open).collapsible(false).default_width(600.0).default_height(h * 0.8).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                // The version first, so a bug report can name it.
-                ui.label(egui::RichText::new(format!("OneCoat {}", env!("CARGO_PKG_VERSION"))).strong().color(ACCENT)).on_hover_text("The version of this OneCoat build");
+                let settings = self.tr("Settings", "Einstellungen").to_string();
+                let about = self.tr("About", "Über").to_string();
+                if super::helpui::mark("settings.tab", ui.selectable_label(!self.settings_about, settings)).clicked() {
+                    self.settings_about = false;
+                }
+                if super::helpui::mark("settings.about", ui.selectable_label(self.settings_about, about)).clicked() {
+                    self.settings_about = true;
+                }
             });
+            ui.separator();
+            if self.settings_about {
+                self.about_ui(ui, de, h);
+                return;
+            }
             let hint = format!("{}  ({})", self.tr("Search settings and shortcuts…", "Einstellungen und Tastenkürzel suchen…"), self.settings.binding(Action::Palette).label());
             let r = super::helpui::mark("settings.search", ui.add(egui::TextEdit::singleline(&mut self.settings_query).hint_text(hint).font(FontId::proportional(15.0)).desired_width(f32::INFINITY)));
             if std::mem::take(&mut self.settings_focus) {

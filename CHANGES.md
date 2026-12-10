@@ -1,0 +1,25 @@
+# What changed
+
+The About tab of the settings window shows the section of the running version (INTENTIONS 103).
+Each change is one bullet in English, then its German after `de:`. A release adds its section
+first; `tests/about.rs` fails while the running version has none.
+
+## 0.34.0
+- PDF export is vector, like xnotes': strokes are paths and text is real, selectable text. About
+  35 times faster and 16 times smaller.
+  de: Der PDF-Export ist vektoriell wie bei xnotes: Striche sind Pfade, Text ist echter,
+  markierbarer Text. Etwa 35-mal schneller und 16-mal kleiner.
+- The pen is now the speed fountain pen (xnotes' Speed pen): thinner where you write fast.
+  de: Der Stift ist jetzt der Speed-Füller (der Speed-Stift von xnotes): dünner, wo man schnell
+  schreibt.
+- A very hard (4H) pencil lead, an even lighter grey.
+  de: Eine sehr harte Bleistiftmine (4H), ein noch helleres Grau.
+- Draw on the touchpad after a tap (in Settings, under Tools): tap, then move, no click held.
+  de: Auf dem Touchpad nach einem Tippen zeichnen (in den Einstellungen unter Werkzeuge): tippen, dann
+  bewegen, ohne Klick zu halten.
+- Deleting a stroke no longer draws the other strokes again.
+  de: Beim Löschen eines Strichs werden die anderen nicht mehr neu gezeichnet.
+- Searching the settings puts whole-word matches first.
+  de: Die Suche in den Einstellungen zeigt Treffer ganzer Wörter zuerst.
+- The settings window has an About tab: version, these changes, the licences.
+  de: Das Einstellungsfenster hat einen Tab „Über“: Version, diese Änderungen, die Lizenzen.

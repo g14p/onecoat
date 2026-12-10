@@ -2176,3 +2176,19 @@ the direction, not current work.
   before. Taps reach OneCoat only with tap-to-click on in the system's touchpad settings; where the
   system's own tap-and-drag is on, it already gives a held click and drew before. No
   system-specific code. Logic in `src/tapdraw.rs`, tests in `tests/tapdraw.rs`.
+
+## 103. An About tab in the settings window, from now on (Dec 10)
+
+- **Request** (Dec 10): "from now on (-> Intentions) please in the settings window there should
+  be also an about tab. the version should go there also a small bullet point summary of what
+  changed in this version plus the licensing of onecoat should be disclosed there".
+- **Decided (standing rule)**: the settings window keeps an **About** tab beside **Settings**,
+  and every release fills it.
+- **Change (awaiting the owner's test)**: the tab shows:
+  - OneCoat and its version, which moved there from the top of the settings window;
+  - "New in X": a short bullet list in English or German, taken from the version's section in
+    `CHANGES.md`;
+  - the licence: GPL-3.0-or-later with its no-warranty line, the works by others it contains
+    with their licences, and, folded away, the GPL's full text and `THIRD-PARTY-NOTICES.txt`.
+  `tests/about.rs` fails while the running version has no section in `CHANGES.md`, so a release
+  cannot forget its list. The help (F1) finds it under "version" and "licence".

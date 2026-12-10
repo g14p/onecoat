@@ -479,6 +479,8 @@ pub struct App {
     settings_open: bool,
     /// What the settings window's search field holds, and whether it takes the keyboard next.
     settings_query: String,
+    /// The settings window shows its About tab (INTENTIONS 103).
+    settings_about: bool,
     settings_focus: bool,
     /// The Ctrl+P palette over every setting, while open.
     palette: Option<settingsui::Palette>,
@@ -831,6 +833,7 @@ impl App {
             settings_dialog: None,
             notice: None,
             settings_query: String::new(),
+            settings_about: false,
             settings_focus: false,
             palette: None,
             settings_open: false,

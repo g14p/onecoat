@@ -45,6 +45,10 @@ fn questions_find_their_answer_first() {
         ("sync with nextcloud", "sync"),
         ("upright page", "new_note_upright"),
         ("search all notes", "find_notes"),
+        ("which version", "about"),
+        ("licence", "about"),
+        ("what is new in this version", "about"),
+        ("Lizenz", "about"),
     ] {
         let got = first(q);
         if got != want {

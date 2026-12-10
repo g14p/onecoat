@@ -127,6 +127,7 @@ pub const WRITTEN: &[Written] = &[
     w("sidebar", "Hiding or showing the folder and note lists", "Die Ordner- und Notizlisten aus- oder einblenden", "sidebar lists hide show panel", NONE, Some(Action::ToggleSidebar), "L tab.view > L view.sidebar"),
     w("open_vault", "Opening another vault (folder of notes)", "Einen anderen Tresor (Ordner mit Notizen) öffnen", "open vault library nextcloud folder", ("The file dialog that opens is your desktop's.", "Die Dateiauswahl, die aufgeht, ist die deines Desktops."), None, "L top.file > L file.open_vault"),
     w("open_note", "Opening a single note file", "Eine einzelne Notizdatei öffnen", "open note file xnote", NONE, None, "L top.file > L file.open_note"),
+    w("about", "Seeing the version, what is new in it and the licences", "Version, Neuerungen und Lizenzen ansehen", "about version release licence license lizenz gpl copyright über neuerungen", NONE, None, "L top.file > L file.settings > L settings.about"),
     w("settings", "Opening the settings", "Die Einstellungen öffnen", "settings options preferences", NONE, Some(Action::Settings), "L top.file > L file.settings"),
     w("palette", "Finding a setting by name", "Eine Einstellung über ihren Namen finden", "search settings palette", NONE, Some(Action::Palette), "L top.file > L file.palette"),
     w("share_vault", "Sharing this vault with someone", "Diesen Tresor mit jemandem teilen", "share vault folder nextcloud someone friend family collaborate together invite", ("Shared through Nextcloud: the window shows how, with screenshots and a video.", "Geteilt wird über Nextcloud: das Fenster zeigt wie, mit Bildern und Video."), None, "L top.share"),
@@ -151,7 +152,7 @@ pub const TARGETS: &[&str] = &[
     "folders.add", "folders.row", "folder.rename", "folder.colour", "folder.paste", "folder.delete",
     "notes.add", "notes.sort", "add.upright", "add.canvas", "add.import_pdf",
     "notes.row", "notes.second", "note.rename", "note.export_pdf", "note.copy", "note.cut", "note.subnote", "note.delete",
-    "top.live", "live.smart", "rail.find", "settings.search",
+    "top.live", "live.smart", "rail.find", "settings.search", "settings.about",
 ];
 
 /// How fast a demo goes, in seconds.
