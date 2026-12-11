@@ -47,13 +47,17 @@ struct Gap {
     indent: Option<i32>,
     /// Spaces before the caret.
     spaces: usize,
+    /// Spaces after the caret: an indent split at a click keeps the text where it was.
+    after: usize,
+    /// Tabs in the white space around the caret become spaces (as wide on the phone).
+    detab: bool,
     /// Where the caret shows meanwhile: page and page-local rect.
     page: usize,
     rect: Rect,
     column: Column,
 }
 
-/// The column text was put in by a click: Enter goes on writing there.
+/// A column to write on in: a click's spot, or the caret's for Shift+Enter.
 #[derive(Debug, Clone, PartialEq)]
 struct Column {
     para: usize,
@@ -64,6 +68,8 @@ struct Column {
     /// A space's width there, in [style].
     space: f64,
     style: CharStyle,
+    /// Set by Shift+Enter: the next line starts in this column.
+    shift: bool,
 }
 
 /// The flow being typed into: a working copy of it, the caret, and where a selection started.
@@ -183,7 +189,7 @@ impl FlowTyping {
             FlowHit::Caret { para, offset } => {
                 self.place(FlowPos::new(para, offset), extend);
                 if !extend {
-                    self.gap = self.gap_in_line(frame, fonts, page, para, offset, x, y);
+                    self.gap = self.gap_in_line(frame, fonts, page, para, offset, x, y).or_else(|| self.gap_in_space(frame, fonts, para, offset, x));
                 }
                 false
             }
@@ -219,6 +225,37 @@ impl FlowTyping {
     fn space_width(&self, fonts: &Fonts, para: &Paragraph, style: &CharStyle) -> f64 {
         let w = fonts.advances(" ", &resolve_font(&self.flow, para, style)).first().copied().unwrap_or(0.0);
         if w > 0.5 { w } else { 4.0 }
+    }
+
+    /// A click inside a line's white space (INTENTIONS 124): in the indent left of a line's text,
+    /// the indent past the click becomes spaces, so the text stays put and writing goes where
+    /// clicked; next to tabs, they become spaces (a tab is a space wide, as on the phone).
+    fn gap_in_space(&self, frame: &FlowFrame, fonts: &Fonts, para: usize, offset: usize, x: f64) -> Option<Gap> {
+        let p = self.flow.paragraphs.get(para)?;
+        if frame.in_table(para) || !is_plain(p) || !matches!(p.align, Align::Left | Align::Justify) {
+            return None;
+        }
+        let (page, line) = frame.placed_line_for(para, offset)?;
+        let style = ed::char_style_at(&self.flow, FlowPos::new(para, offset));
+        let space = self.space_width(fonts, p, &style);
+        let text_x = line.caret_x(0);
+        if offset == 0 && line.start_char == 0 && p.indent > 0 && x < text_x - space / 2.0 {
+            let base_left = text_x - p.indent as f64 * INDENT_STEP_PX;
+            let level = (((x - base_left) / INDENT_STEP_PX).floor() as i32).clamp(0, p.indent - 1);
+            let from = base_left + level as f64 * INDENT_STEP_PX;
+            let total = ((text_x - from) / space).round().max(1.0) as usize;
+            let spaces = (((x - from) / space).round().max(0.0) as usize).min(total);
+            let at = from + spaces as f64 * space;
+            return Some(Gap { lines: 0, indent: Some(level), spaces, after: total - spaces, detab: false, page, rect: caret_rect(at, line), column: Column { para, x: at, base_left, space, style, shift: false } });
+        }
+        let cs: Vec<char> = p.plain_text().chars().collect();
+        let near_tab = cs.get(offset.wrapping_sub(1)).is_some_and(|&c| c == '\t') || cs.get(offset).is_some_and(|&c| c == '\t');
+        if !near_tab {
+            return None;
+        }
+        let at = line.caret_x(offset);
+        let base_left = text_x - p.indent as f64 * INDENT_STEP_PX;
+        Some(Gap { lines: 0, indent: None, spaces: 0, after: 0, detab: true, page, rect: caret_rect(at, line), column: Column { para, x: at, base_left, space, style, shift: false } })
     }
 
     /// A click at x past the end of paragraph [para] (caret at [offset]): the spot, or None when
@@ -261,9 +298,11 @@ impl FlowTyping {
             lines: 0,
             indent,
             spaces,
+            after: 0,
+            detab: false,
             page,
             rect: caret_rect(at, line),
-            column: Column { para, x: at, base_left, space, style },
+            column: Column { para, x: at, base_left, space, style, shift: false },
         })
     }
 
@@ -297,9 +336,11 @@ impl FlowTyping {
             lines,
             indent: Some(level).filter(|&l| l != 0),
             spaces,
+            after: 0,
+            detab: false,
             page,
             rect: Rect::new(at, top, crate::flowlayout::CARET_WIDTH, slot),
-            column: Column { para: para_index, x: at, base_left, space, style },
+            column: Column { para: para_index, x: at, base_left, space, style, shift: false },
         })
     }
 
@@ -314,7 +355,17 @@ impl FlowTyping {
         if let (Some(level), Some(p)) = (g.indent, self.flow.paragraphs.get_mut(c.para)) {
             p.indent = level;
         }
-        self.caret = if g.spaces > 0 { ed::replace_range(&mut self.flow, c, c, &" ".repeat(g.spaces), Some(&g.column.style)) } else { c };
+        if g.detab {
+            if let Some(p) = self.flow.paragraphs.get_mut(c.para) {
+                detab_around(p, c.offset);
+            }
+        }
+        self.caret = if g.spaces + g.after > 0 {
+            let end = ed::replace_range(&mut self.flow, c, c, &" ".repeat(g.spaces + g.after), Some(&g.column.style));
+            FlowPos::new(end.para, end.offset - g.after)
+        } else {
+            c
+        };
         self.anchor = self.caret;
         self.changed = true;
         self.column = Some(Column { para: self.caret.para, ..g.column });
@@ -521,6 +572,8 @@ impl FlowTyping {
                 let from = match key {
                     Key::WordBackspace => ed::word_edge(&self.flow, c, false),
                     Key::LineBackspace => match self.line_bounds(frame, c).0 {
+                        // As vim's Ctrl+U: back to the line's leading white space first.
+                        0 if lead_len(&self.flow.paragraphs[c.para]) < c.offset => FlowPos::new(c.para, lead_len(&self.flow.paragraphs[c.para])),
                         o if o < c.offset => FlowPos::new(c.para, o),
                         _ => ed::step(&self.flow, c, false),
                     },
@@ -593,6 +646,39 @@ impl FlowTyping {
         }
     }
 
+    /// Shift+Enter: a new line whose text starts right below the caret (spaces and indent put in
+    /// as a click there would), INTENTIONS 124. Plain Enter starts the new line with the line's
+    /// own indent and leading white space only.
+    pub fn enter_in_column(&mut self, frame: &FlowFrame, fonts: &Fonts) {
+        if self.selection().is_some() || !self.rules.enter_keeps_column {
+            return self.key(frame, Key::Enter, false);
+        }
+        let c = ed::clamp(&self.flow, self.caret);
+        let spot = self.gap.as_ref().map(|g| g.rect.x).or_else(|| frame.caret_rect(c.para, c.offset).map(|(_, r)| r.x));
+        let first = frame.lines().map(|(_, l)| l).find(|l| l.para_index == c.para && l.start_char == 0).cloned();
+        let k = match (spot, first, self.flow.paragraphs.get(c.para)) {
+            (Some(x), Some(l), Some(p)) if is_plain(p) && !frame.in_table(c.para) => {
+                let style = ed::char_style_at(&self.flow, c);
+                let base_left = l.caret_x(0) - p.indent as f64 * INDENT_STEP_PX;
+                Some(Column { para: c.para, x, base_left, space: self.space_width(fonts, p, &style), style, shift: true })
+            }
+            _ => None,
+        };
+        self.key(frame, Key::Enter, false);
+        if let Some(k) = k {
+            let from = c.para;
+            // The Enter above already put in the line's own lead: the column replaces it.
+            let now = self.caret;
+            if now.para == from + 1 {
+                let lead = lead_len(&self.flow.paragraphs[now.para]);
+                self.caret = ed::delete_range(&mut self.flow, FlowPos::new(now.para, 0), FlowPos::new(now.para, lead));
+                self.anchor = self.caret;
+                self.column = Some(k);
+                self.keep_column(from);
+            }
+        }
+    }
+
     /// After Enter on paragraph [from]: a new empty line goes on in the column a click started
     /// writing in there (its indent and spaces), or, on a plain line that starts with spaces,
     /// with as many spaces.
@@ -606,7 +692,8 @@ impl FlowTyping {
             return;
         }
         // The spaces are written in the style they were measured in, so they are as wide.
-        let (level, spaces, style) = match self.column.as_ref().filter(|k| k.para == from) {
+        let column = self.column.take().filter(|k| k.para == from && k.shift);
+        let (level, spaces, style) = match column.as_ref() {
             Some(k) => {
                 let level = (((k.x - k.base_left) / INDENT_STEP_PX + 1e-6).floor() as i32).clamp(0, MAX_INDENT);
                 let spaces = ((k.x - k.base_left - level as f64 * INDENT_STEP_PX) / k.space).round().max(0.0) as usize;
@@ -617,17 +704,24 @@ impl FlowTyping {
                 if !is_plain(prev) {
                     return;
                 }
-                let lead = prev.plain_text().chars().take_while(|&ch| ch == ' ').count();
-                (prev.indent, lead, (lead > 0).then(|| ed::char_style_at(&self.flow, FlowPos::new(from, 1))))
+                let lead: String = prev.plain_text().chars().take_while(|&ch| ch == ' ' || ch == '\t').collect();
+                if lead.is_empty() && prev.indent == 0 {
+                    return;
+                }
+                let style = (!lead.is_empty()).then(|| ed::char_style_at(&self.flow, FlowPos::new(from, 1)));
+                self.flow.paragraphs[c.para].indent = prev.indent;
+                if !lead.is_empty() {
+                    self.caret = ed::replace_range(&mut self.flow, c, c, &lead, style.as_ref());
+                    self.anchor = self.caret;
+                }
+                self.changed = true;
+                return;
             }
         };
         self.flow.paragraphs[c.para].indent = level;
         if spaces > 0 {
             self.caret = ed::replace_range(&mut self.flow, c, c, &" ".repeat(spaces), style.as_ref());
             self.anchor = self.caret;
-        }
-        if let Some(k) = self.column.as_mut().filter(|k| k.para == from) {
-            k.para = c.para;
         }
         self.changed = true;
     }
@@ -992,6 +1086,34 @@ impl FlowTyping {
         }
         ed::clamp(&self.flow, FlowPos::new(p.0, p.1))
     }
+}
+
+/// The tabs in the run of white space around [offset] of [p] become spaces (as many characters,
+/// so offsets stay).
+fn detab_around(p: &mut Paragraph, offset: usize) {
+    let cs: Vec<char> = p.plain_text().chars().collect();
+    let ws = |c: char| c == ' ' || c == '\t';
+    let mut a = offset.min(cs.len());
+    while a > 0 && ws(cs[a - 1]) {
+        a -= 1;
+    }
+    let mut b = offset.min(cs.len());
+    while b < cs.len() && ws(cs[b]) {
+        b += 1;
+    }
+    let mut at = 0;
+    for r in &mut p.runs {
+        let n = r.text.chars().count();
+        if at < b && at + n > a {
+            r.text = r.text.chars().enumerate().map(|(i, c)| if (a..b).contains(&(at + i)) && c == '\t' { ' ' } else { c }).collect();
+        }
+        at += n;
+    }
+}
+
+/// The leading spaces and tabs of [p], in characters.
+fn lead_len(p: &Paragraph) -> usize {
+    p.plain_text().chars().take_while(|&ch| ch == ' ' || ch == '\t').count()
 }
 
 /// Seconds the caret is on, and then off, while it blinks.

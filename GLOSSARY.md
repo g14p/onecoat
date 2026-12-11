@@ -154,3 +154,4 @@ is updated.
 | **input log** | Settings → Debug: every pointer, wheel, button and touch event OneCoat gets and what it made of it. | The Firefox harness. |
 | **scratchpad** | The temporary folder of the work session where test homes, screenshots, release folders and logs live; not part of the project. | The vault; `dist/`. |
 | **smart overflow stopping** | Enter on a full page removes blank lines below the caret on that page (lowest first) instead of pushing text on to the next page (INTENTIONS 123). | Typing other than Enter, pasting. |
+| **autoindent** | Enter starts the new line with the line's own indent and leading spaces/tabs; Shift+Enter starts it below the caret (INTENTIONS 124). | The column a click started writing in (only Shift+Enter keeps a column). |

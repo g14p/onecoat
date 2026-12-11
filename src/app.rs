@@ -284,10 +284,9 @@ impl Shown {
         self.relayout_flow();
     }
 
-    /// The flow as typed: laid out again and shown, without reading the note again.
-    fn set_flow(&mut self, flow: &crate::flow::TextFlow) {
-        let fonts = crate::flowview::shared_fonts();
-        self.flow = Some(Arc::new(crate::flowview::layout_note(flow, &self.note, fonts)));
+    /// Show [flow], laid out as [frame].
+    fn set_flow_laid_out(&mut self, flow: &crate::flow::TextFlow, frame: crate::flowlayout::FlowFrame) {
+        self.flow = Some(Arc::new(frame));
         self.flow_text = Some(Arc::new(flow.clone()));
         self.flow_key = crate::flowview::flow_key(&self.note);
     }
@@ -6542,7 +6541,10 @@ impl App {
     /// blinking ([crate::flowtype::caret_shown]).
     fn caret_blink(&mut self, ctx: &egui::Context) -> bool {
         let Some(t) = self.flow_typing.as_ref() else { return false };
-        let now = format!("{:?} {:?} {}", t.caret, t.spot(), t.flow.paragraphs.iter().map(|p| p.len()).sum::<usize>());
+        // Anything that moves the caret on screen (also Tab changing a line's indent) shows it
+        // at once and starts the blink over, as in vim and other editors.
+        let shown_at = self.flow_frame().and_then(|f| f.caret_rect(t.caret.para, t.caret.offset)).map(|(p, r)| (p, r.x.round() as i64, r.y.round() as i64));
+        let now = format!("{:?} {:?} {:?} {}", t.caret, t.spot(), shown_at, t.flow.paragraphs.iter().map(|p| p.len()).sum::<usize>());
         if self.caret_seen.0 != now {
             self.caret_seen = (now, Instant::now());
         }
@@ -6594,11 +6596,10 @@ impl App {
         let bytes = if t.flow.is_empty() { None } else { Some(Arc::new(crate::flow::write(&t.flow))) };
         let join = self.flow_version == Some(shown.session.version()) && self.last_edit.is_some_and(|e| e.elapsed() < FLOW_JOIN);
         // Ink on lines the edit moved moves with them, in the same undo step (INTENTIONS 122).
+        // Laid out once per change: for the ink and then for showing it.
+        let new_frame = crate::flowview::layout_note(&t.flow, &shown.note, crate::flowview::shared_fonts());
         let moves = match (self.settings.ink_follows_text, shown.flow.clone(), shown.flow_text.clone()) {
-            (true, Some(old_frame), Some(old_flow)) => {
-                let new_frame = crate::flowview::layout_note(&t.flow, &shown.note, crate::flowview::shared_fonts());
-                crate::inkfollow::ops(shown.session.doc(), (&old_flow, &old_frame), (&t.flow, &new_frame))
-            }
+            (true, Some(old_frame), Some(old_flow)) => crate::inkfollow::ops(shown.session.doc(), (&old_flow, &old_frame), (&t.flow, &new_frame)),
             _ => Vec::new(),
         };
         let moved = !moves.is_empty();
@@ -6609,7 +6610,7 @@ impl App {
                     Some(b) => shown.note.assets.insert(crate::flowview::ENTRY.into(), b),
                     None => shown.note.assets.remove(crate::flowview::ENTRY),
                 };
-                shown.set_flow(&t.flow);
+                shown.set_flow_laid_out(&t.flow, new_frame);
                 if moved {
                     // The ink moved too: its pages are drawn again.
                     self.ink_gen += 1;
@@ -6729,7 +6730,11 @@ impl App {
                         used[n] = true;
                     } else if let Some(k) = k {
                         let before = (k == K::Enter && smart_overflow).then(|| t.flow.clone());
-                        t.key(&frame, k, modifiers.shift);
+                        if k == K::Enter && modifiers.shift {
+                            t.enter_in_column(&frame, crate::flowview::shared_fonts());
+                        } else {
+                            t.key(&frame, k, modifiers.shift);
+                        }
                         // A full page makes room from its blank lines below the caret first
                         // (INTENTIONS 123).
                         if let (Some(before), Some(note)) = (before, note) {

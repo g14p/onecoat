@@ -292,29 +292,28 @@ fn centred_lines_and_list_items_take_no_indent() {
 }
 
 #[test]
-fn enter_keeps_writing_in_the_clicked_column() {
+fn shift_enter_starts_the_next_line_below_the_caret() {
     // Past a line's text:
     let mut t = typing(vec![plain("one")]);
     let f = frame(&t);
     let l = f.pages[0].lines[0].clone();
-    let want = l.caret_x(3) + 300.0;
-    t.click(&f, &fonts(), 0, want, mid(&l), false);
+    t.click(&f, &fonts(), 0, l.caret_x(3) + 300.0, mid(&l), false);
     t.type_text("two");
-    let want = x_of(&t, 0, t.flow.paragraphs[0].len() - 3); // where "two" went (within half a space of the click)
+    let want = x_of(&t, 0, t.flow.paragraphs[0].len()); // the caret, after "two"
     let f = frame(&t);
-    t.key(&f, Key::Enter, false);
+    t.enter_in_column(&f, &fonts());
     t.type_text("three");
     let p1 = t.flow.paragraphs[1].plain_text();
     let first = p1.len() - p1.trim_start().len();
-    assert!((x_of(&t, 1, first) - want).abs() <= space_w() / 2.0 + 0.5, "\"three\" under \"two\": {p1:?}, indent {}", t.flow.paragraphs[1].indent);
-    // And again on the next line.
+    assert!((x_of(&t, 1, first) - want).abs() <= space_w() / 2.0 + 0.5, "\"three\" below the caret: {p1:?}, indent {}", t.flow.paragraphs[1].indent);
+    // Then plain Enter keeps that line's lead.
     let f = frame(&t);
     t.key(&f, Key::Enter, false);
     t.type_text("four");
     let p2 = t.flow.paragraphs[2].plain_text();
     let first = p2.len() - p2.trim_start().len();
     assert!((x_of(&t, 2, first) - want).abs() <= space_w() / 2.0 + 0.5);
-    // An empty line clicked into:
+    // An empty line clicked into: plain Enter keeps its indent and spaces.
     let mut t = typing(vec![plain("")]);
     let f = frame(&t);
     let l = f.pages[0].lines[0].clone();
@@ -325,6 +324,63 @@ fn enter_keeps_writing_in_the_clicked_column() {
     t.key(&f, Key::Enter, false);
     t.type_text("b");
     assert_eq!((t.flow.paragraphs[1].indent, t.flow.paragraphs[1].plain_text().as_str()), (1, "    b"));
+}
+
+#[test]
+fn enter_after_text_written_right_of_a_line_starts_at_the_lines_start() {
+    // "word1 word2", a click 4 spaces past "2", "Haus", Enter, "Katze" (INTENTIONS 124).
+    let mut t = typing(vec![plain("word1 word2"), plain("word3")]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    t.click(&f, &fonts(), 0, l.caret_x(11) + 4.0 * space_w(), mid(&l), false);
+    t.type_text("Haus");
+    let f = frame(&t);
+    t.key(&f, Key::Enter, false);
+    t.type_text("Katze");
+    assert_eq!(text(&t), "word1 word2    Haus\nKatze\nword3");
+    assert_eq!(t.flow.paragraphs[1].indent, 0);
+}
+
+#[test]
+fn enter_keeps_the_lines_indent_and_shift_enter_goes_below_the_caret() {
+    let tabbed = |s: &str, i| Paragraph { indent: i, ..plain(s) };
+    let mut t = typing(vec![tabbed("word1 word2 Haus", 2), tabbed("word3", 3)]);
+    let f = frame(&t);
+    t.key(&f, Key::End, false);
+    t.key(&f, Key::Enter, false);
+    t.type_text("Katze");
+    assert_eq!(text(&t), "word1 word2 Haus\nKatze\nword3");
+    assert_eq!(t.flow.paragraphs.iter().map(|p| p.indent).collect::<Vec<_>>(), vec![2, 2, 3]);
+    // Shift+Enter: below the caret.
+    let mut t = typing(vec![tabbed("word1 word2 Haus", 2), tabbed("word3", 3)]);
+    let f = frame(&t);
+    t.key(&f, Key::End, false);
+    let want = x_of(&t, 0, 16);
+    t.enter_in_column(&f, &fonts());
+    t.type_text("Katze");
+    let p1 = t.flow.paragraphs[1].plain_text();
+    let first = p1.len() - p1.trim_start().len();
+    assert_eq!(p1.trim_start(), "Katze");
+    assert!((x_of(&t, 1, first) - want).abs() <= space_w() / 2.0 + 0.5, "{p1:?} indent {}", t.flow.paragraphs[1].indent);
+    assert_eq!(text(&t).lines().last(), Some("word3"));
+}
+
+#[test]
+fn ctrl_u_keeps_the_lines_leading_space_and_ctrl_backspace_takes_a_word() {
+    let mut t = typing(vec![Paragraph { indent: 2, ..plain("  word1 word2 Haus") }, plain("word3")]);
+    let f = frame(&t);
+    t.key(&f, Key::End, false);
+    t.key(&f, Key::LineBackspace, false);
+    assert_eq!(text(&t), "  \nword3", "back to the leading spaces, as vim's Ctrl+U");
+    assert_eq!(t.flow.paragraphs[0].indent, 2);
+    let f = frame(&t);
+    t.key(&f, Key::LineBackspace, false);
+    assert_eq!(text(&t), "\nword3", "a second Ctrl+U takes the spaces");
+    let mut t = typing(vec![Paragraph { indent: 2, ..plain("word1 word2 Haus") }, plain("word3")]);
+    let f = frame(&t);
+    t.key(&f, Key::End, false);
+    t.key(&f, Key::WordBackspace, false);
+    assert_eq!(text(&t), "word1 word2 \nword3");
 }
 
 #[test]
@@ -359,21 +415,21 @@ fn a_click_far_right_stops_short_of_the_margin() {
 }
 
 #[test]
-fn enter_keeps_the_column_after_a_line_in_another_font() {
+fn shift_enter_keeps_the_column_after_a_line_in_another_font() {
     let wide = CharStyle { face: Some("Lora".into()), bold: true, size_pt: Some(18.0), ..CharStyle::default() };
     let mut t = typing(vec![Paragraph { runs: vec![Run { text: "Big bold".into(), style: wide }], ..Paragraph::default() }]);
     let f = frame(&t);
     let l = f.pages[0].lines[0].clone();
     t.click(&f, &fonts(), 0, l.caret_x(8) + 250.0, mid(&l), false);
     t.type_text("here");
-    let want = x_of(&t, 0, t.flow.paragraphs[0].len() - 4);
+    let want = x_of(&t, 0, t.flow.paragraphs[0].len());
     let f = frame(&t);
-    t.key(&f, Key::Enter, false);
+    t.enter_in_column(&f, &fonts());
     t.type_text("under");
     let p1 = t.flow.paragraphs[1].plain_text();
     let first = p1.len() - p1.trim_start().len();
     let got = x_of(&t, 1, first);
-    assert!((got - want).abs() <= 6.0, "\"under\" under \"here\": {got} vs {want} ({p1:?})");
+    assert!((got - want).abs() <= 8.0, "\"under\" below the caret: {got} vs {want} ({p1:?})");
 }
 
 #[test]
@@ -731,4 +787,42 @@ fn the_caret_blinks_and_shows_right_after_moving() {
     assert!(caret_shown(0.0) && caret_shown(0.5));
     assert!(!caret_shown(0.6) && !caret_shown(1.0));
     assert!(caret_shown(1.1) && !caret_shown(1.7));
+}
+
+#[test]
+fn a_click_between_tabs_writes_there_and_the_tabs_become_spaces() {
+    // "Haus \t\t Katze", a click two spaces after "Haus ", "Esel" (INTENTIONS 124).
+    let mut t = typing(vec![plain("Haus \t\t Katze")]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    t.click(&f, &fonts(), 0, l.caret_x(6) + 0.2, mid(&l), false);
+    t.type_text("Esel");
+    assert_eq!(text(&t), "Haus  Esel  Katze");
+}
+
+#[test]
+fn a_click_in_a_lines_indent_writes_there_and_the_text_stays() {
+    let mut t = typing(vec![Paragraph { indent: 2, ..plain("Katze") }]);
+    let f = frame(&t);
+    let l = f.pages[0].lines[0].clone();
+    let text_x = l.caret_x(0);
+    let x = text_x - 48.0 - 2.0 * space_w(); // in the first indent step, two spaces before its end
+    t.click(&f, &fonts(), 0, x, mid(&l), false);
+    t.type_text("Esel");
+    let p = t.flow.paragraphs[0].plain_text();
+    assert_eq!(t.flow.paragraphs[0].indent, 0, "{p:?}");
+    assert!(p.trim_start().starts_with("Esel") && p.ends_with("Katze"), "{p:?}");
+    let e = p.find("Esel").unwrap();
+    assert!((x_of(&t, 0, e) - x).abs() <= space_w() / 2.0 + 0.5, "Esel where clicked");
+    for _ in 0..4 {
+        let f = frame(&t);
+        t.key(&f, Key::Backspace, false);
+    }
+    let p = t.flow.paragraphs[0].plain_text();
+    let k = p.find("Katze").unwrap();
+    assert!((x_of(&t, 0, k) - text_x).abs() <= space_w() / 2.0 + 0.5, "without Esel, Katze is where it was: {p:?}");
+    // Nothing typed: nothing changes.
+    let mut t = typing(vec![Paragraph { indent: 2, ..plain("Katze") }]);
+    t.click(&f, &fonts(), 0, x, mid(&l), false);
+    assert_eq!((t.flow.paragraphs[0].indent, text(&t).as_str()), (2, "Katze"));
 }

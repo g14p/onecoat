@@ -2517,3 +2517,43 @@ the direction, not current work.
 - **Decided** (by me): only Enter makes room this way (typing a long word or pasting still
   overflows); the red glow, crop and cut-to-clipboard ideas were not built, since the owner liked
   this one most.
+
+## 124. Enter, Shift+Enter, Ctrl+U and clicks into white space, as in other editors (Dec 11)
+- **Request**: "word1 word2 / word3 [...] click 4 spaces after the "2" [...] enter the word "Haus"
+  and press enter then enter Katze [...] Make it so that it results in "word1 word2    Haus /
+  Katze / word3" when enter was pressed and [Katze far right, below the caret] when Shift enter
+  was pressed. Think about the editor behavior in case there are some tabs before the text."
+  With two tabs before the line: Enter gives the new line the same two tabs, Shift+Enter puts
+  Katze below the caret. Ctrl+U after "Haus" [the owner's example showed the line unchanged];
+  Ctrl+Backspace after "Haus" leaves "word1 word2 ". "Think about this and reimplement the logic
+  so that editor feels like others and not weird." Then: "regardless of where tabs are i should
+  be able to click anywhere to input text. In emergencies tabs need to be split into spaces:
+  "Haus \tab \tab Katze" should result in "Haus   Esel   Katze" when i click two spaces after
+  "Haus " and enter "Esel"."
+- **Change (awaiting the owner's test)**:
+  - Enter starts the new line with the line's own indent (the Tab levels) and leading spaces
+    and tabs, as vim's autoindent; not in the column a click started writing in. (Before, Enter
+    kept that column: INTENTIONS 41's "stay as indented as the clicked position" now holds for a
+    click into an empty line, whose indent and spaces are the line's own.)
+  - Shift+Enter starts the new line's text right below the caret (indent steps plus spaces).
+  - Ctrl+U deletes back to the line's leading white space, as vim's insert-mode Ctrl+U; a
+    second Ctrl+U deletes that too. Ctrl+Backspace deletes the word before the caret (as
+    already).
+  - A click inside a line's indent, left of its text, writes there: the indent past the click
+    becomes spaces, so the text stays where it was until something is typed. A click next to tab
+    characters writes there and those tabs become spaces (a tab is a space wide in xnotes, so
+    nothing moves). Both happen only when something is typed.
+- **Decided** (by me): the owner's Ctrl+U example showed the line unchanged; I took vim's Ctrl+U
+  (keep the indent, delete the text before the caret) as meant.
+
+## 125. The caret shows when it moves; typing feels fluid (Dec 11)
+- **Request**: "I want the blinking cursor regardless of the blinking schedule to appear whenever
+  it changed its position. Look how other texteditors do it f.e. vim." and "Text editing in
+  content pane has sometimes long reaction times. Write some text and measure reaction times and
+  improve them, so it feels fluid."
+- **Change (awaiting the owner's test)**: the caret shows and starts blinking anew whenever its
+  place on screen changes, also when Tab or Shift+Tab moves the line. Measured with
+  `examples/typebench.rs` on a real 250 KB note (release build): a keystroke took 1.6 ms, of which
+  one of the three layouts was redundant (now two); the save 0.8 s after typing stops took 62 ms,
+  which froze the window once at each pause: its history copy is now written in the background
+  (34 ms left, mostly writing the note's zip).

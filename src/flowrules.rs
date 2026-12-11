@@ -6,7 +6,7 @@
 //! | Rule | Field | Default | INTENTIONS |
 //! |---|---|---|---|
 //! | A click past a line's end, in an empty line or below the text puts the caret there; the empty lines, indent and spaces are written with the first letter typed | [gap_min_spaces](EditRules::gap_min_spaces), [margin_spaces](EditRules::margin_spaces), [gap_line_slack_px](EditRules::gap_line_slack_px) | 0.75 space, 2 spaces, 1 px | 41 |
-//! | Enter goes on in the clicked column (same indent and spaces); a plain line starting with spaces keeps them | [enter_keeps_column](EditRules::enter_keeps_column) | on | 41 |
+//! | Enter keeps the line's indent and leading spaces/tabs; Shift+Enter goes on below the caret | [enter_keeps_column](EditRules::enter_keeps_column) | on | 41, 124 |
 //! | Ctrl+U and Ctrl+K delete to the line's start or end | [line_scope](EditRules::line_scope) | the shown line | 46 |
 //! | A triple click selects a line | [line_scope](EditRules::line_scope) | the shown line | 48 |
 //! | Ctrl+B / I / Shift+U with nothing selected format the part of the line around the caret | [format_whole_part](EditRules::format_whole_part) (setting) | on | 47 |

@@ -476,7 +476,7 @@ impl Session {
         self.hash = fnv(&bytes);
         self.stamp = self.store.stamp();
         self.base = Base::of(&self.doc);
-        self.history.record(&self.doc, now_ms());
+        self.history.record_base(self.base.clone(), now_ms());
         self.dirty = false;
         self.seen = None;
         self.gone = false;

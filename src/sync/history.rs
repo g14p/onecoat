@@ -81,15 +81,24 @@ pub struct History {
     mem: Vec<(u64, Base)>,
     /// Without a folder: the places the note had ([History::places]).
     mem_places: Vec<(PathBuf, u64)>,
+    /// A version being written in the background (saving does not wait for it); anything that
+    /// reads the folder waits first, so it always sees it.
+    pending: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl Drop for History {
+    fn drop(&mut self) {
+        self.flush();
+    }
 }
 
 impl History {
     pub fn memory() -> History {
-        History { dir: None, mem: vec![], mem_places: vec![] }
+        History { dir: None, mem: vec![], mem_places: vec![], pending: Default::default() }
     }
 
     pub fn at(dir: impl Into<PathBuf>) -> History {
-        History { dir: Some(dir.into()), mem: vec![], mem_places: vec![] }
+        History { dir: Some(dir.into()), mem: vec![], mem_places: vec![], pending: Default::default() }
     }
 
     /// Where versions of the note at [path] are kept.
@@ -108,23 +117,18 @@ impl History {
         self.dir.as_deref()
     }
 
+    /// Wait for a version still being written.
+    pub fn flush(&self) {
+        let h = self.pending.lock().ok().and_then(|mut p| p.take());
+        if let Some(h) = h {
+            let _ = h.join();
+        }
+    }
+
     fn files(&self) -> Vec<(u64, PathBuf)> {
+        self.flush();
         let Some(dir) = &self.dir else { return vec![] };
-        let mut v: Vec<(u64, PathBuf)> = std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| {
-                let p = e.path();
-                let name = p.file_name()?.to_str()?;
-                if !name.ends_with(".version") {
-                    return None;
-                }
-                Some((name.split('-').next()?.parse().ok()?, p))
-            })
-            .collect();
-        v.sort();
-        v
+        files_in(dir)
     }
 
     fn id(b: &Base) -> u64 {
@@ -135,7 +139,12 @@ impl History {
 
     /// Keep [doc] as a version made at [now] (ms), unless it is the newest one already.
     pub fn record(&mut self, doc: &Doc, now: u64) {
-        let b = Base::of(doc);
+        self.record_base(Base::of(doc), now);
+    }
+
+    /// [record] with the note's [Base] already worked out. With a folder, the version is written
+    /// in the background.
+    pub fn record_base(&mut self, b: Base, now: u64) {
         let id = History::id(&b);
         match &self.dir {
             None => {
@@ -152,46 +161,34 @@ impl History {
                 });
             }
             Some(dir) => {
-                let files = self.files();
-                if files.last().is_some_and(|(_, p)| p.to_string_lossy().contains(&format!("-{id:016x}."))) {
-                    return;
+                self.flush();
+                let dir = dir.clone();
+                let h = std::thread::spawn(move || {
+                    let files = files_in(&dir);
+                    if files.last().is_some_and(|(_, p)| p.to_string_lossy().contains(&format!("-{id:016x}."))) {
+                        return;
+                    }
+                    if std::fs::create_dir_all(&dir).is_err() {
+                        return;
+                    }
+                    let entries: serde_json::Map<String, Value> = b.entries.iter().map(|(n, h)| (n.clone(), json!(format!("{h:016x}")))).collect();
+                    let body = json!({"manifest": b.manifest, "entries": entries});
+                    let path = dir.join(format!("{now}-{id:016x}.version"));
+                    let _ = write_zip(&path, "version.json", body.to_string().as_bytes());
+                    prune_dir(&dir, now);
+                });
+                if let Ok(mut p) = self.pending.lock() {
+                    *p = Some(h);
                 }
-                if std::fs::create_dir_all(dir).is_err() {
-                    return;
-                }
-                let entries: serde_json::Map<String, Value> = b.entries.iter().map(|(n, h)| (n.clone(), json!(format!("{h:016x}")))).collect();
-                let body = json!({"manifest": b.manifest, "entries": entries});
-                let path = dir.join(format!("{now}-{id:016x}.version"));
-                let _ = write_zip(&path, "version.json", body.to_string().as_bytes());
-                self.prune(now);
             }
         }
     }
 
     /// Thin the versions out (§5.2), and keep the folder under [MAX_BYTES].
     pub fn prune(&mut self, now: u64) {
-        let files = self.files();
-        let times: Vec<u64> = files.iter().map(|(t, _)| *t).collect();
-        let k = keep(&times, now);
-        let mut size = 0u64;
-        for ((_, p), keep) in files.iter().zip(&k).rev() {
-            let len = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-            if !keep || size + len > MAX_BYTES {
-                let _ = std::fs::remove_file(p);
-            } else {
-                size += len;
-            }
-        }
-        // Whole files put away (overwritten versions, merged conflict copies): kept 30 days.
-        let Some(dir) = &self.dir else { return };
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let t = name.split('-').next().and_then(|t| t.parse::<u64>().ok());
-            if let (true, Some(t)) = (name.ends_with(".xnote"), t) {
-                if now.saturating_sub(t) > STASH_DAYS * DAY {
-                    let _ = std::fs::remove_file(e.path());
-                }
-            }
+        self.flush();
+        if let Some(dir) = &self.dir {
+            prune_dir(dir, now);
         }
     }
 
@@ -205,6 +202,7 @@ impl History {
 
     /// Put a whole file away here (a merged conflict copy, a version a manual save overwrote).
     pub fn stash(&mut self, bytes: &[u8], label: &str, now: u64) -> Option<PathBuf> {
+        self.flush();
         let dir = self.dir.as_ref()?;
         std::fs::create_dir_all(dir).ok()?;
         let p = dir.join(format!("{now}-{label}.xnote"));
@@ -215,6 +213,7 @@ impl History {
     /// The note went from [from] to [path] (moved or renamed, here or elsewhere): its history
     /// goes along, and the move is noted ([History::places]).
     pub fn move_to(&mut self, from: &Path, path: &Path) {
+        self.flush();
         match History::folder_for(path) {
             Some(new) if self.dir.is_some() => self.move_dir(from, path, new),
             _ => self.note_place(from, path),
@@ -223,6 +222,7 @@ impl History {
 
     /// [move_to] with the new history folder given ([new]).
     pub fn move_dir(&mut self, from: &Path, path: &Path, new: PathBuf) {
+        self.flush();
         if let Some(old) = self.dir.clone() {
             if new != old && old.exists() && !new.exists() {
                 if let Some(parent) = new.parent() {
@@ -267,6 +267,50 @@ impl History {
             }
         }
     }
+}
+
+fn prune_dir(dir: &Path, now: u64) {
+    let files = files_in(dir);
+    let times: Vec<u64> = files.iter().map(|(t, _)| *t).collect();
+    let k = keep(&times, now);
+    let mut size = 0u64;
+    for ((_, p), keep) in files.iter().zip(&k).rev() {
+        let len = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        if !keep || size + len > MAX_BYTES {
+            let _ = std::fs::remove_file(p);
+        } else {
+            size += len;
+        }
+    }
+    // Whole files put away (overwritten versions, merged conflict copies): kept 30 days.
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let t = name.split('-').next().and_then(|t| t.parse::<u64>().ok());
+        if let (true, Some(t)) = (name.ends_with(".xnote"), t) {
+            if now.saturating_sub(t) > STASH_DAYS * DAY {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
+/// The versions kept in [dir], oldest first.
+fn files_in(dir: &Path) -> Vec<(u64, PathBuf)> {
+    let mut v: Vec<(u64, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let name = p.file_name()?.to_str()?;
+            if !name.ends_with(".version") {
+                return None;
+            }
+            Some((name.split('-').next()?.parse().ok()?, p))
+        })
+        .collect();
+    v.sort();
+    v
 }
 
 fn write_zip(path: &Path, name: &str, data: &[u8]) -> std::io::Result<()> {
