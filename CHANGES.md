@@ -4,6 +4,20 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.39.0
+- Enter on a full page first removes blank lines below the caret on that page, so the pages after stay as they are (Settings, Typing, to turn off).
+  de: Enter auf einer vollen Seite entfernt zuerst leere Zeilen unter dem Cursor auf dieser Seite, damit die folgenden Seiten bleiben, wie sie sind (abschaltbar unter Einstellungen, Tippen).
+- Enter starts the new line with the line's own indent; Shift+Enter starts it right below the caret.
+  de: Enter beginnt die neue Zeile mit der Einrückung der Zeile; Umschalt+Enter beginnt sie direkt unter dem Cursor.
+- Ctrl+U deletes back to the line's leading spaces, as in vim; again, those too.
+  de: Strg+U löscht bis zu den führenden Leerzeichen der Zeile, wie in vim; nochmals auch diese.
+- A click into a line's indent or between tabs writes right there.
+  de: Ein Klick in die Einrückung einer Zeile oder zwischen Tabulatoren schreibt genau dort.
+- The caret shows at once whenever it moves, also on Tab and Shift+Tab.
+  de: Der Cursor erscheint sofort, wenn er sich bewegt, auch bei Tab und Umschalt+Tab.
+- Typing is quicker, and the save after a pause no longer makes the window stutter as much.
+  de: Tippen ist schneller, und das Speichern nach einer Pause lässt das Fenster kaum noch stocken.
+
 ## 0.38.0
 - New notes are A4 upright and open zoomed in, the page filling the width. Settings, Notes still chooses another kind.
   de: Neue Notizen sind A4 hochkant und öffnen vergrößert, die Seite füllt die Breite. Einstellungen, Notizen wählt weiterhin eine andere Art.
