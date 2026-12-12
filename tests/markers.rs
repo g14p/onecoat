@@ -158,3 +158,30 @@ fn a_tap_that_slides_a_little_still_counts_on_a_marker() {
     assert!(!tapped(false, true, false, 2.0), "let go outside it");
     assert!(!tapped(false, false, true, 0.0), "still held");
 }
+
+#[test]
+fn a_marker_snaps_back_at_least_four_times_faster_than_it_bends() {
+    // Owner: "the ease in and ease out need to be different durations! As the snap back of a page
+    // marker should be much faster i assume that ease out should be at least 4times shorter time
+    // then easein duration".
+    use onecoat_viewer::markers::{bend_step, BEND_IN_S, BEND_OUT_S};
+    const { assert!(BEND_OUT_S * 4.0 <= BEND_IN_S + 1e-6) };
+    let dt = 1.0 / 240.0;
+    let (mut p, mut frames_in) = (0.0f32, 0);
+    while p < 1.0 {
+        p = bend_step(p, true, dt);
+        frames_in += 1;
+    }
+    let mut frames_out = 0;
+    while p > 0.0 {
+        p = bend_step(p, false, dt);
+        frames_out += 1;
+    }
+    assert!(frames_out * 4 <= frames_in, "in {frames_in} frames, out {frames_out}");
+    assert!((frames_in as f32 * dt - BEND_IN_S).abs() < 2.0 * dt);
+    // Halfway back on leaving, it snaps from where it is, not from the full bend.
+    assert_eq!(bend_step(0.5, false, BEND_OUT_S / 2.0), 0.0);
+    // Never past the ends, and a long frame finishes the move.
+    assert_eq!(bend_step(0.9, true, 1.0), 1.0);
+    assert_eq!(bend_step(0.0, false, dt), 0.0);
+}

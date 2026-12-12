@@ -52,6 +52,23 @@ pub fn bend(s: f32, free: f32, amount: f32) -> f32 {
     amount * free * (0.04 * y * y - 0.001 * y * y * y) / 10.0
 }
 
+/// Seconds a marker takes to bend under the pointer.
+pub const BEND_IN_S: f32 = 0.18;
+/// Seconds it takes to snap back when the pointer leaves: four times faster (owner: "the snap back
+/// of a page marker should be much faster … at least 4times shorter").
+pub const BEND_OUT_S: f32 = BEND_IN_S / 4.0;
+
+/// One frame of the bend's progress [p] (0 straight, 1 bent, linear in time; drawn eased):
+/// towards 1 over [BEND_IN_S] while [hovered], back to 0 over [BEND_OUT_S] otherwise, from
+/// wherever it is.
+pub fn bend_step(p: f32, hovered: bool, dt: f32) -> f32 {
+    if hovered {
+        (p + dt / BEND_IN_S).min(1.0)
+    } else {
+        (p - dt / BEND_OUT_S).max(0.0)
+    }
+}
+
 /// The room for the top row, from the middle of the page ([page] = its left and right x, cut by
 /// the pane's left edge [area_left]) to the row's right end [right]: the markers never reach
 /// further left, so they leave the note's title and date free (owner).

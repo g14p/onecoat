@@ -2600,7 +2600,7 @@ the direction, not current work.
   - Attached to the page: the marker's foot lies on the top of the page in view, flush with its right edge; it sticks up into the grey above. Square corners. Fainter colours; the foot on the page an even fainter version of the same colour; a thin edge in the marker's colour.
   - Order from the right: eye ("Most Recent View"), pen ("Most Recent Edit"), the owner's own markers, then + ("make three of those makers … one with a plus which opens a dialogue for creating a new marker"). "if there are too many to show they go into the list": a "+N" marker left of the own ones lists them.
   - The arrow round the eye and the pen runs clockwise.
-  - Hover: "it should graphically bend a bit in a curvy way like a biegebalken"; the owner's curve: in y = 0…10, tangent (0,1) at y = 0 and parallel to (1,2) at y = 10, cubic in between → x(y) = 0.04y² − 0.001y³ (tip at 3, chosen by Claude), both sides follow it (sheared). "timely interpolate between the straight and bended version": eased over 0.18 s. "hovering on a marker reveals its title".
+  - Hover: "it should graphically bend a bit in a curvy way like a biegebalken"; the owner's curve: in y = 0…10, tangent (0,1) at y = 0 and parallel to (1,2) at y = 10, cubic in between → x(y) = 0.04y² − 0.001y³ (tip at 3, chosen by Claude), both sides follow it (sheared). "timely interpolate between the straight and bended version": eased over 0.18 s; snapping back takes a quarter of that (0.045 s, see 142). "hovering on a marker reveals its title".
   - "on the overlapping section of the plusmarker is a small "v" like arrow down. When clicked the markers still work but only their overlapping region is visible. when hovering that arrow already this is previewed". Folded, the arrow is ^; the folded state is an app setting ("Fold the bookmarks"), kept with the other settings.
   - Right-click on an own marker: "Remove bookmark" (Claude's addition).
   - The "right side" docking switch is gone: the owner chose the top.
@@ -2788,3 +2788,17 @@ and scale them in onecoat"
   from one note to another (also between two notes side by side).
 - Selected strokes: change their style (colour, width, pen kind) and scale them.
 - Not in 0.42.0; this is the next release's work.
+
+## 142. A page marker snaps back four times faster than it bends (Dec 12)
+
+Owner: "i want you to also have look again at the animation of the page markers. Please fix and
+update my intentions: the ease in and ease out need to be different durations! As the snap back
+of a page marker should be much faster i assume that ease out should be at least 4times shorter
+time then easein duration"
+
+- Bending under the pointer (ease in) takes 0.18 s; snapping back when the pointer leaves (ease
+  out) takes 0.045 s, a quarter. Before, both took 0.18 s (egui's `animate_bool_with_time` uses
+  one duration for both ways).
+- A snap back that starts halfway goes from where the marker is, at the fast speed. Both ways are
+  drawn with the same smooth curve (smoothstep).
+- `markers::{bend_step, BEND_IN_S, BEND_OUT_S}`; tested in tests/markers.rs.

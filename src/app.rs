@@ -4243,8 +4243,16 @@ impl App {
             let id = egui::Id::unique(("page-marker", pk, j, &label));
             let resp = ui.interact(full, id, Sense::click_and_drag());
             let hovered = resp.hovered();
-            // Eased in and back out, so the bend moves (owner: "timely interpolate").
-            let t = ctx.animate_bool_with_time(id.with("bend"), hovered && !folded, 0.18);
+            // Eased in and back out, so the bend moves (owner: "timely interpolate"); it snaps
+            // back four times faster than it bends (owner).
+            let key = id.with("bend");
+            let before: f32 = ctx.data(|d| d.get_temp(key)).unwrap_or(0.0);
+            let dt = ctx.input(|i| i.stable_dt).min(0.1);
+            let t = crate::markers::bend_step(before, hovered && !folded, dt);
+            if t != before {
+                ctx.data_mut(|d| d.insert_temp(key, t));
+                ctx.request_repaint();
+            }
             let t = t * t * (3.0 - 2.0 * t);
             let m = |u: f32, s: f32| Pos2::new(cx + u + bend(s, FREE, t), top - s.max(0.0) + (-s).max(0.0));
             let fill = |a: u8| Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, a);
