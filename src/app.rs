@@ -350,6 +350,8 @@ pub struct App {
     fit_new: Option<PathBuf>,
     /// Where the first page's white paper was drawn this frame.
     paper_top: f32,
+    /// The white papers drawn this frame, as screen rects (for the markers between pages).
+    papers: Vec<Rect>,
     /// The dialog for a new page marker: its name and page (1-based) (INTENTIONS 128).
     new_marker: Option<(String, usize)>,
     /// The list of the page markers that did not fit is open.
@@ -764,6 +766,7 @@ impl App {
             canvas_rect: Rect::NOTHING,
             fit_new: None,
             paper_top: 0.0,
+            papers: Vec::new(),
             new_marker: None,
             marker_list: false,
             resume_at: None,
@@ -3671,6 +3674,7 @@ impl App {
                 let mut y = crate::markers::first_paper_top(area.min.y, off[1], z);
                 // The page markers stand on this edge (INTENTIONS 128).
                 self.paper_top = y;
+                self.papers.clear();
                 // Stroke shapes: ask for them when the note or the zoom step changes, nearest pages
                 // first; collect what the worker has finished.
                 let px = quarter_octave(1.0 / (s * ppp));
@@ -3825,6 +3829,7 @@ impl App {
                     let rect = Rect::from_min_size(paper.min + Vec2::new((ml - ox) * s, (mt - oy) * s), Vec2::new((page.width as f32 + ox) * s, (page.height as f32 + oy) * s));
                     y += paper.height() + gap;
                     layout.push(rect);
+                    self.papers.push(paper);
                     if !paper.intersects(clip) {
                         continue;
                     }
@@ -4084,7 +4089,6 @@ impl App {
         // Standing exactly on the top edge of the note's first page, flush with its right edge,
         // scrolling with it (owner: the foot's border is the page's upper border, however scrolled).
         let Some(&page) = self.layout.first() else { return };
-        let Some(top) = crate::markers::stand(self.paper_top, area.min.y) else { return };
         // Room for the bend of the rightmost one, and the scroll bar, when the pane cuts the page.
         let right = page.max.x.min(area.max.x - 0.3 * FREE - 12.0) - GAP;
         let left = page.min.x.max(area.min.x);
@@ -4103,6 +4107,47 @@ impl App {
         let painter = ui.painter().with_clip_rect(area);
         let ink = Color32::from_gray(70);
         let ctx = ui.ctx().clone();
+        // Reduced markers in the gaps between pages (owner's sketch): no plus there.
+        let mut go_between = None;
+        let papers: Vec<[f32; 2]> = self.papers.iter().map(|r| [r.min.y, r.max.y]).collect();
+        for (g, row_between) in crate::markers::between(&papers, right, &kinds).into_iter().enumerate() {
+            for (k, [a, b, c, d]) in row_between {
+                let r = Rect::from_min_max(Pos2::new(a, b), Pos2::new(c, d));
+                if !r.intersects(area) {
+                    continue;
+                }
+                let (rgb, label, target) = info(k);
+                let resp = ui.interact(r, egui::Id::unique(("small-marker", g, &label)), Sense::click());
+                let a = if resp.hovered() { 210 } else { 150 };
+                painter.rect(r, 0.0, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, a), Stroke::new(0.8, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, 110)), StrokeKind::Inside);
+                if resp.hovered() {
+                    let name = match k {
+                        Kind::View => self.tr("Most Recent View", "Zuletzt angesehen").to_string(),
+                        Kind::Edit => self.tr("Most Recent Edit", "Zuletzt bearbeitet").to_string(),
+                        _ => label.clone(),
+                    };
+                    let t = match target {
+                        Some(p) => format!("{name} · {} {}", self.tr("page", "Seite"), p + 1),
+                        None => name,
+                    };
+                    let galley = painter.layout_no_wrap(t, FontId::proportional(11.0), Color32::from_gray(40));
+                    let tr = Rect::from_min_size(Pos2::new(r.min.x - 30.0, r.max.y + 6.0), galley.size() + Vec2::new(16.0, 8.0));
+                    let tr = tr.translate(Vec2::new((area.max.x - 4.0 - tr.max.x).min(0.0), 0.0));
+                    painter.rect(tr, 2.0, Color32::from_gray(250), Stroke::new(1.0, Color32::from_gray(200)), StrokeKind::Inside);
+                    painter.galley(tr.min + Vec2::new(8.0, 4.0), galley, Color32::from_gray(40));
+                }
+                if resp.clicked() {
+                    go_between = target;
+                }
+            }
+        }
+        let Some(top) = crate::markers::stand(self.paper_top, area.min.y) else {
+            if let Some(p) = go_between {
+                self.count("recent_bookmark", false);
+                self.scroll_to_page(p, true);
+            }
+            return;
+        };
         // The fold arrow on the plus marker's foot; hovering it shows what a click does.
         let arrow = Rect::from_center_size(Pos2::new(x0 + W / 2.0, top + FOOT / 2.0), Vec2::splat(FOOT));
         let arrow_resp = ui.interact(arrow, egui::Id::unique("marker-fold"), Sense::click());
@@ -4289,7 +4334,7 @@ impl App {
         } else {
             self.marker_list = false;
         }
-        if let Some(p) = go {
+        if let Some(p) = go.or(go_between) {
             self.count("recent_bookmark", false);
             self.scroll_to_page(p, true);
         }

@@ -87,3 +87,36 @@ fn however_the_note_is_scrolled_or_zoomed_the_markers_stand_on_the_first_pages_t
         }
     }
 }
+
+use onecoat_viewer::markers::{between, Kind as K, W as WIDTH};
+
+/// Owner: "also show them between pages in a reduced version" (sketch: small tabs in the grey
+/// gap, the eye on the right, the pen left of it).
+#[test]
+fn reduced_markers_sit_inside_every_gap_between_pages_right_aligned_eye_last() {
+    // Three papers on screen as [top, bottom]; the top row's right end at 900; gaps of 28 px.
+    let papers = [[100.0, 1000.0], [1028.0, 1928.0], [1956.0, 2856.0]];
+    let kinds = [K::Plus, K::Own(0), K::Edit, K::View];
+    let rows = between(&papers, 900.0, &kinds);
+    assert_eq!(rows.len(), 2, "one row per gap");
+    for (g, row) in rows.iter().enumerate() {
+        let (above, below) = (papers[g][1], papers[g + 1][0]);
+        // No plus between pages; the rest in their order, the eye on the far right.
+        let order: Vec<K> = row.iter().map(|(k, _)| *k).collect();
+        assert_eq!(order, vec![K::Own(0), K::Edit, K::View]);
+        let mut last_right = f32::MIN;
+        for (_, [x0, y0, x1, y1]) in row {
+            assert!(*y0 > above && *y1 < below, "inside the gap, off the paper: {y0}..{y1} in {above}..{below}");
+            assert!(((y0 + y1) / 2.0 - (above + below) / 2.0).abs() < 1e-3, "centred in the gap");
+            assert_eq!(x1 - x0, WIDTH, "as wide as on the first page (owner)");
+            assert!(*x0 > last_right, "left to right, not overlapping");
+            last_right = *x1;
+        }
+        assert_eq!(last_right, 900.0, "in the columns of the markers on the first page");
+        let xs: Vec<f32> = row.iter().map(|(_, r)| r[0]).collect();
+        assert!(xs.windows(2).all(|w| (w[1] - w[0] - onecoat_viewer::markers::SLOT).abs() < 1e-3), "same spacing as on top: {xs:?}");
+    }
+    // One page: no gap, no row. No markers: empty rows are left out.
+    assert!(between(&papers[..1], 900.0, &kinds).is_empty());
+    assert!(between(&papers, 900.0, &[K::Plus]).is_empty());
+}

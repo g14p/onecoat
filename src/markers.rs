@@ -72,3 +72,25 @@ pub fn stand(paper_top: f32, area_top: f32) -> Option<f32> {
 pub fn parts(page_top: f32) -> ([f32; 2], [f32; 2]) {
     ([page_top - FREE, page_top], [page_top, page_top + FOOT])
 }
+
+/// The reduced markers in the gaps between pages (owner's sketch): for each gap between two
+/// papers ([top, bottom] on screen, in order) the markers of [kinds] but the plus and the "+N",
+/// as [x0, y0, x1, y1], centred in the gap at 55 % of its height, as wide as on the first page and
+/// in the same columns: the last (the eye) ends at [right], where the top row ends.
+pub fn between(papers: &[[f32; 2]], right: f32, kinds: &[Kind]) -> Vec<Vec<(Kind, [f32; 4])>> {
+    let small: Vec<Kind> = kinds.iter().copied().filter(|k| matches!(k, Kind::Own(_) | Kind::Edit | Kind::View)).collect();
+    if small.is_empty() {
+        return vec![];
+    }
+    papers.windows(2).map(|w| {
+        let (above, below) = (w[0][1], w[1][0]);
+        let h = (below - above) * 0.55;
+        let (wd, step) = (W, SLOT);
+        let mid = (above + below) / 2.0;
+        let n = small.len();
+        small.iter().enumerate().map(|(i, &k)| {
+            let x1 = right - (n - 1 - i) as f32 * step;
+            (k, [x1 - wd, mid - h / 2.0, x1, mid + h / 2.0])
+        }).collect()
+    }).collect()
+}
