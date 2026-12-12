@@ -62,6 +62,33 @@ impl Chord {
     }
 }
 
+/// Ctrl+B, then A: a new page marker for the page in view ("Bookmarks Add", owner).
+#[derive(Debug, Default)]
+pub struct BookmarkChord {
+    armed: bool,
+}
+
+impl BookmarkChord {
+    /// Whether Ctrl+B was pressed and the next key is awaited.
+    pub fn armed(&self) -> bool {
+        self.armed
+    }
+
+    /// A key pressed: whether it belongs to the chord, and whether it asks for a new marker.
+    /// After Ctrl+B any key ends the chord; only A (with Ctrl held or not) adds.
+    pub fn feed(&mut self, key: Key, m: Modifiers) -> (bool, bool) {
+        if self.armed {
+            self.armed = false;
+            return (true, key == Key::A && !m.alt && !m.shift);
+        }
+        if key == Key::B && m.command && !m.alt && !m.shift {
+            self.armed = true;
+            return (true, false);
+        }
+        (false, false)
+    }
+}
+
 /// What a key asks of the folder or notes list that has the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListCmd {

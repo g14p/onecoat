@@ -101,6 +101,7 @@ pub enum Fixed {
     AltMenu,
     PaneLeft,
     PaneRight,
+    BookmarkAdd,
     CommandLine,
     ColonQuit,
     ColonQuitAll,
@@ -131,7 +132,7 @@ pub enum Fixed {
 }
 
 impl Fixed {
-    pub const ALL: [Fixed; 34] = [
+    pub const ALL: [Fixed; 35] = [
         Fixed::OpenVault,
         Fixed::OpenNote,
         Fixed::Quit,
@@ -139,6 +140,7 @@ impl Fixed {
         Fixed::AltMenu,
         Fixed::PaneLeft,
         Fixed::PaneRight,
+        Fixed::BookmarkAdd,
         Fixed::CommandLine,
         Fixed::ColonQuit,
         Fixed::ColonQuitAll,
@@ -179,6 +181,7 @@ impl Fixed {
             Fixed::AltMenu => ("Alt", "Alt alone: the File menu", "Alt allein: das Datei-Menü", Everywhere),
             Fixed::PaneLeft => ("Ctrl+W h", "One pane to the left (or to the left note beside)", "Ein Bereich nach links (oder zur linken Notiz daneben)", Panes),
             Fixed::PaneRight => ("Ctrl+W l", "One pane to the right (or to the right note beside)", "Ein Bereich nach rechts (oder zur rechten Notiz daneben)", Panes),
+            Fixed::BookmarkAdd => ("Ctrl+B A", "New page marker for the page in view (Bookmarks Add)", "Neues Seitenlesezeichen für die gezeigte Seite", Panes),
             Fixed::CommandLine => (":", "The command line (the palette, with the colon typed)", "Die Befehlszeile (die Palette, mit dem Doppelpunkt)", Panes),
             Fixed::ColonQuit => (":q", "Close this pane: the note beside, the note, or the folder and notes panes", "Diesen Bereich schließen: die Notiz daneben, die Notiz oder Ordner- und Notizbereich", Panes),
             Fixed::ColonQuitAll => (":qa", "Quit OneCoat", "OneCoat beenden", Panes),
@@ -335,7 +338,7 @@ impl Item {
                     ]
                     .concat(),
                 ),
-                Topic::Panes => (vec![], fx(&[F::PaneLeft, F::PaneRight, F::CommandLine, F::ColonQuit, F::ColonQuitAll])),
+                Topic::Panes => (vec![], fx(&[F::PaneLeft, F::PaneRight, F::BookmarkAdd, F::CommandLine, F::ColonQuit, F::ColonQuitAll])),
                 Topic::Paging => (
                     vec![Item::Toggle(Toggle::VimPaging)],
                     [

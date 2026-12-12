@@ -328,6 +328,8 @@ pub struct App {
     folder_focus: bool,
     /// Ctrl+W, waiting for h or l.
     pane_chord: crate::panes::Chord,
+    /// Ctrl+B, waiting for A (a new page marker).
+    marker_chord: crate::panes::BookmarkChord,
     /// The lists' keys (j k h l ciw F2).
     list_vim: crate::panes::ListKeys,
     /// What those asked of the notes list, done in [App::list_keys].
@@ -755,6 +757,7 @@ impl App {
             note_drag: None,
             folder_focus: false,
             pane_chord: Default::default(),
+            marker_chord: Default::default(),
             list_vim: Default::default(),
             list_cmds: vec![],
             folder_drag: None,
@@ -4114,6 +4117,8 @@ impl App {
         };
         let painter = ui.painter().with_clip_rect(area);
         let ink = Color32::from_gray(70);
+        // Two notes side by side each have their markers: their ids differ by the pane.
+        let pk = area.min.x.round() as i32;
         // A tap that slides a little still counts (owner: the hand tool, touchpad taps).
         let slide = ui.input(|i| i.pointer.press_origin().zip(i.pointer.latest_pos()).map_or(0.0, |(a, b)| a.distance(b)));
         let tap = |r: &egui::Response| {
@@ -4134,7 +4139,7 @@ impl App {
                 let (rgb, label, target) = info(k);
                 // The plus in a gap makes a marker for the page below it (owner).
                 let (label, target) = if k == Kind::Plus { (self.tr("New page marker", "Neues Seitenlesezeichen").to_string(), Some(g + 1)) } else { (label, target) };
-                let resp = ui.interact(r, egui::Id::unique(("small-marker", g, &label)), Sense::click_and_drag());
+                let resp = ui.interact(r, egui::Id::unique(("small-marker", pk, g, &label)), Sense::click_and_drag());
                 let a = if resp.hovered() { 210 } else { 150 };
                 // Only side edges: above and below it the papers seem to lie over it.
                 painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, a));
@@ -4172,6 +4177,19 @@ impl App {
                         go_between = target;
                     }
                 }
+                // As on the top row: right-click removes an own marker (owner: also between pages).
+                if let Kind::Own(i) = k {
+                    let name = own[i].0.clone();
+                    resp.context_menu(|ui| {
+                        if ui.button(self.tr("Remove bookmark", "Lesezeichen entfernen")).clicked() {
+                            if let Some(s) = self.open.as_mut() {
+                                s.session.remove_bookmark(&name);
+                                self.save_at = Some(Instant::now() + SAVE_DELAY);
+                            }
+                            ui.close();
+                        }
+                    });
+                }
             }
         }
         if let Some(page) = new_between {
@@ -4187,7 +4205,7 @@ impl App {
         };
         // The fold arrow on the plus marker's foot; hovering it shows what a click does.
         let arrow = Rect::from_center_size(Pos2::new(x0 + W / 2.0, top + FOOT / 2.0), Vec2::splat(FOOT));
-        let arrow_resp = ui.interact(arrow, egui::Id::unique("marker-fold"), Sense::click_and_drag());
+        let arrow_resp = ui.interact(arrow, egui::Id::unique(("marker-fold", pk)), Sense::click_and_drag());
         let preview = arrow_resp.hovered() && !folded;
         let mut go = None;
         let mut tip: Option<(Pos2, String)> = None;
@@ -4198,7 +4216,7 @@ impl App {
             // The plus marker's foot belongs to the fold arrow.
             let foot_end = if k == Kind::Plus { top } else { top + FOOT };
             let full = Rect::from_min_max(Pos2::new(x, top - if folded { 0.0 } else { FREE }), Pos2::new(x + W, foot_end));
-            let id = egui::Id::unique(("page-marker", j, &label));
+            let id = egui::Id::unique(("page-marker", pk, j, &label));
             let resp = ui.interact(full, id, Sense::click_and_drag());
             let hovered = resp.hovered();
             // Eased in and back out, so the bend moves (owner: "timely interpolate").
@@ -4302,10 +4320,7 @@ impl App {
             }
             if tap(&resp) {
                 match k {
-                    Kind::Plus => {
-                        let n = own.len() + 1;
-                        self.new_marker = Some((format!("{} {n}", self.tr("Bookmark", "Lesezeichen")), self.current_page() + 1));
-                    }
+                    Kind::Plus => self.ask_new_marker(),
                     Kind::More(_) => self.marker_list = !self.marker_list,
                     _ => go = target,
                 }
@@ -4349,7 +4364,7 @@ impl App {
         if self.marker_list && !over.is_empty() {
             let at = Pos2::new(x0 + SLOT - 120.0, top + FOOT + 6.0);
             let mut close = false;
-            egui::Area::new(egui::Id::unique("marker-list")).fixed_pos(at).order(egui::Order::Foreground).show(&ctx, |ui| {
+            egui::Area::new(egui::Id::unique(("marker-list", pk))).fixed_pos(at).order(egui::Order::Foreground).show(&ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     for &i in &over {
                         let (l, p) = &own[i];
@@ -5973,6 +5988,13 @@ impl App {
                 self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
             }
         }
+    }
+
+    /// The dialog for a new page marker, on the page in view (the + marker, Ctrl+B A).
+    fn ask_new_marker(&mut self) {
+        let Some(shown) = self.open.as_ref() else { return };
+        let n = shown.session.own_bookmarks().len() + 1;
+        self.new_marker = Some((format!("{} {n}", self.tr("Bookmark", "Lesezeichen")), self.current_page() + 1));
     }
 
     /// Page [i]'s top at the window's top, at the same zoom ([fly]: gliding there).

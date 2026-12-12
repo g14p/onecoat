@@ -107,3 +107,24 @@ fn v_in_a_list_opens_the_note_beside_only_with_vim_keys() {
     assert_eq!(k.feed(Key::V, Modifiers::NONE, false), (false, None));
     assert_eq!(k.feed(Key::V, Modifiers::CTRL, true), (false, None), "Ctrl+V pastes");
 }
+
+#[test]
+fn ctrl_b_then_a_adds_a_page_marker() {
+    // Owner: "a keyboard shortcut to make a new bookmark at the current page in navigation mode
+    // as well as in split view; set Ctrl + B A for Bookmarks Add".
+    use onecoat_viewer::panes::BookmarkChord;
+    let mut c = BookmarkChord::default();
+    assert_eq!(c.feed(Key::B, CTRL), (true, false), "Ctrl+B waits");
+    assert!(c.armed());
+    assert_eq!(c.feed(Key::A, NONE), (true, true), "then A adds");
+    assert!(!c.armed());
+    // Ctrl still held on A counts too.
+    c.feed(Key::B, CTRL);
+    assert_eq!(c.feed(Key::A, CTRL), (true, true));
+    // Another key after Ctrl+B ends it and adds nothing.
+    c.feed(Key::B, CTRL);
+    assert_eq!(c.feed(Key::J, NONE), (true, false));
+    assert_eq!(c.feed(Key::A, NONE), (false, false), "A alone is not the shortcut");
+    // Ctrl+Shift+B stays the sidebar's.
+    assert_eq!(c.feed(Key::B, Modifiers { shift: true, ..CTRL }), (false, false));
+}

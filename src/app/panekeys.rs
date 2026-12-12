@@ -53,8 +53,19 @@ impl App {
         let mut eaten: Vec<(egui::Key, egui::Modifiers)> = vec![];
         let mut steps: Vec<Step> = vec![];
         let mut cmds: Vec<ListCmd> = vec![];
+        let mut add_marker = false;
         for (k, m) in presses {
             let pane = self.pane();
+            // Ctrl+B A: a new page marker for the page in view, in any pane and beside a split
+            // (owner); in the text Ctrl+B stays bold.
+            if self.open.is_some() && (pane != Pane::Content || !flow_owns) {
+                let (mine, add) = self.marker_chord.feed(k, m);
+                if mine {
+                    eaten.push((k, m));
+                    add_marker |= add;
+                    continue;
+                }
+            }
             if vim && (pane != Pane::Content || !flow_owns) {
                 let (mine, step) = self.pane_chord.feed(k, m);
                 if mine {
@@ -80,6 +91,9 @@ impl App {
         }
         if eaten.is_empty() && !percent {
             return;
+        }
+        if add_marker {
+            self.ask_new_marker();
         }
         ctx.input_mut(|i| {
             for (k, m) in &eaten {
