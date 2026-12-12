@@ -2774,3 +2774,17 @@ pressing Ctrl+w s"
 - `:switch` (also `:swap`, "tauschen" in the palette) and the changeable shortcut Ctrl+W S
   (`Action::PaneSwitch`, Panes mode). Without two notes open a notice says it needs them.
 - `Split::exchange`; tested in tests/split.rs.
+
+## 141. Copy, cut, paste and drag across pages and notes; restyle and scale strokes (Dec 12, planned for 0.43)
+
+Owner: "right now its not possible to copy cut paste or drag and drow strokes from one page to
+another or from one note to another. this should be possible not only for strokes but also images
+and text. for the next release though :)"
+
+Owner: "it should also be possible to select strokes and change their style and to select strokes
+and scale them in onecoat"
+
+- Strokes, pictures and text: Ctrl+C / Ctrl+X / Ctrl+V and dragging from one page to another, and
+  from one note to another (also between two notes side by side).
+- Selected strokes: change their style (colour, width, pen kind) and scale them.
+- Not in 0.42.0; this is the next release's work.
