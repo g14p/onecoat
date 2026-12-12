@@ -4114,6 +4114,12 @@ impl App {
         };
         let painter = ui.painter().with_clip_rect(area);
         let ink = Color32::from_gray(70);
+        // A tap that slides a little still counts (owner: the hand tool, touchpad taps).
+        let slide = ui.input(|i| i.pointer.press_origin().zip(i.pointer.latest_pos()).map_or(0.0, |(a, b)| a.distance(b)));
+        let tap = |r: &egui::Response| {
+            let inside = r.interact_pointer_pos().or(r.hover_pos()).is_some_and(|p| r.rect.contains(p));
+            crate::markers::tapped(r.clicked(), r.drag_stopped(), inside, slide)
+        };
         let ctx = ui.ctx().clone();
         // Reduced markers in the gaps between pages (owner's sketch): no plus there.
         let mut go_between = None;
@@ -4128,7 +4134,7 @@ impl App {
                 let (rgb, label, target) = info(k);
                 // The plus in a gap makes a marker for the page below it (owner).
                 let (label, target) = if k == Kind::Plus { (self.tr("New page marker", "Neues Seitenlesezeichen").to_string(), Some(g + 1)) } else { (label, target) };
-                let resp = ui.interact(r, egui::Id::unique(("small-marker", g, &label)), Sense::click());
+                let resp = ui.interact(r, egui::Id::unique(("small-marker", g, &label)), Sense::click_and_drag());
                 let a = if resp.hovered() { 210 } else { 150 };
                 // Only side edges: above and below it the papers seem to lie over it.
                 painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, a));
@@ -4159,7 +4165,7 @@ impl App {
                     painter.rect(tr, 2.0, Color32::from_gray(250), Stroke::new(1.0, Color32::from_gray(200)), StrokeKind::Inside);
                     painter.galley(tr.min + Vec2::new(8.0, 4.0), galley, Color32::from_gray(40));
                 }
-                if resp.clicked() {
+                if tap(&resp) {
                     if k == Kind::Plus {
                         new_between = Some(g + 2);
                     } else {
@@ -4181,7 +4187,7 @@ impl App {
         };
         // The fold arrow on the plus marker's foot; hovering it shows what a click does.
         let arrow = Rect::from_center_size(Pos2::new(x0 + W / 2.0, top + FOOT / 2.0), Vec2::splat(FOOT));
-        let arrow_resp = ui.interact(arrow, egui::Id::unique("marker-fold"), Sense::click());
+        let arrow_resp = ui.interact(arrow, egui::Id::unique("marker-fold"), Sense::click_and_drag());
         let preview = arrow_resp.hovered() && !folded;
         let mut go = None;
         let mut tip: Option<(Pos2, String)> = None;
@@ -4193,7 +4199,7 @@ impl App {
             let foot_end = if k == Kind::Plus { top } else { top + FOOT };
             let full = Rect::from_min_max(Pos2::new(x, top - if folded { 0.0 } else { FREE }), Pos2::new(x + W, foot_end));
             let id = egui::Id::unique(("page-marker", j, &label));
-            let resp = ui.interact(full, id, Sense::click());
+            let resp = ui.interact(full, id, Sense::click_and_drag());
             let hovered = resp.hovered();
             // Eased in and back out, so the bend moves (owner: "timely interpolate").
             let t = ctx.animate_bool_with_time(id.with("bend"), hovered && !folded, 0.18);
@@ -4294,7 +4300,7 @@ impl App {
                 };
                 tip = Some((Pos2::new(x - 30.0, top + FOOT + 6.0), t));
             }
-            if resp.clicked() {
+            if tap(&resp) {
                 match k {
                     Kind::Plus => {
                         let n = own.len() + 1;
@@ -4328,7 +4334,7 @@ impl App {
             let t = if folded { self.tr("Unfold the bookmarks", "Lesezeichen ausklappen") } else { self.tr("Fold the bookmarks (only their feet stay)", "Lesezeichen einklappen (nur ihre Füße bleiben)") };
             tip = Some((Pos2::new(x0 - 40.0, top + FOOT + 6.0), t.to_string()));
         }
-        if arrow_resp.clicked() {
+        if tap(&arrow_resp) {
             self.settings.bookmarks_folded = !folded;
             self.save_settings();
         }

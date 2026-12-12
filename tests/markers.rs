@@ -145,3 +145,16 @@ fn the_row_reaches_no_further_left_than_the_middle_of_the_page() {
         }
     }
 }
+
+#[test]
+fn a_tap_that_slides_a_little_still_counts_on_a_marker() {
+    // Owner: "the arrow should be able to react to a click or tab in hand mode": a touchpad tap
+    // or a click whose finger slides a few px is still a tap on the arrow and the markers.
+    use onecoat_viewer::markers::{tapped, TAP_SLIDE};
+    assert!(tapped(true, false, true, 0.0), "a plain click");
+    assert!(tapped(false, true, true, 3.0), "let go on it after sliding 3 px");
+    assert!(tapped(false, true, true, TAP_SLIDE), "up to the slide limit");
+    assert!(!tapped(false, true, true, TAP_SLIDE + 1.0), "a real drag scrolls the page instead");
+    assert!(!tapped(false, true, false, 2.0), "let go outside it");
+    assert!(!tapped(false, false, true, 0.0), "still held");
+}

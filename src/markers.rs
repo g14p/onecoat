@@ -59,6 +59,16 @@ pub fn room(page: [f32; 2], area_left: f32, right: f32) -> f32 {
     (right - ((page[0] + page[1]) / 2.0).max(area_left)).max(0.0)
 }
 
+/// How far a press may slide and still be a tap on a marker or the fold arrow (screen px).
+pub const TAP_SLIDE: f32 = 12.0;
+
+/// Whether a press on a marker or the fold arrow was a tap: egui's click ([clicked]), or let go
+/// ([released]) on it ([inside]) after sliding no more than [TAP_SLIDE] ([slide]), as touchpad
+/// taps and quick clicks in the hand tool do (owner).
+pub fn tapped(clicked: bool, released: bool, inside: bool, slide: f32) -> bool {
+    clicked || (released && inside && slide <= TAP_SLIDE)
+}
+
 /// Room above the first page for the note's title and date, at zoom 1.
 pub const HEADER: f32 = 96.0;
 
