@@ -473,6 +473,10 @@ pub struct Settings {
     pub smart_sync: bool,
     /// Wheel, touchpad and keys scroll this many times as far.
     pub scroll_speed: f32,
+    /// The pen (xnotes' Speed pen): its thinning, smoothing and top speed, as in xnotes' pen menu.
+    pub speed_pen: crate::draw::SpeedPen,
+    /// The pen's width, kept between runs.
+    pub pen_width: f64,
     /// Debug mode: status messages, and the input is logged on the terminal.
     pub debug: bool,
     /// Zooming with the touchpad (pinch, Ctrl+two fingers). Off by default (INTENTIONS 112).
@@ -526,6 +530,8 @@ impl Default for Settings {
         Settings {
             smart_sync: true,
             scroll_speed: 1.0,
+            speed_pen: crate::draw::SpeedPen::default(),
+            pen_width: 3.0,
             debug: false,
             touchpad_zoom: false,
             ink_follows_text: true,
@@ -601,6 +607,13 @@ impl Settings {
             "version": 1,
             "smart_sync": self.smart_sync,
             "scroll_speed": self.scroll_speed,
+            // xnotes' names for a tool's settings (Settings.toolConfigJson).
+            "speed_pen": {
+                "base_width": self.pen_width,
+                "speed_strength": self.speed_pen.strength,
+                "speed_smoothing": self.speed_pen.smoothing,
+                "speed_top": self.speed_pen.top,
+            },
             "debug": self.debug,
             "language": self.language.id(),
             "new_note_kind": self.new_note.id(),
@@ -679,6 +692,14 @@ impl Settings {
         }
         s.profile = v.get("profile").and_then(Value::as_str).map(str::to_string);
         s.tutorial = v.get("tutorial").and_then(|t| Some((t.get("profile")?.as_str()?.to_string(), t.get("step")?.as_u64()? as usize)));
+        if let Some(p) = v.get("speed_pen") {
+            let g = |k: &str| p.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
+            let d = crate::draw::SpeedPen::default();
+            s.speed_pen = crate::draw::SpeedPen { strength: g("speed_strength").unwrap_or(d.strength), smoothing: g("speed_smoothing").unwrap_or(d.smoothing), top: g("speed_top").unwrap_or(d.top) }.clamped();
+            if let Some(w) = g("base_width") {
+                s.pen_width = w.clamp(*crate::draw::PEN_WIDTH_RANGE.start(), *crate::draw::PEN_WIDTH_RANGE.end());
+            }
+        }
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());
         }

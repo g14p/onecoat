@@ -59,6 +59,7 @@ impl App {
             Item::NewNoteKind => self.settings.new_note.label(self.de()).to_string(),
             Item::NotesWidth => format!("{:.1} in", self.settings.notes_width / 96.0),
             Item::ScrollSpeed => format!("{:.2}×", self.settings.scroll_speed),
+            Item::SpeedPen => format!("{:.0} / {:.0} / {:.0}, {}", self.settings.speed_pen.thinning(), self.settings.speed_pen.smoothing_slider(), self.settings.speed_pen.top_speed(), self.settings.pen_width),
             Item::Shortcut(a) => self.settings.binding(a).label(),
             Item::Fixed(f) => f.keys().to_string(),
         }
@@ -245,6 +246,21 @@ impl App {
                 }
             }
             Item::ScrollSpeed => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text(label).suffix("×").fixed_decimals(2))).on_hover_text(item.help()).changed(),
+            Item::SpeedPen => {
+                let de = self.de();
+                let rgba = self.brushes[crate::draw::Kind::Pen as usize].rgba;
+                let row = ui.vertical(|ui| {
+                    ui.label(&label).on_hover_text(item.help());
+                    let (mut sp, mut w) = (self.settings.speed_pen, self.settings.pen_width);
+                    let (c, _) = super::speed_pen_ui(ui, &mut sp, &mut w, de, rgba);
+                    if c {
+                        self.settings.speed_pen = sp;
+                        self.settings.pen_width = w;
+                        changed = true;
+                    }
+                });
+                super::helpui::mark(item.key(), row.response);
+            }
             Item::Shortcut(_) | Item::Fixed(_) => {}
         }
         changed

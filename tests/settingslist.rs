@@ -52,8 +52,11 @@ fn search_finds_settings_in_english_and_german() {
 fn closer_matches_come_first() {
     let r = search("search");
     assert_eq!(r.first(), Some(&Item::Shortcut(Action::Search)), "{r:?}");
+    // "pen" finds the speed fountain pen (its settings or its key) before the pencil.
     let r = search("pen");
-    assert_eq!(r.first(), Some(&Item::Shortcut(Action::Pen)), "{r:?}");
+    assert!(matches!(r.first(), Some(Item::SpeedPen | Item::Shortcut(Action::Pen))), "{r:?}");
+    let at = |i: Item| r.iter().position(|x| *x == i).unwrap();
+    assert!(at(Item::Shortcut(Action::Pen)) < at(Item::Shortcut(Action::Pencil)), "{r:?}");
 }
 
 #[test]

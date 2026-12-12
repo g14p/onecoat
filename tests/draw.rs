@@ -20,7 +20,7 @@ fn drawn(b: &Brush) -> onecoat_viewer::note::Stroke {
 
 #[test]
 fn a_speed_fountain_pen_stroke_is_an_xnotes_speed_stroke_in_the_colour_and_width_chosen() {
-    let s = drawn(&Brush { kind: Kind::Pen, rgba: [0x00, 0x63, 0xb1, 255], width: 3.0 });
+    let s = drawn(&Brush { kind: Kind::Pen, rgba: [0x00, 0x63, 0xb1, 255], width: 3.0, speed: Default::default() });
     assert_eq!(s.tool, "speed", "INTENTIONS 99: the pen is xnotes' Speed pen");
     assert_eq!(s.speed_strength, 0.8, "xnotes' Speed default");
     assert_eq!(s.rgba, [0x00, 0x63, 0xb1, 255]);
@@ -34,19 +34,19 @@ fn a_speed_fountain_pen_stroke_is_an_xnotes_speed_stroke_in_the_colour_and_width
 fn a_pencil_stroke_is_a_pen_stroke_that_reads_back_as_pencil() {
     for &(rgb, _, _) in PENCIL_COLORS {
         for w in [1.0, 2.0, 4.0, 8.0] {
-            let s = drawn(&Brush { kind: Kind::Pencil, rgba: [rgb[0], rgb[1], rgb[2], 255], width: w });
+            let s = drawn(&Brush { kind: Kind::Pencil, rgba: [rgb[0], rgb[1], rgb[2], 255], width: w, speed: Default::default() });
             assert_eq!(s.tool, "pen", "xnotes has no pencil: it shows a translucent grey pen");
             assert!(is_pencil(&s), "{rgb:?} at {w}: {s:?}");
         }
     }
     // Whatever is asked of the pencil, it stays a pencil: width kept in 1..8, colour made grey.
-    let s = drawn(&Brush { kind: Kind::Pencil, rgba: [255, 0, 0, 255], width: 20.0 });
+    let s = drawn(&Brush { kind: Kind::Pencil, rgba: [255, 0, 0, 255], width: 20.0, speed: Default::default() });
     assert!(is_pencil(&s), "{s:?}");
 }
 
 #[test]
 fn a_highlighter_stroke_is_an_xnotes_highlighter() {
-    let s = drawn(&Brush { kind: Kind::Highlighter, rgba: [255, 255, 0, 255], width: 16.0 });
+    let s = drawn(&Brush { kind: Kind::Highlighter, rgba: [255, 255, 0, 255], width: 16.0, speed: Default::default() });
     assert_eq!(s.tool, "highlighter");
     assert_eq!(s.rgba[3], 255);
     assert_eq!(s.highlighter_alpha, Some(0.35));
@@ -71,10 +71,10 @@ fn the_notes_own_colours_are_offered_most_used_first() {
     let pink = [0xff, 0x6b, 0x9a, 255]; // xnotes' first swatch
     let teal = [0x0f, 0x8a, 0x8a, 255];
     for (i, c) in [pink, teal, pink, pink].iter().enumerate() {
-        let item = stroke(&Brush { kind: Kind::Pen, rgba: *c, width: 3.0 }, &[[0.0, i as f64, 1.0], [5.0, i as f64, 1.0]]);
+        let item = stroke(&Brush { kind: Kind::Pen, rgba: *c, width: 3.0, speed: Default::default() }, &[[0.0, i as f64, 1.0], [5.0, i as f64, 1.0]]);
         Op::Add { page: 0, at: i, item }.apply(&mut doc).unwrap();
     }
-    let hl = stroke(&Brush { kind: Kind::Highlighter, rgba: [255, 255, 0, 255], width: 16.0 }, &[[0.0, 0.0, 1.0]]);
+    let hl = stroke(&Brush { kind: Kind::Highlighter, rgba: [255, 255, 0, 255], width: 16.0, speed: Default::default() }, &[[0.0, 0.0, 1.0]]);
     Op::Add { page: 0, at: 4, item: hl }.apply(&mut doc).unwrap();
     let n = Note::from_bytes(&doc.to_bytes().unwrap()).unwrap();
     assert_eq!(note_colors(&n), vec![[0xff, 0x6b, 0x9a], [0x0f, 0x8a, 0x8a]], "highlighters are not pen colours");
@@ -101,7 +101,7 @@ fn timed(b: &Brush, pts: &[[f64; 3]], times: &[f64], scale: f64) -> onecoat_view
 
 #[test]
 fn a_speed_stroke_keeps_its_times_scale_and_widths_as_xnotes_does() {
-    let pen = Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 6.0 };
+    let pen = Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 6.0, speed: Default::default() };
     let pts: Vec<[f64; 3]> = (0..=40).map(|i| [i as f64 * 3.0, 50.0, 0.5]).collect();
     let times: Vec<f64> = (0..=40).map(|i| i as f64 * 2.0).collect();
     let s = timed(&pen, &pts, &times, 1.5);
@@ -116,7 +116,7 @@ fn a_speed_stroke_keeps_its_times_scale_and_widths_as_xnotes_does() {
 
 #[test]
 fn a_fast_speed_stroke_is_thinner_than_a_slow_one() {
-    let pen = Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 6.0 };
+    let pen = Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 6.0, speed: Default::default() };
     let pts: Vec<[f64; 3]> = (0..=40).map(|i| [i as f64 * 3.0, 50.0, 0.5]).collect();
     let slow: Vec<f64> = (0..=40).map(|i| i as f64 * 40.0).collect();
     let fast: Vec<f64> = (0..=40).map(|i| i as f64 * 2.0).collect();
@@ -128,7 +128,7 @@ fn a_fast_speed_stroke_is_thinner_than_a_slow_one() {
 
 #[test]
 fn an_untimed_speed_stroke_draws_at_full_width() {
-    let s = drawn(&Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 4.0 });
+    let s = drawn(&Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 4.0, speed: Default::default() });
     let r = onecoat_viewer::ink::ribbon(&s);
     assert!(r.half.iter().all(|h| (h - 2.0).abs() < 1e-4), "{:?}", r.half);
 }
@@ -142,4 +142,100 @@ fn times_follow_the_pointer_along_the_line() {
     assert_eq!(times_along(&pts, &clock), vec![0.0, 5.0, 10.0, 30.0, 50.0]);
     assert_eq!(times_along(&pts[..1], &clock[..1]), vec![0.0]);
     assert!(times_along(&pts, &[]).iter().all(|t| *t == 0.0));
+}
+
+#[test]
+fn the_speed_pens_sliders_are_xnotes_own_scales() {
+    // Owner: the speed pen's attributes adjustable as in xnotes (Popups: THINNING, SMOOTHING,
+    // TOP SPEED, each 0..100; ToolConversions).
+    use onecoat_viewer::draw::SpeedPen;
+    let d = SpeedPen::default();
+    assert_eq!((d.strength, d.smoothing, d.top), (0.8, 0.25, 0.6), "xnotes' Speed pen defaults");
+    let mut p = SpeedPen::default();
+    p.set_thinning(100.0);
+    assert!((p.strength - 0.92).abs() < 1e-12, "thinning 100 = strength 0.92");
+    p.set_thinning(50.0);
+    assert!((p.strength - 0.46).abs() < 1e-12);
+    assert!((p.thinning() - 50.0).abs() < 1e-9);
+    p.set_smoothing(40.0);
+    assert!((p.smoothing - 0.4).abs() < 1e-12);
+    p.set_top_speed(50.0);
+    assert!((p.top - 0.6).abs() < 1e-12, "the middle is xnotes' default top speed");
+    p.set_top_speed(100.0);
+    assert!((p.top - 1.8).abs() < 1e-9, "three times");
+    p.set_top_speed(0.0);
+    assert!((p.top - 0.2).abs() < 1e-9, "a third");
+    assert!((p.top_speed() - 0.0).abs() < 1e-9);
+    // Out of range is kept in range.
+    p.set_thinning(250.0);
+    assert!((p.strength - 0.92).abs() < 1e-12);
+}
+
+#[test]
+fn a_pen_stroke_carries_the_speed_pens_settings_as_xnotes_writes_them() {
+    use onecoat_viewer::draw::{stroke_with, SpeedPen};
+    let pen = Brush { kind: Kind::Pen, rgba: [0, 0, 0, 255], width: 4.0, speed: Default::default() };
+    let pts: Vec<[f64; 3]> = (0..30).map(|i| [i as f64 * (1.0 + i as f64 * 0.3), 50.0, 0.5]).collect();
+    let times: Vec<f64> = (0..30).map(|i| i as f64 * 8.0).collect();
+    let speed = SpeedPen { strength: 0.5, smoothing: 0.4, top: 1.2 };
+    let item = stroke_with(&pen, &pts, &times, 1.0, &speed);
+    assert_eq!(item["config"]["speed_strength"], 0.5);
+    assert_eq!(item["config"]["speed_smoothing"], 0.4);
+    assert_eq!(item["config"]["speed_top"], 1.2);
+    // xnotes leaves the two out at their defaults.
+    let plain = stroke_with(&pen, &pts, &times, 1.0, &SpeedPen::default());
+    assert!(plain["config"].get("speed_smoothing").is_none() && plain["config"].get("speed_top").is_none());
+    assert_eq!(plain["config"]["speed_strength"], 0.8);
+    // Read back, the stroke has them, and the widths kept at pen-up follow them: less thinning,
+    // a fatter thinnest part.
+    let mut doc = Doc::from_bytes(&onecoat_viewer::create::blank_note("x")).unwrap();
+    Op::Add { page: 0, at: 0, item: item.clone() }.apply(&mut doc).unwrap();
+    Op::Add { page: 0, at: 1, item: plain.clone() }.apply(&mut doc).unwrap();
+    let n = Note::from_bytes(&doc.to_bytes().unwrap()).unwrap();
+    let (Item::Stroke(a), Item::Stroke(b)) = (&n.pages[0].items[0], &n.pages[0].items[1]) else { panic!() };
+    assert_eq!((a.speed_strength, a.speed_smoothing, a.speed_top), (0.5, 0.4, 1.2));
+    let thinnest = |s: &onecoat_viewer::note::Stroke| s.widths.iter().copied().fold(f64::MAX, f64::min);
+    assert!(thinnest(a) > thinnest(b), "{} vs {}", thinnest(a), thinnest(b));
+}
+
+#[test]
+fn the_speed_pens_preview_is_written_slow_then_fast_then_slow() {
+    // A sample line in the pen's menu, so the thinning is seen while the sliders move.
+    use onecoat_viewer::draw::preview_line;
+    let (pts, clock) = preview_line(200.0, 40.0);
+    assert!(pts.len() > 20 && pts.len() == clock.len());
+    assert!(clock.windows(2).all(|w| w[1].0 > w[0].0), "time goes on");
+    let speed = |i: usize| {
+        let (a, b) = (clock[i], clock[i + 1]);
+        (b.1[0] - a.1[0]).hypot(b.1[1] - a.1[1]) / (b.0 - a.0)
+    };
+    let n = clock.len() - 1;
+    assert!(speed(n / 2) > 4.0 * speed(1) && speed(n / 2) > 4.0 * speed(n - 1), "fast in the middle");
+    assert!(pts.iter().all(|p| (0.0..=200.0).contains(&p[0]) && (0.0..=40.0).contains(&p[1])));
+}
+
+#[test]
+fn every_pen_colour_is_a_text_colour_and_a_highlight_colour() {
+    // Owner: "all colors i can choose for pen should be available as text and highlight color too".
+    use onecoat_viewer::draw::{text_colors, text_highlights};
+    let (tc, hl) = (text_colors(), text_highlights());
+    assert_eq!(tc[0].0, None, "Automatic first");
+    assert_eq!(hl[0].0, None, "None first");
+    for &(rgb, en, _) in PEN_COLORS {
+        assert!(tc.iter().any(|c| c.0 == Some(rgb)), "text colour {en}");
+        assert!(hl.iter().any(|c| c.0 == Some(rgb)), "highlight {en}");
+    }
+    // The colours offered before stay (notes use them), each colour once.
+    for old in [[0x21, 0x21, 0x21], [0xd3, 0x2f, 0x2f], [0x6a, 0x1b, 0x9a]] {
+        assert!(tc.iter().any(|c| c.0 == Some(old)));
+    }
+    for old in [[0xff, 0xeb, 0x3b], [0xf8, 0xbb, 0xd0]] {
+        assert!(hl.iter().any(|c| c.0 == Some(old)));
+    }
+    for list in [&tc, &hl] {
+        let mut seen: Vec<Option<[u8; 3]>> = list.iter().map(|c| c.0).collect();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), list.len());
+    }
 }

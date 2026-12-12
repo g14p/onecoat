@@ -336,3 +336,26 @@ fn remembering_the_place_is_on_and_bookmarks_hidden_by_default() {
     let back = onecoat_viewer::settings::Settings::from_json(&c.to_json());
     assert!(!back.remember_place && back.show_bookmarks);
 }
+
+#[test]
+fn the_speed_pen_is_kept_in_settings_json_with_xnotes_names() {
+    // Owner: "it should if possible be saved to my settings.json".
+    use onecoat_viewer::draw::SpeedPen;
+    let mut s = Settings::default();
+    assert_eq!(s.speed_pen, SpeedPen::default());
+    assert_eq!(s.pen_width, 3.0);
+    s.speed_pen = SpeedPen { strength: 0.46, smoothing: 0.1, top: 0.9 };
+    s.pen_width = 5.0;
+    let v = s.to_json();
+    assert_eq!(v["speed_pen"]["speed_strength"], 0.46);
+    assert_eq!(v["speed_pen"]["speed_smoothing"], 0.1);
+    assert_eq!(v["speed_pen"]["speed_top"], 0.9);
+    assert_eq!(v["speed_pen"]["base_width"], 5.0);
+    let back = Settings::from_json(&v);
+    assert_eq!(back.speed_pen, s.speed_pen);
+    assert_eq!(back.pen_width, 5.0);
+    // Missing or broken: the defaults; out of range: kept in range.
+    let broken = Settings::from_json(&serde_json::json!({"speed_pen": {"speed_strength": "x", "speed_top": -3, "speed_smoothing": 9, "base_width": 500}}));
+    assert_eq!(broken.speed_pen.strength, 0.8);
+    assert!(broken.speed_pen.top > 0.0 && broken.speed_pen.smoothing <= 1.0 && broken.pen_width == 20.0);
+}

@@ -2635,3 +2635,32 @@ automatically to hand mode (v) so i can drag it to the right position."
 **Change:** pasting a picture (Ctrl+V of a picture, or of a picture file's path) puts it on the
 page, selects it and switches to the Hand tool (V), whatever tool was active, so dragging moves
 it right away. Pasted text keeps the tool. `editor::tool_after_paste`, tested.
+
+## 131. The speed pen's settings, as in xnotes, kept in settings.json (Dec 12)
+
+**Request** (owner): "please also make the attributes of the speed pen adjustable inside onecoat. I
+want to configure the correct speed thickness relation etc like i can in xnotes and it should if
+possible be saved to my settings.json"
+
+**Change:** the pen's menu (C) and Settings → Tools and drawing show xnotes' pen-menu sliders for
+the Speed pen: Thinning (strength 0 to 0.92), Smoothing (blur 0 to 1 pen widths), Top speed
+(log scale, a third to three times xnotes' 0.6 dp/ms, 50 = default), each 0 to 100 as on the
+phone (xnotes' ToolConversions), plus the width (xnotes' 1 to 20 px) and Reset. A sample line,
+written slowly at both ends and fast in the middle and drawn at twice the size, shows the
+result while the sliders move. They are kept in OneCoat's settings.json as `speed_pen` with
+xnotes' own names (`speed_strength`, `speed_smoothing`, `speed_top`, `base_width`), and every new
+stroke carries them as xnotes writes them (smoothing and top speed only when not the default), so
+the phone draws it the same. xnotes' pressure and sensitivity sliders are left out: a mouse or
+touchpad gives no pressure. `draw::SpeedPen`, `stroke_with`, `preview_line`; tests in
+tests/draw.rs and tests/settings.rs.
+
+## 132. Every pen colour as a text colour and a highlight (Dec 12)
+
+**Request** (owner): "also all colors i can choose for pen should be available as text and
+highlight color too"
+
+**Change:** the text's right-click menu (Text colour, Highlight) keeps its own colours first (notes
+already use them), then, under the heading "Pen colours", every colour of the pen's palette, each
+with its swatch. `draw::text_colors`, `draw::text_highlights`, tested. The highlighter tool's own
+palette is unchanged.
+

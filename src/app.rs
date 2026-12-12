@@ -5440,6 +5440,53 @@ fn wet_stroke(p: &egui::Painter, b: &Brush, points: &[[f64; 3]], clock: &[(f64, 
     p.add(Shape::mesh(mesh));
 }
 
+/// The speed pen's sliders, as xnotes' pen menu has them (THINNING, SMOOTHING, TOP SPEED, each
+/// 0 to 100, and the width), with a sample line written slow, fast, slow that shows the result.
+/// Whether anything changed, and whether a slider was let go.
+pub(crate) fn speed_pen_ui(ui: &mut egui::Ui, sp: &mut crate::draw::SpeedPen, width: &mut f64, de: bool, rgba: [u8; 4]) -> (bool, bool) {
+    let t = |en: &'static str, g: &'static str| if de { g } else { en };
+    let (mut changed, mut done) = (false, false);
+    ui.label(egui::RichText::new(t("Speed pen", "Geschwindigkeitsfüller")).strong());
+    let mut row = |ui: &mut egui::Ui, v: f64, name: &str, tip: &str| -> Option<f64> {
+        let mut x = v;
+        let r = ui.add(egui::Slider::new(&mut x, 0.0..=100.0).text(name).fixed_decimals(0)).on_hover_text(tip);
+        done |= r.drag_stopped() || (r.changed() && !r.dragged());
+        r.changed().then_some(x)
+    };
+    if let Some(x) = row(ui, sp.thinning(), t("Thinning", "Ausdünnen"), t("How much thinner the line gets when you write fast (xnotes: THINNING)", "Wie viel dünner die Linie beim schnellen Schreiben wird (xnotes: AUSDÜNNEN)")) {
+        sp.set_thinning(x);
+        changed = true;
+    }
+    if let Some(x) = row(ui, sp.smoothing_slider(), t("Smoothing", "Glättung"), t("How gently the width changes along the line (xnotes: SMOOTHING)", "Wie sanft sich die Breite entlang der Linie ändert (xnotes: GLÄTTUNG)")) {
+        sp.set_smoothing(x);
+        changed = true;
+    }
+    if let Some(x) = row(ui, sp.top_speed(), t("Top speed", "Höchsttempo"), t("How fast you must write for the thinnest line; 50 is xnotes' default (xnotes: TOP SPEED)", "Wie schnell man für die dünnste Linie schreiben muss; 50 ist xnotes' Vorgabe (xnotes: HÖCHSTTEMPO)")) {
+        sp.set_top_speed(x);
+        changed = true;
+    }
+    let r = crate::draw::PEN_WIDTH_RANGE;
+    let wr = ui.add(egui::Slider::new(width, r).text(t("Width", "Stärke")).step_by(0.5).fixed_decimals(1));
+    done |= wr.drag_stopped() || (wr.changed() && !wr.dragged());
+    changed |= wr.changed();
+    // The sample line: slow at the ends, fast in the middle.
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(220.0, 44.0), Sense::hover());
+    ui.painter().rect_filled(rect, 3.0, Color32::WHITE);
+    // At twice the size, so a thin pen's change shows.
+    let (pts, clock) = crate::draw::preview_line(rect.width() as f64 / 2.0, rect.height() as f64 / 2.0);
+    // Twice the time too, so on screen it moves as fast as written at full size.
+    let clock: Vec<(f64, [f64; 2])> = clock.into_iter().map(|(t, p)| (t * 2.0, p)).collect();
+    let b = Brush { kind: Kind::Pen, rgba, width: *width, speed: *sp };
+    wet_stroke(&ui.painter().with_clip_rect(rect), &b, &pts, &clock, rect, 2.0);
+    if ui.button(t("Reset", "Zurücksetzen")).on_hover_text(t("xnotes' speed pen settings and width 3", "Die Einstellungen von xnotes' Geschwindigkeitsfüller und Stärke 3")).clicked() {
+        *sp = crate::draw::SpeedPen::default();
+        *width = 3.0;
+        changed = true;
+        done = true;
+    }
+    (changed, done)
+}
+
 /// The ribbon tabs under the title row, as in OneNote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ribbon {
@@ -6118,6 +6165,7 @@ impl App {
                 _ => true,
             })
         });
+        let mut pen_width_changed = false;
         for s in steps {
             let b = &mut self.brushes[kind as usize];
             match s {
@@ -6128,6 +6176,10 @@ impl App {
                 crate::colorkeys::Step::Width(w) => {
                     b.width = w;
                     self.color_typed.1 = true;
+                    if kind == Kind::Pen {
+                        self.settings.pen_width = w;
+                        pen_width_changed = true;
+                    }
                 }
             }
             if crate::colorkeys::closes(kind, self.color_typed.0, self.color_typed.1) {
@@ -6135,6 +6187,9 @@ impl App {
                 self.color_typed = (false, false);
             }
             self.count("color_keys", false);
+        }
+        if pen_width_changed {
+            self.save_settings();
         }
     }
 
@@ -6160,6 +6215,8 @@ impl App {
         let german = self.settings.language == crate::when::Language::German;
         let (t_colors, t_note, t_width) = (self.tr("Colours", "Farben"), self.tr("In this note", "In dieser Notiz"), self.tr("Width", "Stärke"));
         let mut chosen: Option<Brush> = None;
+        let (mut pen_changed, mut pen_done) = (false, false);
+        let ctx_dragging = ui.ctx().dragged_id().is_some();
         // C opens it; a click on the button opens or closes it (egui's own toggle, which an
         // `open_memory` of its own would replace: INTENTIONS 95).
         let open_now = if std::mem::take(&mut self.open_colors) {
@@ -6200,9 +6257,29 @@ impl App {
                     }
                 }
             });
+            // The speed pen's own sliders, as in xnotes' pen menu (owner).
+            if kind == Kind::Pen {
+                ui.add_space(6.0);
+                ui.separator();
+                let (mut sp, mut w) = (b.speed, b.width);
+                let (changed, done) = speed_pen_ui(ui, &mut sp, &mut w, german, b.rgba);
+                if changed {
+                    chosen = Some(Brush { speed: sp, width: w, ..b });
+                }
+                pen_done |= done;
+            }
         });
         if let Some(nb) = chosen {
             self.brushes[kind as usize] = nb;
+            if kind == Kind::Pen {
+                self.settings.pen_width = nb.width;
+                self.settings.speed_pen = nb.speed;
+                pen_changed = true;
+            }
+        }
+        // Written to settings.json when a slider is let go or a width picked.
+        if pen_changed && (pen_done || !ctx_dragging) {
+            self.save_settings();
         }
     }
 
@@ -6479,6 +6556,10 @@ impl App {
     fn apply_settings(&mut self) {
         let s = &self.settings;
         self.view.speed = s.scroll_speed;
+        // The pen as set in the settings (its width and the speed pen's sliders).
+        let pen = &mut self.brushes[Kind::Pen as usize];
+        pen.width = s.pen_width;
+        pen.speed = s.speed_pen;
         DEBUG.store(s.debug, Ordering::Relaxed);
         let mode = self.sync_mode();
         if let Some(shown) = self.open.as_mut() {
@@ -7425,35 +7506,36 @@ impl App {
             toggle(ui, "Underline", "Ctrl+Shift+U", on.underline, &|s| CharStyle { underline: !on.underline, ..s.clone() });
             toggle(ui, "Strikethrough", "", on.strike, &|s| CharStyle { strike: !on.strike, ..s.clone() });
             toggle(ui, "Code", "", on.code, &|s| CharStyle { code: !on.code, ..s.clone() });
-            let colors: [(&str, Option<[u8; 3]>); 8] = [
-                ("Automatic", None),
-                ("Black", Some([0x21, 0x21, 0x21])),
-                ("Grey", Some([0x75, 0x75, 0x75])),
-                ("Red", Some([0xd3, 0x2f, 0x2f])),
-                ("Orange", Some([0xef, 0x6c, 0x00])),
-                ("Green", Some([0x2e, 0x7d, 0x32])),
-                ("Blue", Some([0x15, 0x65, 0xc0])),
-                ("Purple", Some([0x6a, 0x1b, 0x9a])),
-            ];
-            ui.menu_button("Text colour", |ui| {
-                for (name, c) in colors {
-                    if ui.add(egui::Button::selectable(on.color == c, name)).clicked() {
-                        t.format(|s| CharStyle { color: c, ..s.clone() });
-                        ui.close();
-                used.set(true);
+            // Every pen colour too (owner), each with its swatch.
+            let de = self.settings.language == crate::when::Language::German;
+            let mut pick = |ui: &mut egui::Ui, list: Vec<crate::draw::TextColor>, now: Option<[u8; 3]>, set: &dyn Fn(&CharStyle, Option<[u8; 3]>) -> CharStyle| {
+                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    let mut pens_shown = false;
+                    for (c, en, g) in list {
+                        // The pen's colours under their own heading, after the text's own ones.
+                        if !pens_shown && c.is_some_and(|c| crate::draw::PEN_COLORS.iter().any(|p| p.0 == c)) {
+                            pens_shown = true;
+                            ui.separator();
+                            ui.label(egui::RichText::new(if de { "Stiftfarben" } else { "Pen colours" }).small().strong());
+                        }
+                        let row = ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                            if let Some(c) = c {
+                                ui.painter().rect_filled(r, 2.0, Color32::from_rgb(c[0], c[1], c[2]));
+                            }
+                            ui.painter().rect_stroke(r, 2.0, Stroke::new(1.0, Color32::from_gray(150)), StrokeKind::Inside);
+                            ui.add(egui::Button::selectable(now == c, if de { g } else { en }))
+                        });
+                        if row.inner.clicked() {
+                            t.format(|s| set(s, c));
+                            ui.close();
+                            used.set(true);
+                        }
                     }
-                }
-            });
-            let marks: [(&str, Option<[u8; 3]>); 5] = [("None", None), ("Yellow", Some([0xff, 0xeb, 0x3b])), ("Green", Some([0xb9, 0xf6, 0xca])), ("Blue", Some([0xb3, 0xe5, 0xfc])), ("Pink", Some([0xf8, 0xbb, 0xd0]))];
-            ui.menu_button("Highlight", |ui| {
-                for (name, c) in marks {
-                    if ui.add(egui::Button::selectable(on.highlight == c, name)).clicked() {
-                        t.format(|s| CharStyle { highlight: c, ..s.clone() });
-                        ui.close();
-                used.set(true);
-                    }
-                }
-            });
+                });
+            };
+            ui.menu_button(if de { "Textfarbe" } else { "Text colour" }, |ui| pick(ui, crate::draw::text_colors(), on.color, &|s, c| CharStyle { color: c, ..s.clone() }));
+            ui.menu_button(if de { "Hervorheben" } else { "Highlight" }, |ui| pick(ui, crate::draw::text_highlights(), on.highlight, &|s, c| CharStyle { highlight: c, ..s.clone() }));
             ui.menu_button("Size", |ui| {
                 for pt in [None, Some(9.0), Some(10.0), Some(12.0), Some(14.0), Some(16.0), Some(18.0), Some(24.0), Some(32.0)] {
                     let name = pt.map_or("Automatic".to_string(), |p| format!("{p} pt"));

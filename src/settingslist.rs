@@ -299,6 +299,8 @@ pub enum Item {
     /// The notes list's width (INTENTIONS 94).
     NotesWidth,
     ScrollSpeed,
+    /// The pen's speed settings and width (as in xnotes' pen menu).
+    SpeedPen,
     Shortcut(Action),
     /// A key that cannot be changed ([Fixed]).
     Fixed(Fixed),
@@ -327,7 +329,7 @@ impl Item {
             let (settings, shortcuts): (Vec<Item>, Vec<Item>) = match t {
                 Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], vec![]),
                 Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::TouchpadZoom)], vec![]),
-                Topic::Tools => (vec![Item::Toggle(Toggle::TapDragDraw), Item::Toggle(Toggle::GpuStrokes)], vec![]),
+                Topic::Tools => (vec![Item::SpeedPen, Item::Toggle(Toggle::TapDragDraw), Item::Toggle(Toggle::GpuStrokes)], vec![]),
                 Topic::Notes => (vec![Item::NewNoteKind, Item::NotesWidth, Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes), Item::Toggle(Toggle::RememberPlace), Item::Toggle(Toggle::ShowBookmarks), Item::Toggle(Toggle::BookmarksFolded)], vec![]),
                 Topic::App => (vec![Item::Language, Item::Toggle(Toggle::UsageMetrics)], vec![]),
                 Topic::Everywhere => (
@@ -374,7 +376,7 @@ impl Item {
             Item::Toggle(Toggle::SmartSync) => Topic::Saving,
             Item::ScrollSpeed | Item::Toggle(Toggle::TouchpadZoom) => Topic::Moving,
             Item::Toggle(Toggle::VimPaging) => Topic::Paging,
-            Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) => Topic::Tools,
+            Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) | Item::SpeedPen => Topic::Tools,
             Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing | Toggle::InkFollowsText | Toggle::SmartOverflow) => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes | Toggle::RememberPlace | Toggle::ShowBookmarks | Toggle::BookmarksFolded) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
@@ -412,6 +414,7 @@ impl Item {
             Item::NewNoteKind => t("New notes are", "Neue Notizen sind"),
             Item::NotesWidth => t("Width of the notes list", "Breite der Notizliste"),
             Item::ScrollSpeed => t("Scroll speed", "Scrollgeschwindigkeit"),
+            Item::SpeedPen => t("Speed pen: thinning, smoothing, top speed, width", "Geschwindigkeitsfüller: Ausdünnen, Glättung, Höchsttempo, Stärke"),
             Item::Shortcut(a) => t(a.label(), a.label_de()),
             Item::Fixed(f) => f.label(de).to_string(),
         }
@@ -440,6 +443,7 @@ impl Item {
             Item::NotesWidth => "How wide the list of notes is, in inches. Dragging its right edge changes it too; nothing else does.",
             Item::NewNoteKind => "What \"+ Add note\", Ctrl+N and A or % in the notes list make: an A4 page landscape or upright, or an infinite canvas. The others stay in the button's right-click menu.",
             Item::ScrollSpeed => "How far the wheel and the touchpad scroll the page.",
+            Item::SpeedPen => "The pen is xnotes' speed pen: it gets thinner the faster you write. Thinning, smoothing and top speed are xnotes' own sliders (0 to 100); the sample line is written slowly at its ends and fast in the middle. Kept in settings.json; the pen's menu (C) has them too.",
             Item::Shortcut(_) => "Click the shortcut, then press the new keys (Esc keeps the old one). A key another action had moves over to it.",
             Item::Fixed(_) => "A fixed key: it cannot be changed here.",
         }

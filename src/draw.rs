@@ -25,6 +25,8 @@ pub struct Brush {
     pub kind: Kind,
     pub rgba: Rgba,
     pub width: f64,
+    /// The pen's speed settings (the other tools have none).
+    pub speed: SpeedPen,
 }
 
 /// A named colour: (rgb, English, German).
@@ -84,9 +86,9 @@ pub const HIGHLIGHTER_ALPHA: f64 = 0.35;
 impl Kind {
     pub fn default_brush(self) -> Brush {
         match self {
-            Kind::Pen => Brush { kind: self, rgba: [0, 0, 0, 255], width: 3.0 },
-            Kind::Pencil => Brush { kind: self, rgba: [0x45, 0x45, 0x45, 255], width: 2.0 },
-            Kind::Highlighter => Brush { kind: self, rgba: [0xff, 0xff, 0x00, 255], width: 16.0 },
+            Kind::Pen => Brush { kind: self, rgba: [0, 0, 0, 255], width: 3.0, speed: SpeedPen::default() },
+            Kind::Pencil => Brush { kind: self, rgba: [0x45, 0x45, 0x45, 255], width: 2.0, speed: SpeedPen::default() },
+            Kind::Highlighter => Brush { kind: self, rgba: [0xff, 0xff, 0x00, 255], width: 16.0, speed: SpeedPen::default() },
         }
     }
 
@@ -112,8 +114,104 @@ fn round(v: f64, places: i32) -> f64 {
     (v * k).round() / k
 }
 
+/// A colour for text in the menu: the colour (None: automatic / no highlight), English, German.
+pub type TextColor = (Option<[u8; 3]>, &'static str, &'static str);
+
+fn with_pen_colors(first: &[TextColor]) -> Vec<TextColor> {
+    let mut out = first.to_vec();
+    for &(rgb, en, de) in PEN_COLORS {
+        if !out.iter().any(|c| c.0 == Some(rgb)) {
+            out.push((Some(rgb), en, de));
+        }
+    }
+    out
+}
+
+/// The text colours: the ones offered before (notes use them), then every pen colour (owner).
+pub fn text_colors() -> Vec<TextColor> {
+    with_pen_colors(&[
+        (None, "Automatic", "Automatisch"),
+        (Some([0x21, 0x21, 0x21]), "Black", "Schwarz"),
+        (Some([0x75, 0x75, 0x75]), "Grey", "Grau"),
+        (Some([0xd3, 0x2f, 0x2f]), "Red", "Rot"),
+        (Some([0xef, 0x6c, 0x00]), "Orange", "Orange"),
+        (Some([0x2e, 0x7d, 0x32]), "Green", "Grün"),
+        (Some([0x15, 0x65, 0xc0]), "Blue", "Blau"),
+        (Some([0x6a, 0x1b, 0x9a]), "Purple", "Lila"),
+    ])
+}
+
+/// The highlight colours behind text: the light ones offered before, then every pen colour (owner).
+pub fn text_highlights() -> Vec<TextColor> {
+    with_pen_colors(&[
+        (None, "None", "Keine"),
+        (Some([0xff, 0xeb, 0x3b]), "Yellow", "Gelb"),
+        (Some([0xb9, 0xf6, 0xca]), "Light green", "Hellgrün"),
+        (Some([0xb3, 0xe5, 0xfc]), "Light blue", "Hellblau"),
+        (Some([0xf8, 0xbb, 0xd0]), "Pink", "Rosa"),
+    ])
+}
+
 /// The speed fountain pen's strength: xnotes' Speed pen default (ToolDefaults, `speedStrength`).
 pub const SPEED_STRENGTH: f64 = 0.8;
+
+/// xnotes' width range for its pens (ToolConversions.widthRange), in content px.
+pub const PEN_WIDTH_RANGE: std::ops::RangeInclusive<f64> = 1.0..=20.0;
+
+/// The speed pen's settings, as xnotes keeps them (ToolConfig): how much fast travel thins the
+/// line ([strength], 0 to 0.92), how far along the path its width changes are blurred, in pen
+/// widths ([smoothing], 0 to 1), and the speed in dp/ms where it is thinnest ([top]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpeedPen {
+    pub strength: f64,
+    pub smoothing: f64,
+    pub top: f64,
+}
+
+impl Default for SpeedPen {
+    fn default() -> Self {
+        SpeedPen { strength: SPEED_STRENGTH, smoothing: crate::ink::DEFAULT_SPEED_SMOOTHING, top: crate::ink::SPEED_HI }
+    }
+}
+
+/// The sliders are xnotes' own (Popups, ToolConversions), each 0 to 100.
+impl SpeedPen {
+    /// THINNING: higher thins more at speed.
+    pub fn thinning(&self) -> f64 {
+        (self.strength / 0.92 * 100.0).clamp(0.0, 100.0)
+    }
+    pub fn set_thinning(&mut self, v: f64) {
+        self.strength = v.clamp(0.0, 100.0) / 100.0 * 0.92;
+    }
+    /// SMOOTHING: the blur along the path.
+    pub fn smoothing_slider(&self) -> f64 {
+        (self.smoothing * 100.0).clamp(0.0, 100.0)
+    }
+    pub fn set_smoothing(&mut self, v: f64) {
+        self.smoothing = v.clamp(0.0, 100.0) / 100.0;
+    }
+    /// TOP SPEED: log-scaled from a third of xnotes' default to three times it, 50 = the default.
+    pub fn top_speed(&self) -> f64 {
+        if self.top > 0.0 {
+            (50.0 + 50.0 * (self.top / crate::ink::SPEED_HI).ln() / 3f64.ln()).clamp(0.0, 100.0)
+        } else {
+            0.0
+        }
+    }
+    pub fn set_top_speed(&mut self, v: f64) {
+        self.top = crate::ink::SPEED_HI * 3f64.powf((v.clamp(0.0, 100.0) - 50.0) / 50.0);
+    }
+    /// Kept in the ranges the sliders reach.
+    pub fn clamped(self) -> SpeedPen {
+        let d = SpeedPen::default();
+        let ok = |x: f64, lo: f64, hi: f64, def: f64| if x.is_finite() { x.clamp(lo, hi) } else { def };
+        SpeedPen {
+            strength: ok(self.strength, 0.0, 0.92, d.strength),
+            smoothing: ok(self.smoothing, 0.0, 1.0, d.smoothing),
+            top: ok(self.top, crate::ink::SPEED_HI / 3.0, crate::ink::SPEED_HI * 3.0, d.top),
+        }
+    }
+}
 
 /// When the pointer passed each of [points] (ms from the first, whole ms), from [clock]: the
 /// pointer's positions as they came, each with its time in ms. A sample between two of them (the
@@ -148,6 +246,32 @@ pub fn times_along(points: &[[f64; 3]], clock: &[(f64, [f64; 2])]) -> Vec<f64> {
         .collect()
 }
 
+/// The pointer's positions as they came, each with its time in ms.
+pub type Clock = Vec<(f64, [f64; 2])>;
+
+/// A sample line for the pen's menu, [w] by [h] px: a wave written slowly at the ends and fast in
+/// the middle (from 0.03 up to 0.9 px a ms, a bit past xnotes' default top speed), so the whole
+/// range of the thinning shows. Its
+/// points and the pointer's clock, as a stroke being drawn has them.
+pub fn preview_line(w: f64, h: f64) -> (Vec<[f64; 3]>, Clock) {
+    let n = 60;
+    let mut pts = Vec::with_capacity(n);
+    let mut clock = Vec::with_capacity(n);
+    let mut t = 0.0;
+    for i in 0..n {
+        let u = i as f64 / (n - 1) as f64;
+        let p = [4.0 + u * (w - 8.0), h / 2.0 + (u * std::f64::consts::TAU * 1.5).sin() * (h / 2.0 - 4.0)];
+        if let Some(&(_, q)) = clock.last() {
+            let q: [f64; 2] = q;
+            let speed = 0.03 + 0.87 * (u * std::f64::consts::PI).sin().powi(2);
+            t += ((p[0] - q[0]).hypot(p[1] - q[1]) / speed).max(1.0);
+        }
+        pts.push([p[0], p[1], 0.5]);
+        clock.push((t, p));
+    }
+    (pts, clock)
+}
+
 /// The stroke item [b] draws through [samples] (`[x, y, pressure]`, content px), untimed.
 pub fn stroke(b: &Brush, samples: &[[f64; 3]]) -> Value {
     stroke_timed(b, samples, &[], 1.0)
@@ -158,6 +282,12 @@ pub fn stroke(b: &Brush, samples: &[[f64; 3]]) -> Value {
 /// pen (INTENTIONS 99): its samples carry their times and the widths kept at pen-up, as xnotes
 /// writes them, so the phone draws it as drawn here.
 pub fn stroke_timed(b: &Brush, samples: &[[f64; 3]], times: &[f64], speed_scale: f64) -> Value {
+    stroke_with(b, samples, times, speed_scale, &b.speed)
+}
+
+/// As [stroke_timed], the pen with the speed pen's settings [speed] (the owner's, from the
+/// settings window), written into the stroke as xnotes writes them.
+pub fn stroke_with(b: &Brush, samples: &[[f64; 3]], times: &[f64], speed_scale: f64, speed: &SpeedPen) -> Value {
     let pts: Vec<Value> = samples.iter().map(|p| json!([round(p[0], 2), round(p[1], 2), round(p[2].clamp(0.0, 1.0), 3)])).collect();
     // No pressure from mouse or touchpad yet: the stroke keeps its width all along.
     let (tool, config) = match b.kind {
@@ -171,7 +301,9 @@ pub fn stroke_timed(b: &Brush, samples: &[[f64; 3]], times: &[f64], speed_scale:
                 pressure_enabled: false,
                 samples: samples.iter().map(|p| [round(p[0], 2), round(p[1], 2), round(p[2].clamp(0.0, 1.0), 3)]).collect(),
                 times: if timed { times.iter().map(|t| t.round()).collect() } else { vec![] },
-                speed_strength: SPEED_STRENGTH,
+                speed_strength: speed.strength,
+                speed_smoothing: speed.smoothing,
+                speed_top: speed.top,
                 speed_scale,
                 ..Default::default()
             };
@@ -190,7 +322,15 @@ pub fn stroke_timed(b: &Brush, samples: &[[f64; 3]], times: &[f64], speed_scale:
                     }
                 })
                 .collect();
-            let config = json!({"base_width": b.width, "pressure_enabled": false, "pressure_min_factor": 0.35, "direction_strength": 0.0, "rgba": rgba, "speed_strength": SPEED_STRENGTH});
+            let mut config = json!({"base_width": b.width, "pressure_enabled": false, "pressure_min_factor": 0.35, "direction_strength": 0.0, "rgba": rgba, "speed_strength": speed.strength});
+            // As xnotes: the two only when they differ from its defaults.
+            let d = SpeedPen::default();
+            if speed.smoothing != d.smoothing {
+                config["speed_smoothing"] = json!(speed.smoothing);
+            }
+            if speed.top != d.top {
+                config["speed_top"] = json!(speed.top);
+            }
             return json!({"kind": "stroke", "tool": "speed", "config": config, "samples": pts, "speed_scale": speed_scale});
         }
         Kind::Pencil => {
