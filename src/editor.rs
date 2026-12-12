@@ -29,6 +29,35 @@ pub fn tool_after_paste(tool: Tool, picture: bool) -> Tool {
     if picture { Tool::Hand } else { tool }
 }
 
+/// A tool used only while its key is held (Shift+E: the eraser, owner), then the one before it
+/// comes back.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct HeldTool {
+    before: Option<Tool>,
+}
+
+impl HeldTool {
+    /// The key went down (or repeats): [held] while it is down, from [current].
+    pub fn press(&mut self, current: Tool, held: Tool) -> Tool {
+        if self.before.is_none() {
+            self.before = Some(current);
+        }
+        held
+    }
+
+    /// The key went up: the tool from before, unless another one was picked meanwhile.
+    pub fn release(&mut self, current: Tool, held: Tool) -> Tool {
+        match self.before.take() {
+            Some(b) if current == held => b,
+            _ => current,
+        }
+    }
+
+    pub fn active(&self) -> bool {
+        self.before.is_some()
+    }
+}
+
 /// The stroke eraser's radius in screen px: the same size on screen at any zoom, as on the phone.
 pub const ERASER_RADIUS: f64 = 10.0;
 

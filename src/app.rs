@@ -454,6 +454,13 @@ pub struct App {
     /// The colour and width each drawing tool draws with next: pen, pencil, highlighter.
     brushes: [Brush; 3],
     sel: Option<Selection>,
+    /// Items copied or cut (INTENTIONS 141), for either note side by side, with what went onto
+    /// the system clipboard for them: a paste of that pastes these.
+    clip: Option<(crate::clip::Clip, ClipMark)>,
+    /// Ctrl held while a selection is dragged: it is copied rather than moved.
+    drag_copy: bool,
+    /// Shift+E held: the eraser, until its key is let go (owner).
+    held_tool: crate::editor::HeldTool,
     gesture: Option<Gesture>,
     typing: Option<Typing>,
     /// The text box was just opened: give it the keyboard.
@@ -832,6 +839,9 @@ impl App {
                 crate::pinch::listen(cc, move || c.request_repaint()).map(|rx| (rx, crate::pinch::Pinch::default()))
             },
             tool: Tool::Hand,
+            clip: None,
+            drag_copy: false,
+            held_tool: Default::default(),
             // The very first start shows the "New here" tab, where the customize mode starts.
             ribbon: if Settings::default_file().is_some_and(|f| !f.exists()) { Ribbon::NewHere } else { Ribbon::Draw },
             icon_tex: HashMap::new(),
@@ -1768,6 +1778,14 @@ impl eframe::App for App {
                 ctx.request_repaint_after(t.saturating_duration_since(Instant::now()).max(Duration::from_millis(50)));
             }
         }
+        // The note beside it too: items dragged into it are written though it has no keys.
+        if let Some(t) = self.split.as_ref().and_then(|(_, p)| p.save_at) {
+            if Instant::now() >= t {
+                self.with_parked(|app| app.save_now());
+            } else {
+                ctx.request_repaint_after(t.saturating_duration_since(Instant::now()).max(Duration::from_millis(50)));
+            }
+        }
         if let Some(rx) = self.picture_dialog.take() {
             match self.dialog_answer(ctx, &rx, Pick::Picture) {
                 None => self.picture_dialog = Some(rx),
@@ -1906,6 +1924,11 @@ impl eframe::App for App {
         self.commit_typing();
         self.mark_view();
         self.save_now();
+        self.with_parked(|app| {
+            app.commit_typing();
+            app.mark_view();
+            app.save_now();
+        });
         self.gpu.destroy();
     }
 }
@@ -3852,6 +3875,7 @@ impl App {
                     _ => None,
                 };
                 let sel_items: Vec<usize> = self.sel.as_ref().map(|x| x.items.clone()).unwrap_or_default();
+                let drag_painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("dragged-items"))).with_clip_rect(ui.ctx().content_rect());
                 let sel_page = self.sel.as_ref().map(|x| x.page);
                 self.ahead_px = (!zooming).then_some(s * ppp);
                 for (pi, page) in shown.note.pages.iter().enumerate() {
@@ -3983,14 +4007,17 @@ impl App {
                             }
                             continue;
                         }
-                        // Items being dragged are drawn where they are going.
-                        let rect = if mv_page == Some(pi) && sel_page == Some(pi) && sel_items.contains(&ii) { page_rect.translate(mv_shift) } else { page_rect };
+                        // Items being dragged are drawn where they are going, over every page (they
+                        // may be carried onto another page or note, INTENTIONS 141).
+                        let dragged = mv_page == Some(pi) && sel_page == Some(pi) && sel_items.contains(&ii);
+                        let rect = if dragged { page_rect.translate(mv_shift) } else { page_rect };
+                        let page_painter = if dragged { &drag_painter } else { &page_painter };
                         let at = |p: [f64; 2]| Pos2::new(rect.min.x + p[0] as f32 * s, rect.min.y + p[1] as f32 * s);
                         match item {
                             Item::Stroke(st) => {
                                 let b = shown.ink_bounds[pi][ii];
                                 let on_screen = Rect::from_min_max(Pos2::new(rect.min.x + b[0] * s, rect.min.y + b[1] * s), Pos2::new(rect.min.x + b[2] * s, rect.min.y + b[3] * s));
-                                if !on_screen.intersects(clip) {
+                                if !dragged && !on_screen.intersects(clip) {
                                     continue; // off screen: nothing to draw
                                 }
                                 let Some(rib) = &shown.ink[pi][ii] else { continue };
@@ -4032,7 +4059,7 @@ impl App {
                             }
                             Item::Text(t) => {
                                 let size = (t.point_size * 150.0 / 72.0) as f32 * s;
-                                zoom_text(&page_painter, at([t.x, t.y]), t.text.clone(), t.face == "mono", size, color(t.rgba), t.width as f32 * s, zooming);
+                                zoom_text(page_painter, at([t.x, t.y]), t.text.clone(), t.face == "mono", size, color(t.rgba), t.width as f32 * s, zooming);
                             }
                             Item::Shape(sh) => {
                                 let pts: Vec<Pos2> = sh.outline.iter().map(|p| at(*p)).collect();
@@ -4991,9 +5018,13 @@ impl App {
         for e in events {
             match e {
                 egui::Event::PasteImage(img) => {
-                    self.count("paste_picture", true);
                     let [w, h] = img.resolution();
                     let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+                    if self.clip.as_ref().is_some_and(|(_, m)| *m == ClipMark::Picture([w, h], pixel_hash(&rgba))) {
+                        self.paste_clip(pointer);
+                        continue;
+                    }
+                    self.count("paste_picture", true);
                     match crate::editor::png(&rgba, w as u32, h as u32) {
                         Ok(png) => {
                             self.insert_png(png, w as u32, h as u32, pointer);
@@ -5002,15 +5033,10 @@ impl App {
                         Err(e) => self.status = format!("Cannot paste the picture: {e}"),
                     }
                 }
-                egui::Event::Copy => {
-                    self.count("copy_picture", true);
-                    self.copy_picture(ctx);
-                }
-                egui::Event::Cut => {
-                    self.count("cut_picture", true);
-                    if self.copy_picture(ctx) {
-                        self.delete_selection();
-                    }
+                egui::Event::Copy => self.copy_items(ctx, false, true),
+                egui::Event::Cut => self.copy_items(ctx, true, true),
+                egui::Event::Paste(text) if self.clip.as_ref().is_some_and(|(_, m)| matches!(m, ClipMark::Text(t) if t.trim() == text.trim())) => {
+                    self.paste_clip(pointer)
                 }
                 egui::Event::Paste(text) => match crate::editor::pasted_path(&text) {
                     Some(p) if crate::editor::is_picture(&p) => {
@@ -5662,6 +5688,20 @@ fn chrome(p: &egui::Painter, shown: &Shown, sel: &Option<Selection>, gesture: &O
 }
 
 /// The selected item when the selection is exactly one picture, with its box.
+/// What went onto the system clipboard for the copied items: a paste of the same pastes them.
+#[derive(Debug, Clone, PartialEq)]
+enum ClipMark {
+    Text(String),
+    Picture([usize; 2], u64),
+}
+
+fn pixel_hash(rgba: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    rgba.hash(&mut h);
+    h.finish()
+}
+
 fn single_image(shown: &Shown, sel: &Selection) -> Option<(usize, [f64; 4])> {
     let [i] = sel.items[..] else { return None };
     match shown.note.pages.get(sel.page)?.items.get(i)? {
@@ -5738,21 +5778,20 @@ impl App {
         let picture = self.open.as_ref().zip(self.sel.as_ref()).and_then(|(sh, sel)| single_image(sh, sel)).is_some();
         let ctx = resp.ctx.clone();
         resp.context_menu(|ui| {
-            if picture {
-                if ui.button(format!("{}    Ctrl+C", self.tr("Copy picture", "Bild kopieren"))).clicked() {
-                    self.count("copy_picture", false);
-                    self.copy_picture(&ctx);
-                    ui.close();
-                }
-                if ui.button(format!("{}    Ctrl+X", self.tr("Cut picture", "Bild ausschneiden"))).clicked() {
-                    self.count("cut_picture", false);
-                    if self.copy_picture(&ctx) {
-                        self.delete_selection();
-                    }
-                    ui.close();
-                }
-                ui.separator();
+            let (copy, cut) = if picture {
+                (self.tr("Copy picture", "Bild kopieren"), self.tr("Cut picture", "Bild ausschneiden"))
+            } else {
+                (self.tr("Copy", "Kopieren"), self.tr("Cut", "Ausschneiden"))
+            };
+            if ui.button(format!("{copy}    Ctrl+C")).clicked() {
+                self.copy_items(&ctx, false, false);
+                ui.close();
             }
+            if ui.button(format!("{cut}    Ctrl+X")).clicked() {
+                self.copy_items(&ctx, true, false);
+                ui.close();
+            }
+            ui.separator();
             if ui.button(format!("{}    {}", self.tr("Delete", "Löschen"), self.tr("Del", "Entf"))).clicked() {
                 self.count("delete_selection", false);
                 self.delete_selection();
@@ -5763,17 +5802,115 @@ impl App {
 
     /// The picture selected alone onto the system clipboard (Ctrl+V pastes it back, here or in
     /// other programs). False when there is none or it cannot be read.
-    fn copy_picture(&mut self, ctx: &egui::Context) -> bool {
-        let Some((shown, sel)) = self.open.as_ref().zip(self.sel.as_ref()) else { return false };
-        let Some((item, _)) = single_image(shown, sel) else { return false };
-        let Some(Item::Image(img)) = shown.note.pages.get(sel.page).and_then(|p| p.items.get(item)) else { return false };
+    fn copy_picture(&mut self, ctx: &egui::Context) -> Option<ClipMark> {
+        let (shown, sel) = self.open.as_ref().zip(self.sel.as_ref())?;
+        let (item, _) = single_image(shown, sel)?;
+        let Some(Item::Image(img)) = shown.note.pages.get(sel.page).and_then(|p| p.items.get(item)) else { return None };
         let Some(rgba) = shown.note.assets.get(&img.asset).and_then(|b| image::load_from_memory(b).ok()).map(|i| i.to_rgba8()) else {
             self.status = "Cannot copy the picture: it does not read".into();
-            return false;
+            return None;
         };
-        ctx.copy_image(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()));
+        let size = [rgba.width() as usize, rgba.height() as usize];
+        ctx.copy_image(egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()));
         self.status = self.tr("Picture copied", "Bild kopiert").into();
-        true
+        Some(ClipMark::Picture(size, pixel_hash(rgba.as_raw())))
+    }
+
+    /// Ctrl+C / Ctrl+X on a selection: its items kept for pasting on any page of either note
+    /// (INTENTIONS 141); a picture alone also goes onto the system clipboard as a picture, other
+    /// items as text (the text boxes' text).
+    fn copy_items(&mut self, ctx: &egui::Context, cut: bool, key: bool) {
+        let Some((shown, sel)) = self.open.as_ref().zip(self.sel.as_ref()) else { return };
+        if sel.items.is_empty() {
+            return;
+        }
+        let clip = crate::clip::Clip::take(shown.session.doc(), sel.page, &sel.items);
+        let n = clip.items.len();
+        let mark = if single_image(shown, sel).is_some() {
+            self.count(if cut { "cut_picture" } else { "copy_picture" }, key);
+            let Some(mark) = self.copy_picture(ctx) else { return };
+            mark
+        } else {
+            self.count(if cut { "cut_items" } else { "copy_items" }, key);
+            let text = clip.text();
+            ctx.copy_text(text.clone());
+            let german = self.settings.language == crate::when::Language::German;
+            self.status = match (cut, german) {
+                (false, false) => format!("Copied {n} item{}", if n == 1 { "" } else { "s" }),
+                (false, true) => format!("{n} Element{} kopiert", if n == 1 { "" } else { "e" }),
+                (true, false) => format!("Cut {n} item{}", if n == 1 { "" } else { "s" }),
+                (true, true) => format!("{n} Element{} ausgeschnitten", if n == 1 { "" } else { "e" }),
+            };
+            ClipMark::Text(text)
+        };
+        self.clip = Some((clip, mark));
+        if cut {
+            self.delete_selection();
+        }
+    }
+
+    /// Ctrl+V of items copied here: on top of the page under the pointer (else the middle of the
+    /// view), centred there and selected, the hand ready to drag them into place.
+    fn paste_clip(&mut self, at: Option<Pos2>) {
+        let Some((page, c)) = self.insert_point(at) else { return };
+        let (Some(shown), Some((clip, _))) = (self.open.as_ref(), self.clip.as_ref()) else { return };
+        let (ops, items) = clip.paste_ops(shown.session.doc(), page, c);
+        self.count("paste_items", true);
+        if self.edit(ops) {
+            self.sel = Some(Selection { page, items });
+            self.tool = crate::editor::tool_after_paste(self.tool, true);
+        }
+    }
+
+    /// A dragged selection let go at [at] (screen): moved, or with Ctrl copied, to the page under
+    /// it, in this note or in the note beside it (INTENTIONS 141). [from] is where the drag
+    /// started on [page], in its content px.
+    fn drop_selection(&mut self, page: usize, from: [f64; 2], delta: [f64; 2], copy: bool) {
+        let Some(sel) = self.sel.clone() else { return };
+        let Some(r) = self.layout.get(page).copied() else { return };
+        let s = self.scale;
+        let at = r.min + Vec2::new((from[0] + delta[0]) as f32 * s, (from[1] + delta[1]) as f32 * s);
+        let Some(shown) = self.open.as_ref() else { return };
+        let doc = shown.session.doc();
+        let other = self.split.as_ref().is_some_and(|(_, p)| p.canvas_rect.contains(at) && !self.canvas_rect.contains(at));
+        if other {
+            let clip = crate::clip::Clip::take(doc, page, &sel.items);
+            let mut done = false;
+            self.with_parked(|app| {
+                let Some((target, q)) = app.page_at(at) else { return };
+                let Some(shown) = app.open.as_ref() else { return };
+                let (ops, items) = clip.paste_shifted(shown.session.doc(), target, q[0] - from[0], q[1] - from[1]);
+                if app.edit(ops) {
+                    app.sel = Some(Selection { page: target, items });
+                    done = true;
+                }
+            });
+            self.count(if copy { "drag_copy_note" } else { "drag_move_note" }, false);
+            if done && !copy {
+                let Some(shown) = self.open.as_ref() else { return };
+                let ops = crate::editor::delete_ops(shown.session.doc(), page, &sel.items);
+                self.sel = None;
+                self.edit(ops);
+            }
+            return;
+        }
+        let target = self.page_at(at).map_or(page, |(p, _)| p);
+        if target == page && !copy {
+            let ops = crate::editor::move_ops(doc, page, &sel.items, delta[0], delta[1]);
+            self.edit(ops);
+            return;
+        }
+        let q = self.to_page(target, at);
+        let (dx, dy) = (q[0] - from[0], q[1] - from[1]);
+        let (ops, items) = if copy {
+            crate::clip::Clip::take(doc, page, &sel.items).paste_shifted(doc, target, dx, dy)
+        } else {
+            crate::clip::move_to_page_ops(doc, page, &sel.items, target, dx, dy)
+        };
+        self.count(if copy { "drag_copy_page" } else { "drag_move_page" }, false);
+        if self.edit(ops) {
+            self.sel = Some(Selection { page: target, items });
+        }
     }
 
     /// [pos] in the content px of [page] (even outside it).
@@ -5807,6 +5944,7 @@ impl App {
         self.press_moves.extend(moves);
         if let (Some(p), true) = (pos, resp.dragged_by(egui::PointerButton::Primary)) {
             let free = ui.input(|i| i.modifiers.shift);
+            self.drag_copy = ui.input(|i| i.modifiers.command);
             let moves = std::mem::take(&mut self.press_moves);
             if matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) {
                 for m in moves {
@@ -6019,12 +6157,10 @@ impl App {
                     self.edit(ops);
                 }
             }
-            Gesture::Move { page, delta, .. } => {
+            Gesture::Move { page, from, delta } => {
                 if delta[0].abs() + delta[1].abs() > 1e-3 {
-                    if let Some(sel) = self.sel.clone() {
-                        let ops = crate::editor::move_ops(doc, page, &sel.items, delta[0], delta[1]);
-                        self.edit(ops);
-                    }
+                    let copy = self.drag_copy;
+                    self.drop_selection(page, from, delta, copy);
                 }
             }
             Gesture::Resize { page, item, rect, .. } => {
@@ -6420,6 +6556,15 @@ impl App {
     /// The keyboard shortcuts of the settings (Ctrl+,). While a text field has the keyboard only
     /// those with Ctrl work, so typing is never taken for a tool switch.
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        // Shift+E let go (or the window left): back to the tool before the eraser.
+        if self.held_tool.active() {
+            let key = self.settings.binding(Action::EraserHold).last().key;
+            if !ctx.input(|i| i.key_down(key) && i.focused) {
+                self.tool = self.held_tool.release(self.tool, Tool::Erase);
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+        }
         let presses: Vec<(egui::Key, egui::Modifiers)> =
             ctx.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)), _ => None }).collect());
         // The settings window waits for a new shortcut: the next keys are it, one to three
@@ -6559,6 +6704,10 @@ impl App {
                     Action::Eraser => Tool::Erase,
                     _ => Tool::Text,
                 };
+            }
+            Action::EraserHold => {
+                self.commit_typing();
+                self.tool = self.held_tool.press(self.tool, Tool::Erase);
             }
             Action::InsertPicture if has_note => self.ask_picture(),
             Action::InsertPage if has_note => self.insert_page(),

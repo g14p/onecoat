@@ -93,3 +93,29 @@ fn pasting_a_picture_switches_to_the_hand_so_it_can_be_dragged_into_place() {
         assert_eq!(tool_after_paste(t, false), t, "pasted text keeps {t:?}");
     }
 }
+
+#[test]
+fn shift_e_erases_only_while_held_then_the_tool_before_comes_back() {
+    // Owner: "one shortcut shift + e that toggles the eraser but only while the shortcut is
+    // pressed and then returns to the tool that was active before."
+    use onecoat_viewer::draw::Kind;
+    use onecoat_viewer::editor::{HeldTool, Tool};
+    let mut h = HeldTool::default();
+    assert!(!h.active());
+    let pen = Tool::Draw(Kind::Pen);
+    let t = h.press(pen, Tool::Erase);
+    assert_eq!(t, Tool::Erase);
+    assert!(h.active());
+    // The key repeats while held: the tool to go back to stays the pen.
+    let t = h.press(t, Tool::Erase);
+    assert_eq!(h.release(t, Tool::Erase), pen);
+    assert!(!h.active());
+    // A tool picked while holding it stays.
+    let t = h.press(Tool::Lasso, Tool::Erase);
+    let _ = t;
+    assert_eq!(h.release(Tool::Hand, Tool::Erase), Tool::Hand);
+    // Nothing held: nothing changes.
+    assert_eq!(h.release(Tool::Text, Tool::Erase), Tool::Text);
+    use onecoat_viewer::settings::{Action, Settings};
+    assert_eq!(Settings::default().binding(Action::EraserHold).label(), "Shift+E");
+}

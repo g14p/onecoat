@@ -40,6 +40,7 @@ pub enum Action {
     Pencil,
     Highlighter,
     Eraser,
+    EraserHold,
     /// The pen's colours and widths (the OneNote palette and the note's own colours).
     Colors,
     Help,
@@ -98,7 +99,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 80] = [
+    pub const ALL: [Action; 81] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -127,6 +128,7 @@ impl Action {
         Action::Pencil,
         Action::Highlighter,
         Action::Eraser,
+        Action::EraserHold,
         Action::Colors,
         Action::Help,
         Action::Palette,
@@ -220,6 +222,7 @@ impl Action {
             Action::Pencil => "pencil",
             Action::Highlighter => "highlighter",
             Action::Eraser => "eraser",
+            Action::EraserHold => "eraser_hold",
             Action::Colors => "colors",
             Action::Help => "help",
             Action::Palette => "palette",
@@ -306,6 +309,7 @@ impl Action {
             Action::Pencil => "Pencil",
             Action::Highlighter => "Highlighter",
             Action::Eraser => "Stroke eraser",
+            Action::EraserHold => "Stroke eraser while held, then the tool before",
             Action::Colors => "Pen colours and width",
             Action::Help => "Help",
             Action::Palette => "Search settings",
@@ -392,6 +396,7 @@ impl Action {
             Action::Pencil => "Bleistift",
             Action::Highlighter => "Textmarker",
             Action::Eraser => "Radierer",
+            Action::EraserHold => "Radierer, solange gedrückt, dann das Werkzeug davor",
             Action::Colors => "Stiftfarben und Stärke",
             Action::Help => "Hilfe",
             Action::Palette => "Einstellungen suchen",
@@ -479,6 +484,7 @@ impl Action {
             Action::Pencil => Binding { key: Key::P, ctrl: false, shift: true, alt: false, pre: [None, None] },
             Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false, pre: [None, None] },
             Action::Eraser => k(Key::E),
+            Action::EraserHold => Binding::parse("Shift+E").expect("Shift+E"),
             Action::Colors => k(Key::C),
             Action::Help => k(Key::F1),
             Action::Palette => ctrl(Key::P),
@@ -545,7 +551,7 @@ impl Action {
     pub fn scope(self) -> crate::modes::Scope {
         use crate::modes::Scope;
         match self {
-            Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser | Action::Colors => Scope::Page,
+            Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser | Action::EraserHold | Action::Colors => Scope::Page,
             Action::InsertPicture | Action::InsertPage | Action::DeletePage => Scope::Page,
             Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash => Scope::Page,
             Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt => Scope::Everywhere,

@@ -260,7 +260,7 @@ impl Item {
                         sc(&[A::ScrollDown, A::ScrollUp, A::FirstPage, A::LastPage, A::ScrollLeft, A::ScrollRight, A::SearchSlash]),
                         fx(&[F::Count]),
                         sc(&[A::OtherPageDown, A::OtherPageUp]),
-                        sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::Colors, A::InsertPicture, A::InsertPage, A::DeletePage]),
+                        sc(&[A::Hand, A::Lasso, A::Text, A::Pen, A::Pencil, A::Highlighter, A::Eraser, A::EraserHold, A::Colors, A::InsertPicture, A::InsertPage, A::DeletePage]),
                         sc(&[A::ScreenDown, A::ScreenUp, A::NoteStart, A::NoteEnd, A::ZoomIn, A::ZoomOut, A::ZoomReset, A::FitWidth, A::DeleteSelection, A::Deselect]),
                         fx(&[F::PageKeys, F::Arrows]),
                     ]

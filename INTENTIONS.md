@@ -2788,6 +2788,22 @@ and scale them in onecoat"
   from one note to another (also between two notes side by side).
 - Selected strokes: change their style (colour, width, pen kind) and scale them.
 - Not in 0.42.0; this is the next release's work.
+- Done (copy, paste, drag): Ctrl+C / Ctrl+X on a lasso or click selection keep its strokes,
+  shapes, pictures (with their bytes) and text boxes; Ctrl+V puts them on top of the page under
+  the pointer, in this note or the other one side by side, centred there but moved so none of it
+  sticks out past the page's edges (not on a canvas), and selects them with the hand ready.
+  Dragging a selection onto another page moves it there, into the other note side by side too;
+  Ctrl held at the drop copies (as for dragged text). A picture whose name is taken by other bytes
+  in the target note gets a new name; a group gets a new group id.
+- The system clipboard gets the text boxes' text (or "OneCoat: N items"), or the picture itself
+  for a single picture: other programs can paste it, and a paste of exactly that pastes the items.
+- Found on the way: the note side by side without the keys never saved its edits (they live in
+  its parked fields), and quitting saved only the note with the keys. Both fixed.
+- `clip::{Clip, move_to_page_ops}`; tested in tests/clip.rs. Checked live: lasso, copy, paste
+  on page 2; drag across the page gap; drag from one note into the other; copy in one note and
+  paste in the other, both files written.
+- Text in the note's flow (its rich text) already copies and pastes as text across notes; carrying
+  its formatting along is not done yet.
 
 ## 142. A page marker snaps back four times faster than it bends (Dec 12)
 
@@ -2802,3 +2818,16 @@ time then easein duration"
 - A snap back that starts halfway goes from where the marker is, at the fast speed. Both ways are
   drawn with the same smooth curve (smoothstep).
 - `markers::{bend_step, BEND_IN_S, BEND_OUT_S}`; tested in tests/markers.rs.
+
+## 143. Shift+E: the eraser only while held (Dec 12)
+
+Owner: "also i want one shortcut shift + e that toggles the eraser but only while the shortcut is
+pressed and then returns to the tool that was active before."
+
+- Holding Shift+E switches to the stroke eraser; letting go of E (or the window losing focus)
+  brings back the tool from before. Key repeat while held changes nothing; a tool picked by
+  hand meanwhile stays. E alone still picks the eraser for good.
+- Changeable like every shortcut (`Action::EraserHold`, Page mode; a sequence ends on its last
+  key's release).
+- `editor::HeldTool`; tested in tests/editor.rs. Checked live: pen, hold Shift+E, wipe a stroke
+  away, let go: the pen is back.

@@ -59,6 +59,7 @@ pub mod metrics;
 pub mod modes;
 pub mod split;
 pub mod splitmarks;
+pub mod clip;
 pub mod commands;
 pub mod share;
 pub mod howto;

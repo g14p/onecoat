@@ -306,7 +306,7 @@ what works is in the bar; text is formatted with a right-click while typing (see
 | **Draw after a tap** (setting) | On a touchpad: tap, then move soon after (0.5 s; adjustable), and the pen draws with no click held; resting the finger, a tap or a click ends the stroke (after 0.3 s of rest; adjustable). Off by default (Settings → Tools); needs tap-to-click on in the system |
 | **Pencil** (Shift+P) | A grey, 70 % opaque pen stroke 1–8 px wide (soft 6B, HB, hard 2H or very hard 4H lead), drawn as graphite (see below). xnotes has no pencil: on the phone it is a translucent grey pen line. Every such pen stroke from the phone is drawn as pencil too (see below) |
 | **Highlighter** (Shift+H) | Yellow, lime, turquoise, pink, orange, blue or red at 35 % strength; widths 8, 16, 24, 36 px. In its colour menu a digit counts in tens and comes first: **C 1 R** = width 10 in red, **C 2 G** = width 20 in green; the menu closes once it has both |
-| **Eraser** (E) | The stroke eraser, as on the phone: wipe over ink and every stroke, shape or tape the circle touches goes whole. Pictures, text boxes and locked items stay. One wipe is one Undo step |
+| **Eraser** (E; hold **Shift+E** to erase only while it is held, then the tool before comes back) | The stroke eraser, as on the phone: wipe over ink and every stroke, shape or tape the circle touches goes whole. Pictures, text boxes and locked items stay. One wipe is one Undo step |
 | **Lasso** (S) | Draw a loop: everything it touches or goes round is selected, like in xnotes (locked items stay out, grouped items come along) |
 | **Text** (T) | Click into the page to type into the note's **flow** (its rich text, as on the phone): the caret goes where you click, also into empty space: past a line's end, into an empty line or below the text, and what you type starts there (OneCoat adds the empty lines, indent and spaces it takes, like writing anywhere in a text box; Enter starts the next line with the line's own indent and leading spaces, Shift+Enter right below the caret; a click into a line's indent or between tabs writes there too). Arrows, Ctrl+arrows, Home/End, Shift to select (or drag, double-click a word, triple-click a line); drag the selected text to move it (Ctrl: copy), also into empty space, Tab / Shift+Tab indent, Enter, Backspace, Ctrl+B/I, Ctrl+Shift+U (underline; with nothing selected they format the part of the line around the caret, up to a tab or a wide space — Settings, Text, to turn that off), Ctrl+1/2/3 (heading 1, 2, 3; again: body text), Ctrl+. and Ctrl+/ (bullet or numbered list; again: plain lines), Ctrl+U (delete back to the line's leading white space; again: to its start), Ctrl+K (delete to its end), Ctrl+Backspace or Alt+Backspace (a word back), Ctrl+C/X/V, Ctrl+A; Escape ends. **Right-click** for bold, italic, underline, strikethrough, code, colour, highlight, size, font, headings, lists, checkboxes, alignment and quotes. Undo takes back a word at a time. A click into an existing text box changes that box. On a canvas (no flow) there is nothing to type into |
 | **Picture…** (I) | Inserts PNG, JPEG or WebP; so does dropping a picture file. Pictures are stored as PNG, as xnotes does |
@@ -318,7 +318,9 @@ what works is in the bar; text is formatted with a right-click while typing (see
 | Drag the selection | Moves it |
 | Drag a picture's corner | Resizes it, keeping its shape (hold Shift to stretch). The pointer shows resize arrows over a selected picture's corner, a move cross over the selection |
 | Drag a picture's edge handle | Stretches it one way: the middle of the top or bottom edge changes only the height, the middle of the left or right edge only the width |
-| Right-click a picture (or a selection) | Copy picture (Ctrl+C), Cut picture (Ctrl+X), Delete. A copied picture goes to the system clipboard: Ctrl+V pastes it here or in other programs |
+| Right-click a picture (or a selection) | Copy (Ctrl+C), Cut (Ctrl+X), Delete. A copied picture also goes to the system clipboard as a picture, so other programs can paste it |
+| Ctrl+C / Ctrl+X a selection, then Ctrl+V | Strokes, shapes, pictures and text boxes paste onto the page under the pointer (else the middle of the view), on any page of any note, also the other note side by side; centred where you point and kept on the page, selected so you can drag them into place. A pasted group stays a group of its own |
+| Drag a selection onto another page | It moves there (Ctrl held when you let go: a copy); with two notes side by side, drag it into the other note. Each note undoes its own part |
 | Delete / Backspace | Deletes the selection |
 | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z | Undo, redo (changes in the note, and deleting notes or folders) |
 | Ctrl+V | Pastes a picture (or a copied picture file) under the pointer, or text as a new text box |
@@ -570,6 +572,7 @@ cargo run -- ../sample-notes
 | `src/ops.rs` | edits (add, remove, replace an item; add a picture) and their inverses |
 | `src/sync/` | session: saving, undo, rebase on outside changes, conflicts (replaceable) |
 | `src/select.rs` | lasso and click hit-testing, picture resizing and placing |
+| `src/clip.rs` | copy, cut, paste and drag of items across pages and notes |
 | `src/editor.rs` | what gestures turn into: moving, deleting, inserting pictures, pasting |
 | `src/files.rs` | renaming notes and folders |
 | `src/app.rs` | the egui window |
