@@ -106,8 +106,8 @@ fn reduced_markers_sit_inside_every_gap_between_pages_right_aligned_eye_last() {
         assert_eq!(order, vec![K::Own(0), K::Edit, K::View]);
         let mut last_right = f32::MIN;
         for (_, [x0, y0, x1, y1]) in row {
-            assert!(*y0 > above && *y1 < below, "inside the gap, off the paper: {y0}..{y1} in {above}..{below}");
-            assert!(((y0 + y1) / 2.0 - (above + below) / 2.0).abs() < 1e-3, "centred in the gap");
+            // Owner: they fill the gap exactly, so both papers seem to lie over the marker.
+            assert_eq!((*y0, *y1), (above, below), "from the paper above to the paper below");
             assert_eq!(x1 - x0, WIDTH, "as wide as on the first page (owner)");
             assert!(*x0 > last_right, "left to right, not overlapping");
             last_right = *x1;

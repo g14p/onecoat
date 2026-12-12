@@ -4119,7 +4119,13 @@ impl App {
                 let (rgb, label, target) = info(k);
                 let resp = ui.interact(r, egui::Id::unique(("small-marker", g, &label)), Sense::click());
                 let a = if resp.hovered() { 210 } else { 150 };
-                painter.rect(r, 0.0, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, a), Stroke::new(0.8, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, 110)), StrokeKind::Inside);
+                // Only side edges: above and below it the papers seem to lie over it.
+                painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, a));
+                let edge = Stroke::new(0.8, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, 110));
+                painter.line_segment([r.left_top(), r.left_bottom()], edge);
+                painter.line_segment([r.right_top(), r.right_bottom()], edge);
+                // The paper above casts its shadow (3 px, as drawn with the pages) onto it.
+                painter.rect_filled(Rect::from_min_max(r.min, Pos2::new(r.max.x, r.min.y + 3.0)), 0.0, Color32::from_black_alpha(22));
                 if resp.hovered() {
                     let name = match k {
                         Kind::View => self.tr("Most Recent View", "Zuletzt angesehen").to_string(),
