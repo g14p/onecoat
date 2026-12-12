@@ -82,3 +82,14 @@ fn importing_a_pdf_starts_in_the_home_folder() {
     assert_eq!(pdf_dialog_start(None, vault), PathBuf::from(vault), "no HOME: the note folder, as before");
     assert_eq!(pdf_dialog_start(Some(PathBuf::from("/no/such/home")), vault), PathBuf::from(vault), "a HOME that is not there: the note folder");
 }
+
+#[test]
+fn pasting_a_picture_switches_to_the_hand_so_it_can_be_dragged_into_place() {
+    // Owner: after Ctrl+V of a picture, OneCoat is in the hand mode (V) to drag it where it belongs.
+    use onecoat_viewer::draw::Kind;
+    use onecoat_viewer::editor::{tool_after_paste, Tool};
+    for t in [Tool::Hand, Tool::Lasso, Tool::Text, Tool::Draw(Kind::Pen), Tool::Draw(Kind::Highlighter), Tool::Erase] {
+        assert_eq!(tool_after_paste(t, true), Tool::Hand, "a picture pasted with {t:?}");
+        assert_eq!(tool_after_paste(t, false), t, "pasted text keeps {t:?}");
+    }
+}

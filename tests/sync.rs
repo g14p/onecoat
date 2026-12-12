@@ -515,3 +515,22 @@ fn own_bookmarks_are_listed_in_order_without_the_recent_ones_and_can_be_removed(
     let _ = s.save();
     assert_eq!(on_disk(&store).manifest["bookmarks"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn any_edit_marks_its_page_as_most_recent_edit() {
+    // Owner: "Most Recent Edit" is where I last changed the note, not only where I last drew.
+    let (mut s, _store) = session();
+    let it = s.doc().items(0)[0].clone();
+    add(&mut s, 1, it);
+    assert!(s.mark_edited(0));
+    assert_eq!(s.bookmark("Most Recent Edit"), Some(1), "the page the edit changed");
+    // A new page touches all pages after it: the page in view wins when it is among them.
+    s.edit(vec![Op::AddPage { at: 1, page: blank_page(s.doc().pages().first()) }]).unwrap();
+    assert_eq!(s.bookmark("Most Recent Edit"), Some(2), "moved down with its page");
+    assert!(s.mark_edited(0));
+    assert_eq!(s.bookmark("Most Recent Edit"), Some(0));
+    // An edit without pages of its own (the text flow): the page in view.
+    assert!(s.mark_edited_in_view(1));
+    assert_eq!(s.bookmark("Most Recent Edit"), Some(1));
+    assert!(!s.mark_edited_in_view(1), "unchanged");
+}

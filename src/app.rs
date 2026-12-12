@@ -1582,12 +1582,20 @@ impl App {
 
     /// Make an edit to the open note.
     fn edit(&mut self, ops: Vec<crate::ops::Op>) -> bool {
-        let Some(shown) = self.open.as_mut() else { return false };
+        if self.open.is_none() {
+            return false;
+        }
         if ops.is_empty() {
             return true;
         }
+        let in_view = self.current_page();
+        let Some(shown) = self.open.as_mut() else { return false };
         match shown.session.edit(ops) {
             Ok(()) => {
+                // Every change marks its page as "Most Recent Edit" (INTENTIONS 128).
+                if self.settings.remember_place {
+                    shown.session.mark_edited(in_view);
+                }
                 self.ink_gen += 1;
                 let touched = shown.session.touched().to_vec();
                 shown.reshape(Some(&touched), self.ink_gen);
@@ -4092,7 +4100,7 @@ impl App {
         // Room for the bend of the rightmost one, and the scroll bar, when the pane cuts the page.
         let right = page.max.x.min(area.max.x - 0.3 * FREE - 12.0) - GAP;
         let left = page.min.x.max(area.min.x);
-        let (kinds, over) = row(own.len(), edit.is_some(), view.is_some(), right - left);
+        let (kinds, over) = row(own.len(), edit.is_some(), view.is_some(), crate::markers::room([left, page.max.x], area.min.x, right));
         let x0 = right - kinds.len() as f32 * SLOT + GAP;
         let palette = [(245, 215, 110), (160, 215, 150), (200, 170, 230), (245, 180, 120), (140, 210, 215), (230, 160, 200)];
         let info = |k: Kind| -> ((u8, u8, u8), String, Option<usize>) {
@@ -4109,6 +4117,7 @@ impl App {
         let ctx = ui.ctx().clone();
         // Reduced markers in the gaps between pages (owner's sketch): no plus there.
         let mut go_between = None;
+        let mut new_between = None;
         let papers: Vec<[f32; 2]> = self.papers.iter().map(|r| [r.min.y, r.max.y]).collect();
         for (g, row_between) in crate::markers::between(&papers, right, &kinds).into_iter().enumerate() {
             for (k, [a, b, c, d]) in row_between {
@@ -4117,6 +4126,8 @@ impl App {
                     continue;
                 }
                 let (rgb, label, target) = info(k);
+                // The plus in a gap makes a marker for the page below it (owner).
+                let (label, target) = if k == Kind::Plus { (self.tr("New page marker", "Neues Seitenlesezeichen").to_string(), Some(g + 1)) } else { (label, target) };
                 let resp = ui.interact(r, egui::Id::unique(("small-marker", g, &label)), Sense::click());
                 let a = if resp.hovered() { 210 } else { 150 };
                 // Only side edges: above and below it the papers seem to lie over it.
@@ -4126,6 +4137,12 @@ impl App {
                 painter.line_segment([r.right_top(), r.right_bottom()], edge);
                 // The paper above casts its shadow (3 px, as drawn with the pages) onto it.
                 painter.rect_filled(Rect::from_min_max(r.min, Pos2::new(r.max.x, r.min.y + 3.0)), 0.0, Color32::from_black_alpha(22));
+                if k == Kind::Plus {
+                    let (c, h) = (r.center() + Vec2::new(0.0, 1.5), (r.height() * 0.28).min(7.0));
+                    let s = Stroke::new(1.4, ink);
+                    painter.line_segment([c - Vec2::new(h, 0.0), c + Vec2::new(h, 0.0)], s);
+                    painter.line_segment([c - Vec2::new(0.0, h), c + Vec2::new(0.0, h)], s);
+                }
                 if resp.hovered() {
                     let name = match k {
                         Kind::View => self.tr("Most Recent View", "Zuletzt angesehen").to_string(),
@@ -4143,9 +4160,17 @@ impl App {
                     painter.galley(tr.min + Vec2::new(8.0, 4.0), galley, Color32::from_gray(40));
                 }
                 if resp.clicked() {
-                    go_between = target;
+                    if k == Kind::Plus {
+                        new_between = Some(g + 2);
+                    } else {
+                        go_between = target;
+                    }
                 }
             }
+        }
+        if let Some(page) = new_between {
+            let n = own.len() + 1;
+            self.new_marker = Some((format!("{} {n}", self.tr("Bookmark", "Lesezeichen")), page));
         }
         let Some(top) = crate::markers::stand(self.paper_top, area.min.y) else {
             if let Some(p) = go_between {
@@ -4917,7 +4942,10 @@ impl App {
                     let [w, h] = img.resolution();
                     let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
                     match crate::editor::png(&rgba, w as u32, h as u32) {
-                        Ok(png) => self.insert_png(png, w as u32, h as u32, pointer),
+                        Ok(png) => {
+                            self.insert_png(png, w as u32, h as u32, pointer);
+                            self.tool = crate::editor::tool_after_paste(self.tool, true);
+                        }
                         Err(e) => self.status = format!("Cannot paste the picture: {e}"),
                     }
                 }
@@ -4934,7 +4962,8 @@ impl App {
                 egui::Event::Paste(text) => match crate::editor::pasted_path(&text) {
                     Some(p) if crate::editor::is_picture(&p) => {
                         self.count("paste_picture", true);
-                        self.insert_picture_file(&p, pointer)
+                        self.insert_picture_file(&p, pointer);
+                        self.tool = crate::editor::tool_after_paste(self.tool, true);
                     }
                     _ if !text.trim().is_empty() => {
                         self.count("paste_text", true);
@@ -5925,11 +5954,6 @@ impl App {
         }
         let item = crate::draw::stroke_timed(&self.brushes[kind as usize], points, times, self.scale as f64);
         self.edit(vec![crate::ops::Op::Add { page, at, item }]);
-        if self.settings.remember_place {
-            if let Some(shown) = self.open.as_mut() {
-                shown.session.set_bookmark(crate::sync::merge::RECENT_BOOKMARKS[1], page);
-            }
-        }
     }
 
     /// The page in view is kept as the note's "Most Recent View" bookmark (INTENTIONS 128).
@@ -7072,6 +7096,7 @@ impl App {
 
     /// Put the flow as typed into the note, when it changed.
     fn flow_changed(&mut self) {
+        let in_view = self.current_page();
         let Some(t) = self.flow_typing.as_mut() else { return };
         if !t.take_changed() {
             return;
@@ -7092,6 +7117,9 @@ impl App {
         let moved = !moves.is_empty();
         match shown.session.edit_flow_with(bytes.clone(), join, moves) {
             Ok(()) => {
+                if self.settings.remember_place {
+                    shown.session.mark_edited_in_view(in_view);
+                }
                 // Only the flow changed: the rest of the note is not read again.
                 match bytes {
                     Some(b) => shown.note.assets.insert(crate::flowview::ENTRY.into(), b),

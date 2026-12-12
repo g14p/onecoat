@@ -23,6 +23,12 @@ pub enum Tool {
     Erase,
 }
 
+/// The tool after something was pasted: a picture switches to the hand, so it can be dragged
+/// where it belongs right away (owner); text keeps the tool.
+pub fn tool_after_paste(tool: Tool, picture: bool) -> Tool {
+    if picture { Tool::Hand } else { tool }
+}
+
 /// The stroke eraser's radius in screen px: the same size on screen at any zoom, as on the phone.
 pub const ERASER_RADIUS: f64 = 10.0;
 

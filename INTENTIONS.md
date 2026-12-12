@@ -2607,6 +2607,10 @@ the direction, not current work.
   - Owner: "Make sure that the border between the overlapped and nonoverlapped region is aligned with upper border of the white page … write tests to ensure that". The markers stand exactly on the top edge of the page in view, or of the next page when that one's top is scrolled away; with no page top in the pane (middle of a tall page) they hide rather than float. `markers::anchor`/`parts`, tests/markers.rs.
   - Owner (the first fix was wrong: it moved them to the page in view or hid them, and screenshots of the app taken before it, where the markers sat lower than the page edge, were sent as if aligned): "Regardles of how i scroll the upper border of the first page of a note should align with the overlap no overlap border of a marker." The markers stand on the first page's white paper edge and scroll with it; `markers::first_paper_top` is the one formula the pages are drawn from and the markers read (the paper edge, not the content box inside its margins). Test: every scroll offset and zoom.
   - Owner, with a sketch (a page break: the bottom of one page, the grey gap, the top of the next; in the gap at the right a blue and, right of it, a red tab drawn in): "i partly changed my mind on the fact that markers are only shown on the first page. i want you to also show them between pages in a reduced version" and "the markers should have the same width as they have when appearing on top of the first page". Every gap between two pages has a row of reduced markers: same width and columns as the top row (eye on the right, pen, own markers; no + and no v), exactly as high as the gap (owner: "they dont fill the gap in y direction perfectly but this required as i want the illusion of that both papers cover the bookmark"; at first they were 55 % of it), with side edges only, and the paper above casts its 3 px shadow onto them; hover shows the title, a click goes to the page. `markers::between`, tested.
+  - Owner's answers to Claude's questions (0.40.0): the own markers' colours stay automatic (in turn from a palette); reduced markers in every gap, not only near the page in view; the recent bookmarks on the phone are fine as they are; right-click on an own marker should also offer "Rename" (to do).
+  - Owner, on a screenshot of the 0.40.0 debug build (a note with 18 own markers: the row reached so far left that the markers covered the note's title "Analysis" and its date above the first page): "fix that bug! but do it by letting the markers go no further as the mid of the page". The top row starts no further left than the middle of the first page; what does not fit goes into the "+N" list. `markers::room`, tested for any page and marker count.
+  - Owner: "it would be nice when the page i want the bookmark to be on is autodetected from which page i am on in the moment that i am clicking the plus marker". The + on the first page already fills in the page in view; on Claude's proposal ("a small + in every gap row as well - yes! do that") every gap row starts with a small +, and it fills in the page below that gap, the page whose top edge it stands on, as the top + does for page 1.
+  - Owner: "is the last edited bookmark also in there currently i cannot see it in v40". In 0.40.0 only a drawn stroke set "Most Recent Edit", so after typing, text boxes, pictures or erasing the pen marker was missing. Now every change sets it: the page the change touched (the page in view when it is among them), and for typing in the text flow the page in view. `Session::mark_edited`, tested.
 
 ## 129. No pictures in example notes that could look like graphics errors (Dec 12)
 
@@ -2618,3 +2622,12 @@ pictures that can look like graphic errors in example notes."
 a rendering fault: no noise, no colour stripes or gradient grids, no test patterns. The test
 vault's PDF pictures were replaced by a sky, meadow and sun. The sample notes in the release
 (`sample-notes/`) hold no pictures.
+
+## 130. A pasted picture switches to the hand (Dec 12)
+
+**Request** (owner): "make sure that when i paste an image from clipboard that onecoat changes
+automatically to hand mode (v) so i can drag it to the right position."
+
+**Change:** pasting a picture (Ctrl+V of a picture, or of a picture file's path) puts it on the
+page, selects it and switches to the Hand tool (V), whatever tool was active, so dragging moves
+it right away. Pasted text keeps the tool. `editor::tool_after_paste`, tested.

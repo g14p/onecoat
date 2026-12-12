@@ -133,6 +133,18 @@ impl Session {
         self.version
     }
 
+    /// Keep the page the last edit changed as "Most Recent Edit" (INTENTIONS 128): [in_view] when
+    /// it is among the changed pages, else the first of them. Whether the bookmark changed.
+    pub fn mark_edited(&mut self, in_view: usize) -> bool {
+        let page = if self.touched.contains(&in_view) { in_view } else { self.touched.first().copied().unwrap_or(in_view) };
+        self.set_bookmark(merge::RECENT_BOOKMARKS[1], page)
+    }
+
+    /// An edit not tied to a page (the text flow): the page in view is "Most Recent Edit".
+    pub fn mark_edited_in_view(&mut self, in_view: usize) -> bool {
+        self.set_bookmark(merge::RECENT_BOOKMARKS[1], in_view)
+    }
+
     /// The pages the last [edit], [undo] or [redo] changed (other changes may touch any page).
     pub fn touched(&self) -> &[usize] {
         &self.touched

@@ -1,5 +1,5 @@
 //! Page markers at the top of a note (INTENTIONS 128): their order, the overflow, the bend.
-use onecoat_viewer::markers::{bend, row, Kind, SLOT};
+use onecoat_viewer::markers::{bend, room, row, Kind, GAP, SLOT};
 
 #[test]
 fn order_is_plus_overflow_own_pen_eye_from_left_to_right() {
@@ -101,9 +101,10 @@ fn reduced_markers_sit_inside_every_gap_between_pages_right_aligned_eye_last() {
     assert_eq!(rows.len(), 2, "one row per gap");
     for (g, row) in rows.iter().enumerate() {
         let (above, below) = (papers[g][1], papers[g + 1][0]);
-        // No plus between pages; the rest in their order, the eye on the far right.
+        // A small plus first (owner: a new marker for the page below this gap), then the rest in
+        // their order, the eye on the far right.
         let order: Vec<K> = row.iter().map(|(k, _)| *k).collect();
-        assert_eq!(order, vec![K::Own(0), K::Edit, K::View]);
+        assert_eq!(order, vec![K::Plus, K::Own(0), K::Edit, K::View]);
         let mut last_right = f32::MIN;
         for (_, [x0, y0, x1, y1]) in row {
             // Owner: they fill the gap exactly, so both papers seem to lie over the marker.
@@ -116,7 +117,31 @@ fn reduced_markers_sit_inside_every_gap_between_pages_right_aligned_eye_last() {
         let xs: Vec<f32> = row.iter().map(|(_, r)| r[0]).collect();
         assert!(xs.windows(2).all(|w| (w[1] - w[0] - onecoat_viewer::markers::SLOT).abs() < 1e-3), "same spacing as on top: {xs:?}");
     }
-    // One page: no gap, no row. No markers: empty rows are left out.
+    // One page: no gap, no row. No markers yet: the plus alone, so one can be made on any page.
     assert!(between(&papers[..1], 900.0, &kinds).is_empty());
-    assert!(between(&papers, 900.0, &[K::Plus]).is_empty());
+    let only: Vec<Vec<K>> = between(&papers, 900.0, &[K::Plus]).iter().map(|r| r.iter().map(|(k, _)| *k).collect()).collect();
+    assert_eq!(only, vec![vec![K::Plus], vec![K::Plus]]);
+    // The "+N" overflow stays on the first page only.
+    let with_more: Vec<K> = between(&papers, 900.0, &[K::Plus, K::More(3), K::Own(0)])[0].iter().map(|(k, _)| *k).collect();
+    assert_eq!(with_more, vec![K::Plus, K::Own(0)]);
+}
+
+#[test]
+fn the_row_reaches_no_further_left_than_the_middle_of_the_page() {
+    // Owner: many own markers covered the note's title and date; they stop at the page's middle.
+    for &(l, r) in &[(0.0f32, 900.0f32), (285.0, 1320.0), (100.0, 400.0), (-300.0, 700.0)] {
+        for area_left in [-1000.0f32, 0.0, 300.0] {
+            let right = r - GAP;
+            let mid = ((l + r) / 2.0).max(area_left);
+            for own in 0..40 {
+                let width = room([l, r], area_left, right);
+                let (kinds, _) = row(own, true, true, width);
+                let x0 = right - kinds.len() as f32 * SLOT + GAP;
+                // Plus, "+N", pen and eye always show; only a very narrow page has less room.
+                if width >= 4.0 * SLOT - GAP {
+                    assert!(x0 >= mid - 0.01, "own {own} page {l}..{r}: left {x0} < middle {mid}");
+                }
+            }
+        }
+    }
 }

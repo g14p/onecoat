@@ -52,6 +52,13 @@ pub fn bend(s: f32, free: f32, amount: f32) -> f32 {
     amount * free * (0.04 * y * y - 0.001 * y * y * y) / 10.0
 }
 
+/// The room for the top row, from the middle of the page ([page] = its left and right x, cut by
+/// the pane's left edge [area_left]) to the row's right end [right]: the markers never reach
+/// further left, so they leave the note's title and date free (owner).
+pub fn room(page: [f32; 2], area_left: f32, right: f32) -> f32 {
+    (right - ((page[0] + page[1]) / 2.0).max(area_left)).max(0.0)
+}
+
 /// Room above the first page for the note's title and date, at zoom 1.
 pub const HEADER: f32 = 96.0;
 
@@ -79,10 +86,7 @@ pub fn parts(page_top: f32) -> ([f32; 2], [f32; 2]) {
 /// to lie over it), as wide as on the first page and
 /// in the same columns: the last (the eye) ends at [right], where the top row ends.
 pub fn between(papers: &[[f32; 2]], right: f32, kinds: &[Kind]) -> Vec<Vec<(Kind, [f32; 4])>> {
-    let small: Vec<Kind> = kinds.iter().copied().filter(|k| matches!(k, Kind::Own(_) | Kind::Edit | Kind::View)).collect();
-    if small.is_empty() {
-        return vec![];
-    }
+    let small: Vec<Kind> = kinds.iter().copied().filter(|k| matches!(k, Kind::Plus | Kind::Own(_) | Kind::Edit | Kind::View)).collect();
     papers.windows(2).map(|w| {
         let (above, below) = (w[0][1], w[1][0]);
         let (wd, step) = (W, SLOT);
