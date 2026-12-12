@@ -4,6 +4,18 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.43.0
+- Copy, cut and paste strokes, shapes, pictures and text boxes onto any page of any note (Ctrl+C / X / V, or right-click): they land where you point, stay on the page and come selected.
+  de: Striche, Formen, Bilder und Textfelder auf jede Seite jeder Notiz kopieren, ausschneiden und einfügen (Strg+C / X / V oder Rechtsklick): sie landen, wo du zeigst, bleiben auf der Seite und sind ausgewählt.
+- Drag a selection onto another page, or with two notes side by side into the other note; hold Ctrl to copy it.
+  de: Eine Auswahl auf eine andere Seite ziehen, bei zwei Notizen nebeneinander auch in die andere Notiz; mit Strg wird sie kopiert.
+- With two notes side by side, changes to the note without the keys are saved now, also when OneCoat closes.
+  de: Bei zwei Notizen nebeneinander werden Änderungen an der Notiz ohne Tasten jetzt gespeichert, auch beim Schließen von OneCoat.
+- Hold Shift+E to erase; let go and the tool before comes back.
+  de: Umschalt+E gedrückt halten zum Radieren; loslassen bringt das Werkzeug davor zurück.
+- A page marker snaps back four times faster than it bends.
+  de: Ein Seitenlesezeichen schnellt viermal so schnell zurück, wie es sich biegt.
+
 ## 0.42.0
 - Every shortcut can be changed in Settings, also as a sequence of up to three presses (Ctrl+W H, C I W); a key is taken from another action only in the same mode.
   de: Jedes Tastenkürzel lässt sich in den Einstellungen ändern, auch als Folge von bis zu drei Tastendrücken (Strg+W H, C I W); eine Taste wird einer anderen Aktion nur im selben Modus weggenommen.

@@ -1,6 +1,6 @@
 [package]
 name = "onecoat-viewer"
-version = "0.42.0"
+version = "0.43.0"
 edition = "2021"
 description = "A native editor for xnotes .xnote files that keeps in step with the folder as it changes"
 license = "GPL-3.0-or-later"
