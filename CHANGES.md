@@ -4,6 +4,20 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.42.0
+- Every shortcut can be changed in Settings, also as a sequence of up to three presses (Ctrl+W H, C I W); a key is taken from another action only in the same mode.
+  de: Jedes Tastenkürzel lässt sich in den Einstellungen ändern, auch als Folge von bis zu drei Tastendrücken (Strg+W H, C I W); eine Taste wird einer anderen Aktion nur im selben Modus weggenommen.
+- Draw after a tap is off by default, and both of its waits can be set in Settings.
+  de: Zeichnen nach Tippen ist anfangs aus, und seine beiden Wartezeiten lassen sich in den Einstellungen einstellen.
+- Ctrl+Shift+Plus fills the width on a German keyboard too; scroll speed goes up to 10×.
+  de: Strg+Umschalt+Plus füllt die Breite auch auf deutscher Tastatur; das Scrolltempo geht bis 10×.
+- Escape or Ctrl+P closes the command line.
+  de: Escape oder Strg+P schließt die Befehlszeile.
+- `:w` saves (with smart sync on, a green notice says that saving is automatic), `:q!` closes and throws away unsaved changes, `:wq` saves and closes.
+  de: `:w` speichert (mit Smart Sync zeigt ein grüner Hinweis, dass automatisch gespeichert wird), `:q!` schließt und verwirft Ungespeichertes, `:wq` speichert und schließt.
+- `:switch` or Ctrl+W S lets the two notes side by side trade places.
+  de: `:switch` oder Strg+W S tauscht die beiden Notizen nebeneinander.
+
 ## 0.41.0
 - The pen's speed settings as in xnotes: thinning, smoothing, top speed and width, in the pen's menu (C) and in Settings, with a sample line; kept in settings.json and written into each stroke as xnotes does.
   de: Die Geschwindigkeits-Einstellungen des Stifts wie in xnotes: Ausdünnen, Glättung, Höchsttempo und Stärke, im Stiftmenü (C) und in den Einstellungen, mit einer Probelinie; gespeichert in settings.json und in jeden Strich geschrieben wie bei xnotes.
