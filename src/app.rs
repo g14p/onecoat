@@ -662,6 +662,8 @@ struct Notice {
     text: String,
     folder: Option<PathBuf>,
     until: Instant,
+    /// A small green all-is-well message (`:w`), no buttons.
+    ok: bool,
 }
 
 const SAVE_DELAY: Duration = Duration::from_millis(800);
@@ -1473,7 +1475,12 @@ impl App {
 
     /// Show [text] at the bottom of the window for a while; with [folder], a button opens it.
     fn tell(&mut self, text: String, folder: Option<PathBuf>) {
-        self.notice = Some(Notice { text, folder, until: Instant::now() + NOTICE_TIME });
+        self.notice = Some(Notice { text, folder, until: Instant::now() + NOTICE_TIME, ok: false });
+    }
+
+    /// A small green message at the bottom of the window that goes by itself.
+    fn tell_ok(&mut self, text: String) {
+        self.notice = Some(Notice { text, folder: None, until: Instant::now() + Duration::from_millis(2500), ok: true });
     }
 
     /// The notice [tell] gave, at the bottom of the window, until its time is up or it is closed.
@@ -1486,6 +1493,14 @@ impl App {
         }
         ctx.request_repaint_after(left);
         let (text, folder) = (n.text.clone(), n.folder.clone());
+        if n.ok {
+            egui::Area::new(egui::Id::unique("onecoat-ok")).anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -28.0)).order(egui::Order::Foreground).interactable(false).show(ctx, |ui| {
+                egui::Frame::new().fill(Color32::from_rgb(0xe6, 0xf4, 0xe8)).stroke(egui::Stroke::new(1.0, Color32::from_rgb(0x7c, 0xc2, 0x8a))).corner_radius(6.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
+                    ui.label(egui::RichText::new(text).size(13.0).color(Color32::from_rgb(0x1e, 0x7a, 0x34)));
+                });
+            });
+            return;
+        }
         let open = self.tr("Open folder", "Ordner öffnen").to_string();
         let mut close = false;
         egui::Area::new(egui::Id::unique("onecoat-notice")).anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -28.0)).order(egui::Order::Foreground).show(ctx, |ui| {

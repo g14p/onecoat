@@ -45,6 +45,12 @@ impl Split {
         }
     }
 
+    /// `:switch` / Ctrl+W S: the two notes trade places; the keys stay with their note, which is
+    /// now on the other side.
+    pub fn exchange(&mut self) {
+        self.active = self.other();
+    }
+
     /// Ctrl+W h / l: whether the keys moved to the other note (at either end they stay).
     pub fn step(&mut self, s: Step) -> bool {
         let to = match s {

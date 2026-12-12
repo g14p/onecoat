@@ -2749,3 +2749,28 @@ the settings"
   `focuskeys::flow_key_in`; tested. Checked live in the debug build: Ctrl+W H, then J in the notes
   list; "One pane to the left" recorded as Ctrl+W Left, saved in settings.json, and then Ctrl+W
   Left moves to the notes list.
+
+## 139. `:w`, `:q!`, `:wq` (Dec 12)
+
+Owner: "when pressing :w it should give a small green message dont worry saving is done
+automatically when the smart sync is turned on. However if it is turned of :w saves the note and
+:q! discards changes"
+
+- With smart sync on, `:w` only shows a small green notice (2.5 s, does not take clicks): saving
+  is automatic. With smart sync off, `:w` saves the note now.
+- `:q!` closes the pane and throws away the changes not saved (smart sync off; with it on there are
+  none left to throw away). `:wq` / `:x` save, then close.
+- `commands::write_effect`, `Command::{Write, ForceClose, WriteClose}`; tested in tests/split.rs
+  and tests/commands.rs.
+
+## 140. `:switch` and Ctrl+W S (Dec 12)
+
+Owner: "switching windows in split mode should be doable by :switch windows in split mode or
+pressing Ctrl+w s"
+
+- Read as: the two notes side by side **trade places** (left ↔ right). The keys stay with the note
+  they were in, which is now on the other side. (Moving the keys between the notes already has
+  Ctrl+W H / L.)
+- `:switch` (also `:swap`, "tauschen" in the palette) and the changeable shortcut Ctrl+W S
+  (`Action::PaneSwitch`, Panes mode). Without two notes open a notice says it needs them.
+- `Split::exchange`; tested in tests/split.rs.

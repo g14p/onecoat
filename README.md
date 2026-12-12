@@ -276,7 +276,9 @@ other note while the keys stay. `ms` picks a note; Shift+J / K pick on below / a
 **Command line.** `:` (with vim keys) or Ctrl+P (always) opens the palette, which is also the
 command line: `:q` closes the pane the keys are in (one of two notes side by side, the note, or
 the folder and notes panes together), `:qa` closes OneCoat. Without vim keys, type "close" or
-"quit".
+"quit". `:w` saves (with smart sync on it only says, in green, that saving is automatic), `:q!`
+closes and throws away what is not saved (smart sync off), `:wq` / `:x` save and close.
+`:switch` or Ctrl+W S lets the two notes side by side trade places.
 
 **Modes.** The keys go to one mode at a time: an overlay (a shortcut being set, the colour menu),
 typing (a field, a text box, the text), or navigation in a pane; on the page that is paging mode,

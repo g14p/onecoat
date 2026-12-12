@@ -53,6 +53,7 @@ impl App {
         let mut steps: Vec<Step> = vec![];
         let mut cmds: Vec<ListCmd> = vec![];
         let mut add_marker = false;
+        let mut switch = false;
         // The shortcuts here (changeable, INTENTIONS 138): Ctrl+B A, Ctrl+W H / L and the lists'.
         use crate::keyseq::Fed;
         for (k, m) in presses {
@@ -73,6 +74,7 @@ impl App {
                         Action::BookmarkAdd => add_marker = true,
                         Action::PaneLeft => steps.push(Step::Left),
                         Action::PaneRight => steps.push(Step::Right),
+                        Action::PaneSwitch => switch = true,
                         a => cmds.extend(crate::panes::list_cmd(a)),
                     }
                 }
@@ -89,6 +91,9 @@ impl App {
         }
         if add_marker {
             self.ask_new_marker();
+        }
+        if switch {
+            self.switch_sides();
         }
         ctx.input_mut(|i| {
             for (k, m) in &eaten {

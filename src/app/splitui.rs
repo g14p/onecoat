@@ -226,18 +226,84 @@ impl App {
 
     /// A command from the command line.
     pub(super) fn run_command(&mut self, ctx: &egui::Context, c: Command) {
-        self.count(if c == Command::Close { "command_close" } else { "command_quit_all" }, false);
+        self.count(
+            match c {
+                Command::Close => "command_close",
+                Command::QuitAll => "command_quit_all",
+                Command::Write => "command_write",
+                Command::ForceClose => "command_force_close",
+                Command::WriteClose => "command_write_close",
+                Command::Switch => "command_switch",
+            },
+            false,
+        );
         match c {
             Command::QuitAll => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            Command::Close => match close_effect(self.pane(), self.split.is_some()) {
-                CloseEffect::CloseSide => self.close_side(),
-                CloseEffect::CloseNote => self.close_note(),
-                CloseEffect::HideLists => {
-                    self.find = None;
-                    self.sidebar = false;
-                    self.set_pane(Pane::Content);
+            Command::Close => self.close_pane(),
+            Command::Write => self.write_command(),
+            Command::ForceClose => {
+                // Manual saving: the edits not saved go, the note shows the file again.
+                let manual_dirty = self.open.as_ref().is_some_and(|s| s.session.mode() == SyncMode::Manual && s.session.dirty());
+                if manual_dirty && self.pane() == Pane::Content {
+                    self.typing = None;
+                    self.flow_typing = None;
+                    if let Some(shown) = self.open.as_mut() {
+                        let outcome = shown.session.reload();
+                        self.after_sync(outcome);
+                    }
                 }
-            },
+                self.close_pane();
+            }
+            Command::WriteClose => {
+                self.write_command();
+                self.close_pane();
+            }
+            Command::Switch => self.switch_sides(),
+        }
+    }
+
+    /// `:switch` / Ctrl+W S: the two notes side by side trade places (the keys stay with theirs).
+    pub(super) fn switch_sides(&mut self) {
+        match self.split.as_mut() {
+            Some((s, _)) => s.exchange(),
+            None => {
+                let msg = self.tr("Only with two notes side by side.", "Nur bei zwei Notizen nebeneinander.").to_string();
+                self.tell(msg, None);
+            }
+        }
+    }
+
+    /// `:w`: with smart sync a small green message (it saves by itself); manual saving saves.
+    fn write_command(&mut self) {
+        use crate::commands::{write_effect, WriteEffect};
+        match write_effect(self.settings.smart_sync) {
+            WriteEffect::AlreadySaving => {
+                let msg = self.tr("Don't worry: with smart sync on, saving happens by itself.", "Keine Sorge: mit Smart Sync wird von selbst gespeichert.").to_string();
+                self.tell_ok(msg);
+            }
+            WriteEffect::Save => {
+                if self.open.is_none() {
+                    return;
+                }
+                self.save_key();
+                if !self.open.as_ref().is_some_and(|s| s.session.dirty()) {
+                    let msg = self.tr("Saved.", "Gespeichert.").to_string();
+                    self.tell_ok(msg);
+                }
+            }
+        }
+    }
+
+    /// `:q`: close the pane the keys are in.
+    fn close_pane(&mut self) {
+        match close_effect(self.pane(), self.split.is_some()) {
+            CloseEffect::CloseSide => self.close_side(),
+            CloseEffect::CloseNote => self.close_note(),
+            CloseEffect::HideLists => {
+                self.find = None;
+                self.sidebar = false;
+                self.set_pane(Pane::Content);
+            }
         }
     }
 

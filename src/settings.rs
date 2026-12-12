@@ -61,6 +61,7 @@ pub enum Action {
     PaneLeft,
     PaneRight,
     BookmarkAdd,
+    PaneSwitch,
     CommandLine,
     ScreenDown,
     ScreenUp,
@@ -97,7 +98,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 79] = [
+    pub const ALL: [Action; 80] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -144,6 +145,7 @@ impl Action {
         Action::PaneLeft,
         Action::PaneRight,
         Action::BookmarkAdd,
+        Action::PaneSwitch,
         Action::CommandLine,
         Action::ScreenDown,
         Action::ScreenUp,
@@ -236,6 +238,7 @@ impl Action {
             Action::PaneLeft => "pane_left",
             Action::PaneRight => "pane_right",
             Action::BookmarkAdd => "bookmark_add",
+            Action::PaneSwitch => "pane_switch",
             Action::CommandLine => "command_line",
             Action::ScreenDown => "screen_down",
             Action::ScreenUp => "screen_up",
@@ -321,6 +324,7 @@ impl Action {
             Action::PaneLeft => "One pane to the left (or to the left note beside)",
             Action::PaneRight => "One pane to the right (or to the right note beside)",
             Action::BookmarkAdd => "New page marker for the page in view (Bookmarks Add)",
+            Action::PaneSwitch => "Switch the two notes side by side",
             Action::CommandLine => "The command line (the palette, with the colon typed)",
             Action::ScreenDown => "Most of a screen down (also PageDown)",
             Action::ScreenUp => "Most of a screen up (also PageUp)",
@@ -406,6 +410,7 @@ impl Action {
             Action::PaneLeft => "Ein Bereich nach links (oder zur linken Notiz daneben)",
             Action::PaneRight => "Ein Bereich nach rechts (oder zur rechten Notiz daneben)",
             Action::BookmarkAdd => "Neues Seitenlesezeichen für die gezeigte Seite",
+            Action::PaneSwitch => "Die beiden Notizen nebeneinander tauschen",
             Action::CommandLine => "Die Befehlszeile (die Palette, mit dem Doppelpunkt)",
             Action::ScreenDown => "Fast eine Bildschirmhöhe hinunter (auch Bild ab)",
             Action::ScreenUp => "Fast eine Bildschirmhöhe hinauf (auch Bild auf)",
@@ -492,6 +497,7 @@ impl Action {
             Action::PaneLeft => Binding::parse("Ctrl+W H").expect("Ctrl+W H"),
             Action::PaneRight => Binding::parse("Ctrl+W L").expect("Ctrl+W L"),
             Action::BookmarkAdd => Binding::parse("Ctrl+B A").expect("Ctrl+B A"),
+            Action::PaneSwitch => Binding::parse("Ctrl+W S").expect("Ctrl+W S"),
             Action::CommandLine => Binding::parse(":").expect(":"),
             Action::ScreenDown => Binding::parse("Space").expect("Space"),
             Action::ScreenUp => Binding::parse("Shift+Space").expect("Shift+Space"),
@@ -531,7 +537,7 @@ impl Action {
     /// Vim's keys on the page (h j k l, /), switched off together with "vim_paging".
     pub fn is_vim(self) -> bool {
         matches!(self, Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash)
-            || matches!(self, Action::PaneLeft | Action::PaneRight | Action::CommandLine | Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRenameVim | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp)
+            || matches!(self, Action::PaneLeft | Action::PaneRight | Action::PaneSwitch | Action::CommandLine | Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRenameVim | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp)
     }
 
     /// The modes it works in (INTENTIONS 110): on the page only in paging mode, the text's
@@ -543,7 +549,7 @@ impl Action {
             Action::InsertPicture | Action::InsertPage | Action::DeletePage => Scope::Page,
             Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash => Scope::Page,
             Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt => Scope::Everywhere,
-            Action::PaneLeft | Action::PaneRight | Action::BookmarkAdd | Action::CommandLine => Scope::Panes,
+            Action::PaneLeft | Action::PaneRight | Action::PaneSwitch | Action::BookmarkAdd | Action::CommandLine => Scope::Panes,
             Action::ScreenDown | Action::ScreenUp | Action::NoteStart | Action::NoteEnd | Action::ZoomIn | Action::ZoomOut | Action::ZoomReset | Action::FitWidth | Action::DeleteSelection | Action::Deselect | Action::OtherPageDown | Action::OtherPageUp => Scope::Page,
             Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRename | Action::ListRenameVim | Action::ListNew | Action::ListAll | Action::ListDelete | Action::ListIndent | Action::ListOutdent | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp => Scope::Lists,
             Action::Indent | Action::Outdent | Action::DeleteToLineStart | Action::DeleteToLineEnd => Scope::Typing,
@@ -555,7 +561,7 @@ impl Action {
     /// Whether the window's shortcut dispatcher runs it; the others are read where they act
     /// (the lists, the page view, the chords, the text) with [crate::keyseq].
     pub fn dispatched(self) -> bool {
-        !matches!(self, Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt | Action::PaneLeft | Action::PaneRight | Action::BookmarkAdd | Action::CommandLine | Action::ScreenDown | Action::ScreenUp | Action::NoteStart | Action::NoteEnd | Action::ZoomIn | Action::ZoomOut | Action::ZoomReset | Action::FitWidth | Action::DeleteSelection | Action::Deselect | Action::OtherPageDown | Action::OtherPageUp | Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRename | Action::ListRenameVim | Action::ListNew | Action::ListAll | Action::ListDelete | Action::ListIndent | Action::ListOutdent | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp | Action::Indent | Action::Outdent | Action::DeleteToLineStart | Action::DeleteToLineEnd)
+        !matches!(self, Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt | Action::PaneLeft | Action::PaneRight | Action::PaneSwitch | Action::BookmarkAdd | Action::CommandLine | Action::ScreenDown | Action::ScreenUp | Action::NoteStart | Action::NoteEnd | Action::ZoomIn | Action::ZoomOut | Action::ZoomReset | Action::FitWidth | Action::DeleteSelection | Action::Deselect | Action::OtherPageDown | Action::OtherPageUp | Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRename | Action::ListRenameVim | Action::ListNew | Action::ListAll | Action::ListDelete | Action::ListIndent | Action::ListOutdent | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp | Action::Indent | Action::Outdent | Action::DeleteToLineStart | Action::DeleteToLineEnd)
     }
 
     /// Whether [self] and [other] can work at the same moment, so they must not share a key.

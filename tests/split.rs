@@ -28,27 +28,27 @@ fn colon_commands_are_read_as_in_vim() {
     assert_eq!(parse(":quit"), Some(Command::Close));
     assert_eq!(parse(":close"), Some(Command::Close));
     assert_eq!(parse(" :q "), Some(Command::Close));
-    assert_eq!(parse(":q!"), Some(Command::Close));
+    assert_eq!(parse(":q!"), Some(Command::ForceClose), "since INTENTIONS 139: discard and close");
     assert_eq!(parse(":qa"), Some(Command::QuitAll));
     assert_eq!(parse(":qall"), Some(Command::QuitAll));
     assert_eq!(parse(":quitall"), Some(Command::QuitAll));
     assert_eq!(parse(":qa!"), Some(Command::QuitAll));
     assert_eq!(parse("q"), None, "without the colon it is a search");
-    assert_eq!(parse(":x"), None);
+    assert_eq!(parse(":zz"), None);
     assert_eq!(parse(":"), None);
 }
 
 #[test]
 fn the_palette_offers_commands_by_colon_or_by_name() {
-    assert_eq!(matching(":"), vec![Command::Close, Command::QuitAll]);
-    assert_eq!(matching(":q"), vec![Command::Close, Command::QuitAll]);
+    assert_eq!(matching(":"), Command::ALL.to_vec());
+    assert_eq!(matching(":q"), vec![Command::Close, Command::QuitAll, Command::ForceClose]);
     assert_eq!(matching(":qa"), vec![Command::QuitAll]);
     assert_eq!(matching(":zz"), vec![]);
     // Without vim: found by their names, in both languages.
     assert_eq!(matching("quit"), vec![Command::QuitAll]);
     assert_eq!(matching("close pane"), vec![Command::Close]);
     assert_eq!(matching("beenden"), vec![Command::QuitAll]);
-    assert_eq!(matching("schließen"), vec![Command::Close]);
+    assert_eq!(matching("schließen"), vec![Command::Close, Command::ForceClose, Command::WriteClose]);
     assert_eq!(matching(""), vec![], "an empty palette shows the settings");
     assert_eq!(matching("pen"), vec![]);
 }
@@ -88,4 +88,25 @@ fn moving_the_mouse_onto_the_other_note_gives_it_the_keys() {
     let mut s = Split::new();
     s.step(Step::Right);
     assert_eq!(hover_switch(&s, Some(100.0), true, false, left, right), Some(Step::Left));
+}
+
+#[test]
+fn switch_swaps_the_two_notes_places_and_the_keys_stay_with_their_note() {
+    // Owner: "switching windows in split mode should be doable by :switch windows in split mode
+    // or pressing Ctrl+w s".
+    use onecoat_viewer::split::{Side, Split};
+    let mut s = Split::new();
+    assert_eq!(s.active(), Side::Left);
+    s.exchange();
+    assert_eq!(s.active(), Side::Right, "the note with the keys is now on the right");
+    s.exchange();
+    assert_eq!(s.active(), Side::Left);
+    assert_eq!(parse(":switch"), Some(Command::Switch));
+    assert_eq!(parse(":swap"), Some(Command::Switch));
+    assert!(matching(":sw").contains(&Command::Switch));
+    assert!(matching("tauschen").contains(&Command::Switch));
+    // Ctrl+W S, changeable like the others.
+    use onecoat_viewer::settings::{Action, Settings};
+    assert_eq!(Settings::default().binding(Action::PaneSwitch).label(), "Ctrl+W S");
+    assert!(onecoat_viewer::panes::live_actions(onecoat_viewer::panes::Pane::Content, true, false).contains(&Action::PaneSwitch));
 }
