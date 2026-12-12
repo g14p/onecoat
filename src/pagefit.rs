@@ -51,6 +51,16 @@ pub fn fill_width(l: &Layout, i: usize, viewport: [f32; 2]) -> (f32, [f32; 2]) {
     (z, [x, 0.0])
 }
 
+/// Ctrl+Shift+Plus (INTENTIONS 126): the page in view at [rest] fills [viewport]'s width ([PAD]
+/// each side), the spot at the view's top staying at the top.
+pub fn fit_width(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2]) -> (f32, [f32; 2]) {
+    let i = current(l, rest, viewport).unwrap_or(0);
+    let (z, [x, _]) = fill_width(l, i, viewport);
+    let top = rest.1[1] / rest.0.max(1e-6);
+    let y = (top * z).clamp(0.0, (l.content[1] * z - viewport[1]).max(0.0));
+    (z, [x, y])
+}
+
 /// [n] pages on ([n] < 0: back) from the page in view, fitted: 4j, 22k (INTENTIONS 106). One page
 /// is [step] (the page in view fitted first, if it is not). Stops at the first and last page.
 pub fn step_by(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2], n: i32) -> Option<(f32, [f32; 2])> {

@@ -2052,6 +2052,15 @@ impl App {
                             self.count("zoom_reset", false);
                             self.view.zoom_reset(mid);
                         }
+                        let tip = self.tr("The page in view fills the width (Ctrl+Shift+Plus)", "Die Seite im Blick füllt die Breite (Strg+Umschalt+Plus)");
+                        if helpui::mark("view.fit_width", self.icon_button(ui, Icon::FitWidth, false, has_note, None, tip.into())).clicked() {
+                            self.count("fit_width", false);
+                            if let Some(l) = self.page_layout() {
+                                let a = self.canvas_rect;
+                                let (z, o) = crate::pagefit::fit_width(&l, self.view.rest(), [a.width(), a.height()]);
+                                self.view.fly_to(z, o);
+                            }
+                        }
                         if helpui::mark("view.zoom_in", self.icon_button(ui, Icon::ZoomIn, false, has_note, None, "Zoom in (Ctrl +, Ctrl+wheel)".into())).clicked() {
                             self.count("zoom_in", false);
                             self.view.zoom_step(1, mid);
@@ -3383,6 +3392,7 @@ impl App {
                 // Input: wheel and touchpad scroll, Ctrl+wheel and pinch zoom about the pointer,
                 // dragging with a fling, and the page keys.
                 let now = ui.input(|i| i.time);
+                let fit_layout = self.page_layout();
                 let view = &mut self.view;
                 let log = &mut self.input_log;
                 let logging = log.recording();
@@ -3515,6 +3525,14 @@ impl App {
                     if i.consume_key(M::NONE, Key::ArrowLeft) { view.scroll_lines([-1.0, 0.0]) }
                     if i.consume_key(M::NONE, Key::Home) || i.consume_key(M::COMMAND, Key::Home) { view.to_start() }
                     if i.consume_key(M::NONE, Key::End) || i.consume_key(M::COMMAND, Key::End) { view.to_end() }
+                    // Ctrl+Shift+Plus: the page in view fills the width (INTENTIONS 126). Before
+                    // Ctrl+Plus, which also takes a Shift.
+                    if i.consume_key(M::COMMAND | M::SHIFT, Key::Plus) || i.consume_key(M::COMMAND | M::SHIFT, Key::Equals) {
+                        if let Some(l) = &fit_layout {
+                            let (z, o) = crate::pagefit::fit_width(l, view.rest(), [area.width(), area.height()]);
+                            view.fly_to(z, o);
+                        }
+                    }
                     if i.consume_key(M::COMMAND, Key::Plus) || i.consume_key(M::COMMAND, Key::Equals) { view.zoom_step(1, mid) }
                     if i.consume_key(M::COMMAND, Key::Minus) { view.zoom_step(-1, mid) }
                     if i.consume_key(M::COMMAND, Key::Num0) { view.zoom_reset(mid) }

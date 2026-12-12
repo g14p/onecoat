@@ -30,6 +30,8 @@ pub enum Icon {
     DeletePage,
     ZoomIn,
     ZoomOut,
+    /// The page in view fills the width (Ctrl+Shift+Plus).
+    FitWidth,
     Fullscreen,
     Sidebar,
     /// The sort button above the notes list.
@@ -43,7 +45,7 @@ pub enum Icon {
 const FILE: &str = "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z";
 
 impl Icon {
-    pub const ALL: [Icon; 20] = [
+    pub const ALL: [Icon; 21] = [
         Icon::Undo,
         Icon::Redo,
         Icon::Hand,
@@ -59,6 +61,7 @@ impl Icon {
         Icon::DeletePage,
         Icon::ZoomIn,
         Icon::ZoomOut,
+        Icon::FitWidth,
         Icon::Fullscreen,
         Icon::Sidebar,
         Icon::Sort,
@@ -84,6 +87,7 @@ impl Icon {
             Icon::DeletePage => "delete-page",
             Icon::ZoomIn => "zoom-in",
             Icon::ZoomOut => "zoom-out",
+            Icon::FitWidth => "fit-width",
             Icon::Fullscreen => "fullscreen",
             Icon::Sidebar => "sidebar",
             Icon::Sort => "sort",
@@ -131,6 +135,8 @@ impl Icon {
             Icon::DeletePage => &[FILE, "M14 2v6h6", "M9 15h6"],
             Icon::ZoomIn => &["M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0", "M21 21l-4.35-4.35", "M11 8v6", "M8 11h6"],
             Icon::ZoomOut => &["M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0", "M21 21l-4.35-4.35", "M8 11h6"],
+            // A page between two side bars, arrows out to them.
+            Icon::FitWidth => &["M3 3v18", "M21 3v18", "M7 12h10", "M9 9l-3 3 3 3", "M15 9l3 3-3 3"],
             Icon::Fullscreen => &["M15 3h6v6", "M9 21H3v-6", "M21 3l-7 7", "M3 21l7-7"],
             Icon::Sidebar => &["M3 3h18v18H3Z", "M9 3v18"],
             // An arrow down beside lines growing shorter.

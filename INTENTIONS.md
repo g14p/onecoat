@@ -2557,3 +2557,13 @@ the direction, not current work.
   one of the three layouts was redundant (now two); the save 0.8 s after typing stops took 62 ms,
   which froze the window once at each pause: its history copy is now written in the background
   (34 ms left, mostly writing the note's zip).
+
+## 126. Zoom so the page fills the width: Ctrl+Shift+Plus and a button (Dec 12)
+- **Request**: "want a shortcut ctrl shift + which zooms into a page in a way that the width is
+  fully filling the place that is given to the note. like 100% zoom but not 100% of the note
+  should fill the content pane but 100% of the notes width should fill the content pane. I also
+  want a corresponding button next to the 100% zoom button."
+- **Change (awaiting the owner's test)**: Ctrl+Shift+Plus, and a button (a page between two bars)
+  right of "100 %" on the View tab, zoom so the page in view fills the notes pane's width (a
+  small margin each side); what was at the top of the view stays at the top.
+  `pagefit::fit_width`.

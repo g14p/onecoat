@@ -176,3 +176,18 @@ fn width_fill_in_a_narrow_window() {
     let (z, _) = onecoat_viewer::pagefit::fill_width(&l, 0, [400.0, 900.0]);
     assert!((595.0 * z - (400.0 - 2.0 * onecoat_viewer::pagefit::PAD)).abs() < 0.5);
 }
+
+/// Ctrl+Shift+Plus: the page in view fills the width, the spot at the top stays (INTENTIONS 126).
+#[test]
+fn fit_width_fills_the_width_with_the_page_in_view() {
+    let l = three();
+    let pad = onecoat_viewer::pagefit::PAD;
+    // At zoom 1 scrolled to page 2's top.
+    let (z, o) = onecoat_viewer::pagefit::fit_width(&l, (1.0, [0.0, 684.0]), VP);
+    assert!((400.0 * z - (VP[0] - 2.0 * pad)).abs() < 0.5, "page width {}", 400.0 * z);
+    assert!((40.0 * z - o[0] - pad).abs() < 0.5, "left edge at {}", 40.0 * z - o[0]);
+    assert!((o[1] - 684.0 * z).abs() < 0.5, "page 2's top stays at the top: {}", o[1]);
+    // Near the end it stops where the content ends.
+    let (z, o) = onecoat_viewer::pagefit::fit_width(&l, (1.0, [0.0, 1800.0]), VP);
+    assert!((o[1] - (1872.0 * z - VP[1])).abs() < 0.5);
+}
