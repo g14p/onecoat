@@ -59,6 +59,7 @@ impl App {
             Item::NewNoteKind => self.settings.new_note.label(self.de()).to_string(),
             Item::NotesWidth => format!("{:.1} in", self.settings.notes_width / 96.0),
             Item::ScrollSpeed => format!("{:.2}×", self.settings.scroll_speed),
+            Item::TapDelays => format!("{:.1} s / {:.1} s", self.settings.tap_arm_ms / 1000.0, self.settings.tap_pause_ms / 1000.0),
             Item::SpeedPen => format!("{:.0} / {:.0} / {:.0}, {}", self.settings.speed_pen.thinning(), self.settings.speed_pen.smoothing_slider(), self.settings.speed_pen.top_speed(), self.settings.pen_width),
             Item::Shortcut(a) => self.settings.binding(a).label(),
             Item::Fixed(f) => f.keys().to_string(),
@@ -256,6 +257,23 @@ impl App {
                     if c {
                         self.settings.speed_pen = sp;
                         self.settings.pen_width = w;
+                        changed = true;
+                    }
+                });
+                super::helpui::mark(item.key(), row.response);
+            }
+            Item::TapDelays => {
+                let r = crate::settings::TAP_DELAY_RANGE;
+                let secs = r.start() / 1000.0..=r.end() / 1000.0;
+                let (wait, rest) = if self.de() { ("Warten auf die Bewegung", "Ruhe beendet den Strich") } else { ("Wait for the move", "Rest ends the stroke") };
+                let row = ui.vertical(|ui| {
+                    ui.label(&label).on_hover_text(item.help());
+                    let (mut a, mut p) = (self.settings.tap_arm_ms / 1000.0, self.settings.tap_pause_ms / 1000.0);
+                    let ca = ui.add(egui::Slider::new(&mut a, secs.clone()).text(wait).suffix(" s").fixed_decimals(2).step_by(0.05)).changed();
+                    let cp = ui.add(egui::Slider::new(&mut p, secs).text(rest).suffix(" s").fixed_decimals(2).step_by(0.05)).changed();
+                    if ca || cp {
+                        self.settings.tap_arm_ms = (a * 1000.0).round();
+                        self.settings.tap_pause_ms = (p * 1000.0).round();
                         changed = true;
                     }
                 });

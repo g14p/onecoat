@@ -191,3 +191,20 @@ fn fit_width_fills_the_width_with_the_page_in_view() {
     let (z, o) = onecoat_viewer::pagefit::fit_width(&l, (1.0, [0.0, 1800.0]), VP);
     assert!((o[1] - (1872.0 * z - VP[1])).abs() < 0.5);
 }
+
+#[test]
+fn ctrl_shift_plus_is_known_on_german_and_us_keyboards() {
+    // Owner: "i think ctrl shift + may not be implemented actually". On a German keyboard Shift
+    // turns + into *, which egui has no key for: it reports the key by its place, as "]".
+    use eframe::egui::{Key, Modifiers as M};
+    use onecoat_viewer::pagefit::fit_width_chord;
+    let cs = M::COMMAND | M::SHIFT;
+    assert!(fit_width_chord(Key::CloseBracket, Some(Key::CloseBracket), cs), "German: + with Shift");
+    assert!(fit_width_chord(Key::Plus, Some(Key::Equals), cs), "US: Shift+= is +");
+    assert!(fit_width_chord(Key::Equals, Some(Key::Equals), cs));
+    assert!(fit_width_chord(Key::Plus, Some(Key::Plus), cs), "the keypad's +");
+    assert!(!fit_width_chord(Key::Plus, Some(Key::Equals), M::COMMAND), "Ctrl+Plus zooms in");
+    assert!(!fit_width_chord(Key::CloseBracket, Some(Key::CloseBracket), M::COMMAND), "Ctrl+] alone is not it");
+    assert!(!fit_width_chord(Key::CloseCurlyBracket, Some(Key::CloseBracket), cs), "US Ctrl+Shift+] is }}");
+    assert!(!fit_width_chord(Key::Plus, Some(Key::Equals), cs | M::ALT));
+}

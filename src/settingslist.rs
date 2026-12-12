@@ -301,6 +301,8 @@ pub enum Item {
     ScrollSpeed,
     /// The pen's speed settings and width (as in xnotes' pen menu).
     SpeedPen,
+    /// Draw after a tap: how long a move may wait, how long a rest ends the stroke.
+    TapDelays,
     Shortcut(Action),
     /// A key that cannot be changed ([Fixed]).
     Fixed(Fixed),
@@ -329,7 +331,7 @@ impl Item {
             let (settings, shortcuts): (Vec<Item>, Vec<Item>) = match t {
                 Topic::Saving => (vec![Item::Toggle(Toggle::SmartSync)], vec![]),
                 Topic::Moving => (vec![Item::ScrollSpeed, Item::Toggle(Toggle::TouchpadZoom)], vec![]),
-                Topic::Tools => (vec![Item::SpeedPen, Item::Toggle(Toggle::TapDragDraw), Item::Toggle(Toggle::GpuStrokes)], vec![]),
+                Topic::Tools => (vec![Item::SpeedPen, Item::Toggle(Toggle::TapDragDraw), Item::TapDelays, Item::Toggle(Toggle::GpuStrokes)], vec![]),
                 Topic::Notes => (vec![Item::NewNoteKind, Item::NotesWidth, Item::Toggle(Toggle::NoteOrder), Item::Toggle(Toggle::Subnotes), Item::Toggle(Toggle::RememberPlace), Item::Toggle(Toggle::ShowBookmarks), Item::Toggle(Toggle::BookmarksFolded)], vec![]),
                 Topic::App => (vec![Item::Language, Item::Toggle(Toggle::UsageMetrics)], vec![]),
                 Topic::Everywhere => (
@@ -376,7 +378,7 @@ impl Item {
             Item::Toggle(Toggle::SmartSync) => Topic::Saving,
             Item::ScrollSpeed | Item::Toggle(Toggle::TouchpadZoom) => Topic::Moving,
             Item::Toggle(Toggle::VimPaging) => Topic::Paging,
-            Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) | Item::SpeedPen => Topic::Tools,
+            Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) | Item::SpeedPen | Item::TapDelays => Topic::Tools,
             Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing | Toggle::InkFollowsText | Toggle::SmartOverflow) => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes | Toggle::RememberPlace | Toggle::ShowBookmarks | Toggle::BookmarksFolded) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
@@ -415,6 +417,7 @@ impl Item {
             Item::NotesWidth => t("Width of the notes list", "Breite der Notizliste"),
             Item::ScrollSpeed => t("Scroll speed", "Scrollgeschwindigkeit"),
             Item::SpeedPen => t("Speed pen: thinning, smoothing, top speed, width", "Geschwindigkeitsfüller: Ausdünnen, Glättung, Höchsttempo, Stärke"),
+            Item::TapDelays => t("Draw after a tap: wait for the move, rest that ends the stroke", "Nach einem Tippen zeichnen: Warten auf die Bewegung, Ruhe beendet den Strich"),
             Item::Shortcut(a) => t(a.label(), a.label_de()),
             Item::Fixed(f) => f.label(de).to_string(),
         }
@@ -425,7 +428,7 @@ impl Item {
         match self {
             Item::Toggle(Toggle::SmartSync) => "On: the note is saved on its own, and changes other devices make to it are merged in. Off: manual saving, the note is written only with the Save shortcut, over whatever the file holds; earlier versions stay in the history.",
             Item::Toggle(Toggle::VimPaging) => "When not typing: h and l scroll sideways, J and K go page by page, gg to the first page and G to the last, / searches; a count goes first (4j, 22k, 5G for page 5). Ctrl+W h and Ctrl+W l move between the folders, the notes and the page; in the folder and notes lists j and k browse, h and l take a level out or in, ciw renames. Off: these keys do nothing (F2 still renames).",
-            Item::Toggle(Toggle::TapDragDraw) => "Tap the touchpad, then move a finger on it within half a second: the pen draws without a click held down (tap-tap-drag). The stroke ends when the finger rests for a moment, at the next tap, or at a click. A tap with no move after it leaves a dot. Taps reach OneCoat only with tap-to-click on in the system's touchpad settings.",
+            Item::Toggle(Toggle::TapDragDraw) => "Tap the touchpad, then move a finger on it soon after (half a second unless set otherwise): the pen draws without a click held down (tap-tap-drag). The stroke ends when the finger rests for a moment, at the next tap, or at a click. A tap with no move after it leaves a dot. Taps reach OneCoat only with tap-to-click on in the system's touchpad settings.",
             Item::Toggle(Toggle::GpuStrokes) => "Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.",
             Item::Toggle(Toggle::FormatWholePart) => "Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.",
             Item::Toggle(Toggle::SmartOverflow) => "When Enter would push the page's last line on to the next page, blank lines below the caret on that page go first (the lowest first), so the pages after stay as they are. With no blank line below the caret, or the caret on the last line, the text goes on to the next page. Off: Enter always pushes the text on.",
@@ -443,6 +446,7 @@ impl Item {
             Item::NotesWidth => "How wide the list of notes is, in inches. Dragging its right edge changes it too; nothing else does.",
             Item::NewNoteKind => "What \"+ Add note\", Ctrl+N and A or % in the notes list make: an A4 page landscape or upright, or an infinite canvas. The others stay in the button's right-click menu.",
             Item::ScrollSpeed => "How far the wheel and the touchpad scroll the page.",
+            Item::TapDelays => "For \"Draw on the touchpad after a tap\": how long after a tap a move still starts a stroke, and how long the finger may rest before the stroke ends (a touchpad does not tell when the finger lifts). Kept in settings.json.",
             Item::SpeedPen => "The pen is xnotes' speed pen: it gets thinner the faster you write. Thinning, smoothing and top speed are xnotes' own sliders (0 to 100); the sample line is written slowly at its ends and fast in the middle. Kept in settings.json; the pen's menu (C) has them too.",
             Item::Shortcut(_) => "Click the shortcut, then press the new keys (Esc keeps the old one). A key another action had moves over to it.",
             Item::Fixed(_) => "A fixed key: it cannot be changed here.",

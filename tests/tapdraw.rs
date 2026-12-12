@@ -78,3 +78,23 @@ fn cancel_ends_a_stroke_and_forgets_a_tap() {
     t.moved(30.0, [1.0, 0.0]);
     assert_eq!(t.cancel(), Step::End);
 }
+
+#[test]
+fn both_delays_can_be_set() {
+    // Owner: "make both tap-draw delays adjustable in settings".
+    let mut t = TapDraw::with_times(1000.0, 800.0);
+    t.tap(0.0, [1.0, 1.0]);
+    assert_eq!(t.moved(900.0, [2.0, 2.0]), Step::Start([1.0, 1.0]), "a slow start still draws");
+    assert_eq!(t.deadline(), Some(900.0 + 800.0));
+    assert_eq!(t.tick(900.0 + 700.0), Step::None, "a longer rest keeps the stroke");
+    assert_eq!(t.tick(900.0 + 801.0), Step::End);
+    let mut short = TapDraw::with_times(200.0, 100.0);
+    short.tap(0.0, [1.0, 1.0]);
+    assert_eq!(short.moved(300.0, [2.0, 2.0]), Step::Dot([1.0, 1.0]), "too late: only the dot");
+    // Changing the times keeps what is under way.
+    let mut c = TapDraw::default();
+    c.tap(0.0, [1.0, 1.0]);
+    c.set_times(2000.0, 300.0);
+    assert_eq!(c.moved(1500.0, [2.0, 2.0]), Step::Start([1.0, 1.0]));
+    assert_eq!(TapDraw::default().times(), (ARM_MS, PAUSE_MS));
+}

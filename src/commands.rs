@@ -99,3 +99,9 @@ pub fn close_effect(pane: Pane, split: bool) -> CloseEffect {
         Pane::Folders | Pane::Notes => CloseEffect::HideLists,
     }
 }
+
+/// Whether a key press closes the command line (the palette): Escape, or the palette's own
+/// shortcut (Ctrl+P unless changed).
+pub fn closes_palette(key: eframe::egui::Key, m: eframe::egui::Modifiers, palette: &crate::settings::Binding) -> bool {
+    (key == eframe::egui::Key::Escape && !(m.ctrl || m.command || m.alt || m.shift)) || palette.matches(key, m)
+}

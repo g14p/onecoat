@@ -487,6 +487,10 @@ pub struct Settings {
     pub smart_overflow: bool,
     /// On a touchpad, a tap then a move draws, no button held (INTENTIONS 102). Off by default.
     pub tap_drag_draw: bool,
+    /// How long after a tap a move still draws, in ms (owner: "make both tap-draw delays adjustable").
+    pub tap_arm_ms: f64,
+    /// How long the pointer may rest before the tap-drawn stroke ends, in ms.
+    pub tap_pause_ms: f64,
     /// Draw strokes on the graphics card where it can (pencil first). Off by default: the card's
     /// driver may not support it. Anything that fails on the card falls back to the processor.
     pub gpu_strokes: bool,
@@ -537,6 +541,8 @@ impl Default for Settings {
             ink_follows_text: true,
             smart_overflow: true,
             tap_drag_draw: false,
+            tap_arm_ms: crate::tapdraw::ARM_MS,
+            tap_pause_ms: crate::tapdraw::PAUSE_MS,
             gpu_strokes: false,
             format_whole_part: true,
             language: crate::when::Language::system(),
@@ -558,7 +564,10 @@ impl Default for Settings {
     }
 }
 
-pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=4.0;
+/// The scroll speed's range (owner: "currently maximum is 4x please make it 10").
+pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=10.0;
+/// The range of both tap-draw delays (ms).
+pub const TAP_DELAY_RANGE: std::ops::RangeInclusive<f64> = 100.0..=3000.0;
 
 impl Settings {
     pub fn default_file() -> Option<PathBuf> {
@@ -622,6 +631,8 @@ impl Settings {
             "ink_follows_text": self.ink_follows_text,
             "smart_overflow": self.smart_overflow,
             "tap_drag_draw": self.tap_drag_draw,
+            "tap_arm_ms": self.tap_arm_ms,
+            "tap_pause_ms": self.tap_pause_ms,
             "gpu_strokes": self.gpu_strokes,
             "format_whole_part": self.format_whole_part,
             "profile": self.profile,
@@ -699,6 +710,12 @@ impl Settings {
             if let Some(w) = g("base_width") {
                 s.pen_width = w.clamp(*crate::draw::PEN_WIDTH_RANGE.start(), *crate::draw::PEN_WIDTH_RANGE.end());
             }
+        }
+        if let Some(x) = f("tap_arm_ms") {
+            s.tap_arm_ms = x.clamp(*TAP_DELAY_RANGE.start(), *TAP_DELAY_RANGE.end());
+        }
+        if let Some(x) = f("tap_pause_ms") {
+            s.tap_pause_ms = x.clamp(*TAP_DELAY_RANGE.start(), *TAP_DELAY_RANGE.end());
         }
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());

@@ -217,7 +217,7 @@ the direction, not current work.
 - **Request** (Dec 3): "Scrolling behaviour is still a bit slow and also feels a bit jaggy" (the
   first version was rejected for this).
   (Dec 4) The scroll speed is adjustable in Settings. Keys **h j k l** scroll the note.
-- **Accepted change**: Settings → scroll speed 0.25×–4×, default 1×. Scrolling runs through the low-pass
+- **Accepted change**: Settings → scroll speed 0.25×–4× (10× since INTENTIONS 137), default 1×. Scrolling runs through the low-pass
   filter of 5.3. A flick keeps gliding and slows down. h/j/k/l scroll left/down/up/right.
 
 ### 5.3 Smooth zooming, even with uneven touchpad input
@@ -2674,3 +2674,49 @@ stays with the note it began on), not while a menu or dialog is open, and not ov
 between the notes or over anything drawn on top. Ctrl+W h / l and a click still work.
 `split::hover_switch`, tested; checked live in the debug build.
 
+
+## 134. Both tap-draw delays adjustable, tap-draw off by default (Dec 12)
+
+**Request** (owner): "make both tap-draw delays adjustable in settings and set it off per default.
+I will just trust that my touchpad can forward normal drag and drop movements."
+
+**Meaning:** the owner relies on the system's own tap-and-drag (a tap turned into a held click),
+which OneCoat draws with like any click-drag. "Draw on the touchpad after a tap" (INTENTIONS 102)
+stays as an option, off unless switched on (it already was off by default; a test now keeps it so).
+
+**Change:** Settings → Tools → "Draw after a tap: wait for the move, rest that ends the stroke":
+two sliders, 0.1 to 3 s in steps of 0.05 s. *Wait for the move* (default 0.5 s) is how long after
+a tap a move still starts a stroke; *Rest ends the stroke* (default 0.3 s) is how long the pointer
+may rest before the stroke ends. Kept in settings.json as `tap_arm_ms` and `tap_pause_ms`
+(out-of-range values are kept in range). `TapDraw::with_times` / `set_times`, tested.
+
+## 135. Ctrl+Shift+Plus works on a German keyboard (Dec 12)
+
+**Report** (owner): "also i think ctrl shift + may not be implemented actually"
+
+**Cause:** it was there (INTENTIONS 126), but on a German keyboard Shift turns the + key into *,
+which egui has no key for, so egui names the key by its place on a US keyboard ("]"). OneCoat
+only listened for + and =. **Fix:** `pagefit::fit_width_chord` also takes that key (a US
+Ctrl+Shift+] arrives as "}" and stays free); tested. The test display here cannot switch to a
+German layout, so it is checked by the unit test only.
+
+## 136. Escape and Ctrl+P close the command line (Dec 12)
+
+**Request** (owner): "':' opens the command line but it doesnt close when pressing escape yet.
+please implement that escape closes the command line as well as ctrl P"
+
+**Change:** while the command line (the palette, also when opened with `:`) is open, Escape and
+the palette's own shortcut (Ctrl+P unless changed) close it. They are looked at before every other
+key handler, so vim's Escape, Deselect or a text field cannot take them first.
+`commands::closes_palette`, tested; checked live in the debug build (`:` then Escape, `:` then
+Ctrl+P, Ctrl+P then Escape: each closes it).
+
+## 137. Scroll speed up to 10× (Dec 12)
+
+**Request** (owner): "also look at the maximum for scroll speed (in case this is still used under
+the hood after the scroll and zoom adjustment to behave more like firefox pdf viewer) currently
+maximum is 4x please make it 10"
+
+**Answer:** it is still used: the Firefox-like view (INTENTIONS 112) multiplies each wheel notch,
+each key step (arrows, h j k l) and the touchpad's movement by it. **Change:** Settings → Scroll
+speed now goes from 0.25× to 10× (was 4×); a larger value in settings.json is kept at 10×.

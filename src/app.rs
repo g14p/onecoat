@@ -1830,6 +1830,7 @@ impl eframe::App for App {
             }
         }
         self.export_news();
+        self.palette_close_keys(ctx);
         self.color_keys(ctx);
         self.colon_key(ctx);
         self.other_page_keys(ctx);
@@ -3610,7 +3611,9 @@ impl App {
                     if i.consume_key(M::NONE, Key::End) || i.consume_key(M::COMMAND, Key::End) { view.to_end() }
                     // Ctrl+Shift+Plus: the page in view fills the width (INTENTIONS 126). Before
                     // Ctrl+Plus, which also takes a Shift.
-                    if i.consume_key(M::COMMAND | M::SHIFT, Key::Plus) || i.consume_key(M::COMMAND | M::SHIFT, Key::Equals) {
+                    let fit = i.events.iter().position(|e| matches!(e, egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } if crate::pagefit::fit_width_chord(*key, *physical_key, *modifiers)));
+                    if let Some(ix) = fit {
+                        i.events.remove(ix);
                         if let Some(l) = &fit_layout {
                             let (z, o) = crate::pagefit::fit_width(l, view.rest(), [area.width(), area.height()]);
                             view.fly_to(z, o);
@@ -5828,6 +5831,7 @@ impl App {
             }
             return false;
         }
+        self.tap_draw.set_times(self.settings.tap_arm_ms, self.settings.tap_pause_ms);
         let clock = self.tap_clock;
         let now = move || clock.elapsed().as_secs_f64() * 1000.0;
         let (pressed, down, moves) = ui.input(|i| {
@@ -6466,6 +6470,20 @@ impl App {
             self.run_count = n;
             self.run(a, ctx);
             self.run_count = None;
+        }
+    }
+
+    /// Escape or the palette's shortcut closes the command line (the palette) before any other
+    /// key handler can take the key (vim's Escape, Deselect, the text field's own keys).
+    fn palette_close_keys(&mut self, ctx: &egui::Context) {
+        if self.palette.is_none() || self.rebinding.is_some() {
+            return;
+        }
+        let b = self.settings.binding(Action::Palette);
+        let hit = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, modifiers, .. } if crate::commands::closes_palette(*key, *modifiers, &b))));
+        if hit {
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))));
+            self.palette = None;
         }
     }
 

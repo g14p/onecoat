@@ -84,7 +84,8 @@ fn settings_survive_a_round_trip_and_bad_files() {
     let v = json!({"smart_sync": "yes", "scroll_speed": 99, "shortcuts": {"hand": "Nonsense+Q", "lasso": "W", "nope": "X"}});
     let t = Settings::from_json(&v);
     assert!(t.smart_sync);
-    assert_eq!(t.scroll_speed, 4.0);
+    assert_eq!(t.scroll_speed, 10.0, "up to 10x (owner: \"currently maximum is 4x please make it 10\")");
+    assert_eq!(Settings::from_json(&json!({"scroll_speed": 9.5})).scroll_speed, 9.5);
     assert_eq!(t.binding(Action::Hand).label(), "V");
     assert_eq!(t.binding(Action::Lasso).label(), "W");
     assert!(!t.touchpad_zoom, "touchpad zoom is off unless switched on");
@@ -358,4 +359,24 @@ fn the_speed_pen_is_kept_in_settings_json_with_xnotes_names() {
     let broken = Settings::from_json(&serde_json::json!({"speed_pen": {"speed_strength": "x", "speed_top": -3, "speed_smoothing": 9, "base_width": 500}}));
     assert_eq!(broken.speed_pen.strength, 0.8);
     assert!(broken.speed_pen.top > 0.0 && broken.speed_pen.smoothing <= 1.0 && broken.pen_width == 20.0);
+}
+
+#[test]
+fn tap_draw_is_off_and_its_delays_are_kept_in_settings_json() {
+    // Owner: "make both tap-draw delays adjustable in settings and set it off per default".
+    use onecoat_viewer::settings::TAP_DELAY_RANGE;
+    use onecoat_viewer::tapdraw::{ARM_MS, PAUSE_MS};
+    let mut s = Settings::default();
+    assert!(!s.tap_drag_draw);
+    assert_eq!((s.tap_arm_ms, s.tap_pause_ms), (ARM_MS, PAUSE_MS));
+    s.tap_arm_ms = 900.0;
+    s.tap_pause_ms = 450.0;
+    let v = s.to_json();
+    assert_eq!(v["tap_arm_ms"], 900.0);
+    assert_eq!(v["tap_pause_ms"], 450.0);
+    let back = Settings::from_json(&v);
+    assert_eq!((back.tap_arm_ms, back.tap_pause_ms), (900.0, 450.0));
+    assert!(!back.tap_drag_draw);
+    let wild = Settings::from_json(&serde_json::json!({"tap_arm_ms": 1e9, "tap_pause_ms": -5}));
+    assert_eq!((wild.tap_arm_ms, wild.tap_pause_ms), (*TAP_DELAY_RANGE.end(), *TAP_DELAY_RANGE.start()));
 }

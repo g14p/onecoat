@@ -104,3 +104,11 @@ pub fn step(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2], dir: i32) -> 
     let to = if fitted(l, cur, rest, viewport) { (cur as i64 + dir as i64).clamp(0, l.pages.len() as i64 - 1) as usize } else { cur };
     Some(fit(l, to, viewport))
 }
+
+/// Whether a key press is Ctrl+Shift+Plus (fill the width, INTENTIONS 126), on any layout. On a
+/// German keyboard Shift turns + into *, which egui has no key for, so it names the key by its
+/// place on a US keyboard: "]" (a US Ctrl+Shift+] comes as "}" instead).
+pub fn fit_width_chord(key: eframe::egui::Key, physical: Option<eframe::egui::Key>, m: eframe::egui::Modifiers) -> bool {
+    use eframe::egui::Key;
+    m.command && m.shift && !m.alt && (matches!(key, Key::Plus | Key::Equals) || (key == Key::CloseBracket && physical == Some(Key::CloseBracket)))
+}
