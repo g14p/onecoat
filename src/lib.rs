@@ -16,6 +16,7 @@
 pub mod desktop;
 pub mod inputlog;
 pub mod ink;
+pub mod markers;
 pub mod inkfollow;
 pub mod inkwork;
 pub mod library;

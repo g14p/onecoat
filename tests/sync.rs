@@ -500,3 +500,18 @@ fn recent_bookmarks_are_set_once_each_saved_and_not_undone() {
     let v: Vec<_> = on_disk(&store).manifest["bookmarks"].as_array().unwrap().iter().filter(|b| b["label"] == "Most Recent View").cloned().collect();
     assert_eq!(v, vec![json!({"page": 1, "label": "Most Recent View"})]);
 }
+
+#[test]
+fn own_bookmarks_are_listed_in_order_without_the_recent_ones_and_can_be_removed() {
+    let (mut s, store) = session();
+    assert!(s.set_bookmark("Most Recent View", 1));
+    assert!(s.set_bookmark("Satz", 0));
+    assert!(s.set_bookmark("Übung", 1));
+    assert_eq!(s.own_bookmarks(), vec![("Satz".to_string(), 0), ("Übung".to_string(), 1)]);
+    assert!(s.remove_bookmark("Satz"));
+    assert!(!s.remove_bookmark("Satz"), "gone already");
+    assert_eq!(s.own_bookmarks(), vec![("Übung".to_string(), 1)]);
+    assert_eq!(s.bookmark("Most Recent View"), Some(1));
+    let _ = s.save();
+    assert_eq!(on_disk(&store).manifest["bookmarks"].as_array().unwrap().len(), 2);
+}

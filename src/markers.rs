@@ -1,0 +1,67 @@
+//! Page markers at the top of a note, like stick-on markers from a copy shop (INTENTIONS 128):
+//! which show and in what order, and how one bends under the pointer. Drawn in app.rs.
+
+/// A marker's width, the gap between two, and the room one takes.
+pub const W: f32 = 38.0;
+pub const GAP: f32 = 8.0;
+pub const SLOT: f32 = W + GAP;
+/// How far a marker sticks out above the page, and how much of it lies on the page.
+pub const FREE: f32 = 52.0;
+pub const FOOT: f32 = 16.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Makes a new marker.
+    Plus,
+    /// The [n] own markers that did not fit; a click lists them.
+    More(usize),
+    /// The owner's own marker, by its place among them.
+    Own(usize),
+    /// "Most Recent Edit": a pen.
+    Edit,
+    /// "Most Recent View": an eye, on the far right.
+    View,
+}
+
+/// The markers from left to right for [own] own markers in [width] of room: the plus, the
+/// "+N" when some do not fit, the own markers, the pen, the eye. Also which own markers went
+/// into the list.
+pub fn row(own: usize, edit: bool, view: bool, width: f32) -> (Vec<Kind>, Vec<usize>) {
+    let slots = ((width + GAP) / SLOT).floor().max(0.0) as usize;
+    let fixed = 1 + edit as usize + view as usize;
+    let shown = if fixed + own <= slots { own } else { slots.saturating_sub(fixed + 1).min(own) };
+    let mut r = vec![Kind::Plus];
+    if shown < own {
+        r.push(Kind::More(own - shown));
+    }
+    r.extend((0..shown).map(Kind::Own));
+    if edit {
+        r.push(Kind::Edit);
+    }
+    if view {
+        r.push(Kind::View);
+    }
+    (r, (shown..own).collect())
+}
+
+/// How far a marker's side has moved sideways [s] above the page edge, for [free] length and
+/// [amount] of hover (0 to 1): the owner's curve x(y) = 0.04 y² − 0.001 y³ on y = 0…10, upright
+/// at the page and with the tangent (1, 2) at the top.
+pub fn bend(s: f32, free: f32, amount: f32) -> f32 {
+    let y = 10.0 * s.clamp(0.0, free) / free;
+    amount * free * (0.04 * y * y - 0.001 * y * y * y) / 10.0
+}
+
+/// Which page's top edge the markers stand on, and where (exactly that edge): the page in view
+/// [current] when its top is in the pane (from [area_top] to [area_bottom]), else the next page
+/// when its top is; none when no top edge shows, as in the middle of a tall page.
+pub fn anchor(page_tops: &[f32], current: usize, area_top: f32, area_bottom: f32) -> Option<(usize, f32)> {
+    let shows = |y: f32| y >= area_top && y + FOOT <= area_bottom;
+    [current, current + 1].into_iter().find_map(|i| page_tops.get(i).copied().filter(|&y| shows(y)).map(|y| (i, y)))
+}
+
+/// A marker standing on the page edge [page_top]: its free part and its foot, as [top, bottom].
+/// They meet on the page edge.
+pub fn parts(page_top: f32) -> ([f32; 2], [f32; 2]) {
+    ([page_top - FREE, page_top], [page_top, page_top + FOOT])
+}

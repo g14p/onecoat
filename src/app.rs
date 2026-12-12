@@ -348,6 +348,10 @@ pub struct App {
     canvas_rect: Rect,
     /// A new upright note waiting to be zoomed to its width once shown (INTENTIONS 120).
     fit_new: Option<PathBuf>,
+    /// The dialog for a new page marker: its name and page (1-based) (INTENTIONS 128).
+    new_marker: Option<(String, usize)>,
+    /// The list of the page markers that did not fit is open.
+    marker_list: bool,
     /// A note just opened: shown at its "Most Recent View" page once laid out (INTENTIONS 128).
     resume_at: Option<PathBuf>,
     changed: Arc<AtomicBool>,
@@ -757,6 +761,8 @@ impl App {
             view: View::new(),
             canvas_rect: Rect::NOTHING,
             fit_new: None,
+            new_marker: None,
+            marker_list: false,
             resume_at: None,
             changed,
             status: String::new(),
@@ -1842,6 +1848,7 @@ impl eframe::App for App {
         self.heading_rename(ctx);
         self.typing_box(ctx);
         self.browser_window(ctx);
+        self.new_marker_window(ctx);
         self.settings_window(ctx);
         self.metrics_chart_window(ctx);
         self.share_window(ctx);
@@ -4060,84 +4067,278 @@ impl App {
     /// sticking out at the top of the note, over the right of the page in view; a click goes to
     /// their page (INTENTIONS 128).
     fn bookmark_markers(&mut self, ui: &mut egui::Ui, area: Rect) {
+        use crate::markers::{bend, row, Kind, FOOT, FREE, GAP, SLOT, W};
         if !self.settings.show_bookmarks {
             return;
         }
         let Some(shown) = self.open.as_ref().filter(|s| !s.note.canvas) else { return };
-        let marks: Vec<(usize, usize)> = crate::sync::merge::RECENT_BOOKMARKS.iter().enumerate().filter_map(|(k, l)| shown.session.bookmark(l).map(|p| (k, p))).collect();
-        if marks.is_empty() {
-            return;
-        }
-        // Docked to the white page in view: out of its top, or of its right side (INTENTIONS 128).
-        let Some(page_rect) = self.layout.get(self.current_page()).copied() else { return };
-        let side = self.settings.bookmarks_right;
-        let top = page_rect.min.y.max(area.min.y + 46.0);
+        let [view_label, edit_label] = crate::sync::merge::RECENT_BOOKMARKS;
+        let (view, edit) = (shown.session.bookmark(view_label), shown.session.bookmark(edit_label));
+        let own = shown.session.own_bookmarks();
+        let folded = self.settings.bookmarks_folded;
+        // Standing exactly on the top edge of the page in view (or the next one), flush with its
+        // right edge; hidden when no page top shows (owner: the foot's border is the page edge).
+        let tops: Vec<f32> = self.layout.iter().map(|r| r.min.y).collect();
+        let Some((pi, top)) = crate::markers::anchor(&tops, self.current_page(), area.min.y, area.max.y) else { return };
+        let page = self.layout[pi];
+        // Room for the bend of the rightmost one, and the scroll bar, when the pane cuts the page.
+        let right = page.max.x.min(area.max.x - 0.3 * FREE - 12.0) - GAP;
+        let left = page.min.x.max(area.min.x);
+        let (kinds, over) = row(own.len(), edit.is_some(), view.is_some(), right - left);
+        let x0 = right - kinds.len() as f32 * SLOT + GAP;
+        let palette = [(245, 215, 110), (160, 215, 150), (200, 170, 230), (245, 180, 120), (140, 210, 215), (230, 160, 200)];
+        let info = |k: Kind| -> ((u8, u8, u8), String, Option<usize>) {
+            match k {
+                Kind::View => ((238, 140, 140), view_label.to_string(), view),
+                Kind::Edit => ((150, 190, 240), edit_label.to_string(), edit),
+                Kind::Own(i) => (palette[i % palette.len()], own[i].0.clone(), Some(own[i].1)),
+                Kind::More(n) => ((215, 215, 215), format!("{n}"), None),
+                Kind::Plus => ((205, 205, 205), String::new(), None),
+            }
+        };
         let painter = ui.painter().with_clip_rect(area);
-        let ink = Stroke::new(1.6, Color32::from_gray(70));
+        let ink = Color32::from_gray(70);
+        let ctx = ui.ctx().clone();
+        // The fold arrow on the plus marker's foot; hovering it shows what a click does.
+        let arrow = Rect::from_center_size(Pos2::new(x0 + W / 2.0, top + FOOT / 2.0), Vec2::splat(FOOT));
+        let arrow_resp = ui.interact(arrow, egui::Id::unique("marker-fold"), Sense::click());
+        let preview = arrow_resp.hovered() && !folded;
         let mut go = None;
-        for (k, page) in marks {
-            let rect = if side {
-                let x = (page_rect.max.x - 16.0).min(area.max.x - 64.0);
-                Rect::from_min_size(Pos2::new(x, page_rect.min.y.max(area.min.y) + 24.0 + k as f32 * 50.0), Vec2::new(64.0, 40.0))
+        let mut tip: Option<(Pos2, String)> = None;
+        for (j, &k) in kinds.iter().enumerate() {
+            let (rgb, label, target) = info(k);
+            let x = x0 + j as f32 * SLOT;
+            let cx = x + W / 2.0;
+            // The plus marker's foot belongs to the fold arrow.
+            let foot_end = if k == Kind::Plus { top } else { top + FOOT };
+            let full = Rect::from_min_max(Pos2::new(x, top - if folded { 0.0 } else { FREE }), Pos2::new(x + W, foot_end));
+            let id = egui::Id::unique(("page-marker", j, &label));
+            let resp = ui.interact(full, id, Sense::click());
+            let hovered = resp.hovered();
+            // Eased in and back out, so the bend moves (owner: "timely interpolate").
+            let t = ctx.animate_bool_with_time(id.with("bend"), hovered && !folded, 0.18);
+            let t = t * t * (3.0 - 2.0 * t);
+            let m = |u: f32, s: f32| Pos2::new(cx + u + bend(s, FREE, t), top - s.max(0.0) + (-s).max(0.0));
+            let fill = |a: u8| Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, a);
+            // The foot, an even fainter strip of the same colour where it lies on the page.
+            let foot = Rect::from_min_max(Pos2::new(x, top), Pos2::new(x + W, top + FOOT));
+            painter.rect_filled(foot, 0.0, fill(if folded || preview { 120 } else { 60 }));
+            let edge = Stroke::new(0.8, fill(110));
+            if !folded {
+                // The part above the page, bent along the owner's curve: a strip of quads.
+                let n = 16;
+                let mut mesh = egui::Mesh::default();
+                let c = fill(if preview { 22 } else { 150 });
+                for i in 0..=n {
+                    let s = FREE * i as f32 / n as f32;
+                    mesh.colored_vertex(m(-W / 2.0, s), c);
+                    mesh.colored_vertex(m(W / 2.0, s), c);
+                    if i > 0 {
+                        let b = 2 * i as u32;
+                        mesh.add_triangle(b - 2, b - 1, b);
+                        mesh.add_triangle(b - 1, b + 1, b);
+                    }
+                }
+                painter.add(Shape::mesh(mesh));
+                let mut outline: Vec<Pos2> = vec![m(-W / 2.0, -FOOT)];
+                outline.extend((0..=n).map(|i| m(-W / 2.0, FREE * i as f32 / n as f32)));
+                outline.extend((0..=n).rev().map(|i| m(W / 2.0, FREE * i as f32 / n as f32)));
+                outline.push(m(W / 2.0, -FOOT));
+                painter.add(Shape::closed_line(outline, edge));
             } else {
-                let x = (page_rect.max.x - 150.0 + k as f32 * 54.0).min(area.max.x - 110.0 + k as f32 * 54.0);
-                Rect::from_min_size(Pos2::new(x, top - 46.0), Vec2::new(40.0, 64.0))
-            };
-            let (fill, what, what_de) = if k == 0 {
-                (Color32::from_rgba_unmultiplied(238, 140, 140, 225), "Most Recent View", "Zuletzt angesehen")
-            } else {
-                (Color32::from_rgba_unmultiplied(150, 190, 240, 225), "Most Recent Edit", "Zuletzt bearbeitet")
-            };
-            let tip = format!("{}: {} {}", self.tr(what, what_de), self.tr("page", "Seite"), page + 1);
-            let resp = ui.interact(rect, egui::Id::unique(if k == 0 { "recent-view-marker" } else { "recent-edit-marker" }), Sense::click()).on_hover_text(tip);
-            let lift = if !resp.hovered() { 0.0 } else if side { 3.0 } else { -3.0 };
-            let r = rect.translate(if side { Vec2::new(lift, 0.0) } else { Vec2::new(0.0, lift) });
-            // A soft edge, a shade of the marker's own colour, as on stick-on page markers.
-            let edge = Stroke::new(0.8, Color32::from_rgba_unmultiplied(fill.r() / 2, fill.g() / 2, fill.b() / 2, 90));
-            let round = if side { CornerRadius { nw: 3, ne: 9, sw: 3, se: 9 } } else { CornerRadius { nw: 9, ne: 9, sw: 3, se: 3 } };
-            painter.rect(r, round, fill, edge, StrokeKind::Inside);
-            // A see-through strip where it sticks on the page.
-            let strip = if side {
-                Rect::from_min_max(Pos2::new(r.min.x + 1.5, r.min.y + 1.5), Pos2::new(r.min.x + 14.0, r.max.y - 1.5))
-            } else {
-                Rect::from_min_max(Pos2::new(r.min.x + 1.5, r.max.y - 12.0), Pos2::new(r.max.x - 1.5, r.max.y - 1.5))
-            };
-            painter.rect_filled(strip, CornerRadius::same(2), Color32::from_white_alpha(70));
-            // The circling arrow of "recent" round the icon.
-            let c = if side { Pos2::new(r.max.x - 22.0, r.center().y) } else { Pos2::new(r.center().x, r.min.y + 22.0) };
-            let arc: Vec<Pos2> = (0..=26).map(|i| {
-                let a = (200.0 + i as f32 * 11.0_f32).to_radians();
-                c + Vec2::new(a.cos(), a.sin()) * 13.0
-            }).collect();
-            let end = *arc.last().unwrap_or(&c);
-            painter.add(Shape::line(arc, ink));
-            painter.line_segment([end, end + Vec2::new(-5.0, -1.0)], ink);
-            painter.line_segment([end, end + Vec2::new(0.5, -5.5)], ink);
-            if k == 0 {
-                // An eye.
-                let eye: Vec<Pos2> = (0..=24).map(|i| {
-                    let t = i as f32 / 24.0 * std::f32::consts::TAU;
-                    c + Vec2::new(7.5 * t.cos(), 4.2 * t.sin())
-                }).collect();
-                painter.add(Shape::line(eye, ink));
-                painter.circle_filled(c, 2.3, Color32::from_gray(60));
-            } else {
-                // A pen, nib down to the left.
-                let (a, b) = (c + Vec2::new(5.5, -6.5), c + Vec2::new(-4.0, 4.5));
-                painter.line_segment([a, b], Stroke::new(4.0, Color32::from_gray(70)));
-                painter.line_segment([a, b], Stroke::new(1.8, fill));
-                painter.line_segment([b, b + Vec2::new(-2.0, 2.5)], ink);
+                painter.rect_stroke(foot, 0.0, edge, StrokeKind::Inside);
             }
-            let at = if side { Pos2::new(r.min.x + 22.0, r.center().y) } else { Pos2::new(r.center().x, r.max.y - 20.0) };
-            painter.text(at, egui::Align2::CENTER_CENTER, format!("{}", page + 1), FontId::proportional(11.0), Color32::from_gray(50));
+            // The icon, bent with the marker; (u, v) round its centre, v down.
+            let sc = FREE - 20.0;
+            let at = |u: f32, v: f32| m(u, sc - v);
+            let line = |pts: Vec<Pos2>, w: f32| painter.add(Shape::line(pts, Stroke::new(w, ink)));
+            if !folded && !preview {
+                match k {
+                    Kind::Plus => {
+                        line(vec![at(-7.0, 0.0), at(7.0, 0.0)], 2.0);
+                        line(vec![at(0.0, -7.0), at(0.0, 7.0)], 2.0);
+                    }
+                    Kind::More(n) => {
+                        painter.text(at(0.0, 0.0), egui::Align2::CENTER_CENTER, format!("+{n}"), FontId::proportional(12.0), ink);
+                    }
+                    Kind::View | Kind::Edit => {
+                        // A clockwise circling arrow round the icon.
+                        let (a0, a1, r) = ((-200.0_f32).to_radians(), 70.0_f32.to_radians(), 12.0);
+                        let arc: Vec<(f32, f32)> = (0..=26).map(|i| {
+                            let a = a0 + (a1 - a0) * i as f32 / 26.0;
+                            (r * a.cos(), r * a.sin())
+                        }).collect();
+                        line(arc.iter().map(|&(u, v)| at(u, v)).collect(), 1.3);
+                        let (eu, ev) = arc[arc.len() - 1];
+                        let (tu, tv, nu, nv) = (-a1.sin(), a1.cos(), a1.cos(), a1.sin());
+                        for sg in [1.0, -1.0] {
+                            line(vec![at(eu, ev), at(eu - 5.0 * tu + sg * 3.5 * nu, ev - 5.0 * tv + sg * 3.5 * nv)], 1.3);
+                        }
+                        if k == Kind::View {
+                            line((0..=24).map(|i| {
+                                let a = i as f32 / 24.0 * std::f32::consts::TAU;
+                                at(7.0 * a.cos(), 4.0 * a.sin())
+                            }).collect(), 1.3);
+                            painter.circle_filled(at(0.0, 0.0), 2.2, ink);
+                        } else {
+                            let (a, b) = (at(5.0, -6.0), at(-4.0, 4.5));
+                            line(vec![a, b], 4.0);
+                            painter.line_segment([a, b], Stroke::new(1.8, fill(255)));
+                            line(vec![b, at(-6.0, 7.0)], 1.3);
+                        }
+                    }
+                    Kind::Own(_) => {
+                        let short: String = if label.chars().count() <= 4 { label.clone() } else { label.chars().take(3).collect::<String>() + "." };
+                        painter.text(at(0.0, 0.0), egui::Align2::CENTER_CENTER, short, FontId::proportional(10.0), ink);
+                    }
+                }
+                if let Some(p) = target {
+                    painter.text(m(0.0, 10.0), egui::Align2::CENTER_CENTER, format!("{}", p + 1), FontId::proportional(9.0), ink);
+                }
+            } else if folded {
+                if let Some(p) = target {
+                    painter.text(Pos2::new(cx + 9.0, top + FOOT / 2.0), egui::Align2::CENTER_CENTER, format!("{}", p + 1), FontId::proportional(8.0), ink);
+                }
+            }
+            if hovered && !preview {
+                let name = match k {
+                    Kind::View => self.tr("Most Recent View", "Zuletzt angesehen").to_string(),
+                    Kind::Edit => self.tr("Most Recent Edit", "Zuletzt bearbeitet").to_string(),
+                    Kind::Plus => self.tr("New bookmark …", "Neues Lesezeichen …").to_string(),
+                    Kind::More(n) => format!("{n} {}", self.tr("more bookmarks", "weitere Lesezeichen")),
+                    Kind::Own(_) => label.clone(),
+                };
+                let t = match target {
+                    Some(p) => format!("{name} · {} {}", self.tr("page", "Seite"), p + 1),
+                    None => name,
+                };
+                tip = Some((Pos2::new(x - 30.0, top + FOOT + 6.0), t));
+            }
             if resp.clicked() {
-                go = Some(page);
+                match k {
+                    Kind::Plus => {
+                        let n = own.len() + 1;
+                        self.new_marker = Some((format!("{} {n}", self.tr("Bookmark", "Lesezeichen")), self.current_page() + 1));
+                    }
+                    Kind::More(_) => self.marker_list = !self.marker_list,
+                    _ => go = target,
+                }
             }
+            if let Kind::Own(i) = k {
+                let name = own[i].0.clone();
+                resp.context_menu(|ui| {
+                    if ui.button(self.tr("Remove bookmark", "Lesezeichen entfernen")).clicked() {
+                        if let Some(s) = self.open.as_mut() {
+                            s.session.remove_bookmark(&name);
+                            self.save_at = Some(Instant::now() + SAVE_DELAY);
+                        }
+                        ui.close();
+                    }
+                });
+            }
+        }
+        // The small v (fold) or ^ (unfold) on the plus marker's foot.
+        let (ac, up) = (arrow.center(), folded);
+        if arrow_resp.hovered() {
+            painter.circle_filled(ac, 7.0, Color32::from_black_alpha(25));
+        }
+        let dy = if up { -2.0 } else { 2.0 };
+        painter.add(Shape::line(vec![ac + Vec2::new(-4.0, -dy), ac + Vec2::new(0.0, dy), ac + Vec2::new(4.0, -dy)], Stroke::new(1.4, ink)));
+        if arrow_resp.hovered() {
+            let t = if folded { self.tr("Unfold the bookmarks", "Lesezeichen ausklappen") } else { self.tr("Fold the bookmarks (only their feet stay)", "Lesezeichen einklappen (nur ihre Füße bleiben)") };
+            tip = Some((Pos2::new(x0 - 40.0, top + FOOT + 6.0), t.to_string()));
+        }
+        if arrow_resp.clicked() {
+            self.settings.bookmarks_folded = !folded;
+            self.save_settings();
+        }
+        if let Some((p, t)) = tip {
+            let galley = painter.layout_no_wrap(t, FontId::proportional(11.0), Color32::from_gray(40));
+            let r = Rect::from_min_size(p, galley.size() + Vec2::new(16.0, 8.0));
+            let r = r.translate(Vec2::new((area.max.x - 4.0 - r.max.x).min(0.0), 0.0));
+            painter.rect(r, 2.0, Color32::from_gray(250), Stroke::new(1.0, Color32::from_gray(200)), StrokeKind::Inside);
+            painter.galley(r.min + Vec2::new(8.0, 4.0), galley, Color32::from_gray(40));
+        }
+        // The markers that did not fit, as a list under the "+N".
+        if self.marker_list && !over.is_empty() {
+            let at = Pos2::new(x0 + SLOT - 120.0, top + FOOT + 6.0);
+            let mut close = false;
+            egui::Area::new(egui::Id::unique("marker-list")).fixed_pos(at).order(egui::Order::Foreground).show(&ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    for &i in &over {
+                        let (l, p) = &own[i];
+                        let c = palette[i % palette.len()];
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::new(8.0, 14.0), Sense::hover());
+                            ui.painter().rect_filled(r, 0.0, Color32::from_rgb(c.0, c.1, c.2));
+                            if ui.selectable_label(false, format!("{l}  ·  {} {}", self.tr("page", "Seite"), p + 1)).clicked() {
+                                go = Some(*p);
+                                close = true;
+                            }
+                        });
+                    }
+                });
+            });
+            if close {
+                self.marker_list = false;
+            }
+        } else {
+            self.marker_list = false;
         }
         if let Some(p) = go {
             self.count("recent_bookmark", false);
             self.scroll_to_page(p, true);
         }
+    }
+
+    /// The dialog for a new page marker: a name and a page (INTENTIONS 128).
+    fn new_marker_window(&mut self, ctx: &egui::Context) {
+        let Some((mut name, mut page)) = self.new_marker.take() else { return };
+        let pages = self.open.as_ref().map_or(1, |s| s.note.pages.len().max(1));
+        let (mut ok, mut cancel) = (false, false);
+        let r = egui::Modal::new(egui::Id::unique("new-marker")).show(ctx, |ui| {
+            ui.set_width(320.0);
+            ui.heading(self.tr("New bookmark", "Neues Lesezeichen"));
+            ui.horizontal(|ui| {
+                ui.label(self.tr("Name", "Name"));
+                let e = ui.text_edit_singleline(&mut name);
+                if e.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    ok = true;
+                }
+                e.request_focus();
+            });
+            ui.horizontal(|ui| {
+                ui.label(self.tr("Page", "Seite"));
+                ui.add(egui::DragValue::new(&mut page).range(1..=pages));
+            });
+            let taken = crate::sync::merge::RECENT_BOOKMARKS.contains(&name.trim());
+            if taken {
+                ui.label(self.tr("That name is OneCoat's own.", "Diesen Namen verwendet OneCoat selbst."));
+            }
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!name.trim().is_empty() && !taken, egui::Button::new(self.tr("Add", "Hinzufügen"))).clicked() {
+                    ok = true;
+                }
+                if ui.button(self.tr("Cancel", "Abbrechen")).clicked() {
+                    cancel = true;
+                }
+            });
+            if ok && (name.trim().is_empty() || taken) {
+                ok = false;
+            }
+        });
+        if r.should_close() || cancel {
+            return;
+        }
+        if ok {
+            if let Some(s) = self.open.as_mut() {
+                s.session.set_bookmark(name.trim(), page.clamp(1, pages) - 1);
+                self.save_at = Some(Instant::now() + SAVE_DELAY);
+            }
+            self.count("new_bookmark", false);
+            return;
+        }
+        self.new_marker = Some((name, page));
     }
 
     /// The built-in folder browser: places, the current folder's subfolders with their note

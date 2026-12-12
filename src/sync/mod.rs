@@ -237,6 +237,24 @@ impl Session {
         true
     }
 
+    /// The note's own bookmarks (not OneCoat's two recent ones), in their order: label, page.
+    pub fn own_bookmarks(&self) -> Vec<(String, usize)> {
+        let Some(marks) = self.doc.manifest.get("bookmarks").and_then(Value::as_array) else { return vec![] };
+        marks.iter().filter_map(|b| Some((b.get("label")?.as_str()?.to_string(), b.get("page")?.as_u64()? as usize))).filter(|(l, _)| !merge::RECENT_BOOKMARKS.contains(&l.as_str())).collect()
+    }
+
+    /// Take the bookmark [label] away; whether there was one.
+    pub fn remove_bookmark(&mut self, label: &str) -> bool {
+        let Some(marks) = self.doc.manifest.get_mut("bookmarks").and_then(Value::as_array_mut) else { return false };
+        let n = marks.len();
+        marks.retain(|b| b.get("label").and_then(Value::as_str) != Some(label));
+        if marks.len() == n {
+            return false;
+        }
+        self.changed();
+        true
+    }
+
     /// Make an edit: [ops] together, undone together.
     pub fn edit(&mut self, ops: Vec<Op>) -> Result<(), String> {
         apply_all(&mut self.doc, &ops).map_err(|m| m.to_string())?;

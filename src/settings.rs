@@ -513,8 +513,8 @@ pub struct Settings {
     pub remember_place: bool,
     /// The two bookmarks show as page markers at the top of the note, clickable.
     pub show_bookmarks: bool,
-    /// Page markers stick out of the page's right side instead of its top (INTENTIONS 128).
-    pub bookmarks_right: bool,
+    /// The page markers are folded down to their feet on the page (INTENTIONS 128).
+    pub bookmarks_folded: bool,
     /// Count how often each OneCoat event is used ([crate::metrics]). On by default (only
     /// counts, see INTENTIONS 77); the Rentner's reminders need it.
     pub usage_metrics: bool,
@@ -545,7 +545,7 @@ impl Default for Settings {
             subnotes: false,
             remember_place: true,
             show_bookmarks: false,
-            bookmarks_right: false,
+            bookmarks_folded: false,
             usage_metrics: true,
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
@@ -619,7 +619,7 @@ impl Settings {
             "subnotes": self.subnotes,
             "remember_place": self.remember_place,
             "show_bookmarks": self.show_bookmarks,
-            "bookmarks_right": self.bookmarks_right,
+            "bookmarks_folded": self.bookmarks_folded,
             "usage_metrics": self.usage_metrics,
             "shortcuts": keys,
         })
@@ -668,8 +668,8 @@ impl Settings {
         if let Some(b) = v.get("remember_place").and_then(Value::as_bool) {
             s.remember_place = b;
         }
-        if let Some(b) = v.get("bookmarks_right").and_then(Value::as_bool) {
-            s.bookmarks_right = b;
+        if let Some(b) = v.get("bookmarks_folded").and_then(Value::as_bool) {
+            s.bookmarks_folded = b;
         }
         if let Some(b) = v.get("show_bookmarks").and_then(Value::as_bool) {
             s.show_bookmarks = b;
