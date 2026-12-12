@@ -348,6 +348,8 @@ pub struct App {
     canvas_rect: Rect,
     /// A new upright note waiting to be zoomed to its width once shown (INTENTIONS 120).
     fit_new: Option<PathBuf>,
+    /// Where the first page's white paper was drawn this frame.
+    paper_top: f32,
     /// The dialog for a new page marker: its name and page (1-based) (INTENTIONS 128).
     new_marker: Option<(String, usize)>,
     /// The list of the page markers that did not fit is open.
@@ -761,6 +763,7 @@ impl App {
             view: View::new(),
             canvas_rect: Rect::NOTHING,
             fit_new: None,
+            paper_top: 0.0,
             new_marker: None,
             marker_list: false,
             resume_at: None,
@@ -3631,7 +3634,7 @@ impl App {
             // scroll away and back on every key zoom.
             let z = self.view.zoom;
             let s = BASE * z;
-            let (header, margin, gap) = (96.0 * z, 40.0 * z, PAGE_GAP * z);
+            let (margin, gap) = (40.0 * z, PAGE_GAP * z);
             let off = self.view.offset;
             let mut layout = Vec::with_capacity(shown.note.pages.len());
             self.scale = s;
@@ -3665,7 +3668,9 @@ impl App {
             }
             {
                 let clip = area;
-                let mut y = origin.y + header;
+                let mut y = crate::markers::first_paper_top(area.min.y, off[1], z);
+                // The page markers stand on this edge (INTENTIONS 128).
+                self.paper_top = y;
                 // Stroke shapes: ask for them when the note or the zoom step changes, nearest pages
                 // first; collect what the worker has finished.
                 let px = quarter_octave(1.0 / (s * ppp));
@@ -3678,7 +3683,7 @@ impl App {
                     shown.ink_px = px;
                     self.ink_gen += 1;
                     let mut tops = Vec::with_capacity(shown.note.pages.len());
-                    let mut yy = origin.y + header;
+                    let mut yy = crate::markers::first_paper_top(area.min.y, off[1], z);
                     for p in &shown.note.pages {
                         let h = (p.height + p.insets[1] + p.insets[3]) as f32 * s;
                         tops.push((yy + h / 2.0 - area.center().y).abs());
@@ -4076,11 +4081,10 @@ impl App {
         let (view, edit) = (shown.session.bookmark(view_label), shown.session.bookmark(edit_label));
         let own = shown.session.own_bookmarks();
         let folded = self.settings.bookmarks_folded;
-        // Standing exactly on the top edge of the page in view (or the next one), flush with its
-        // right edge; hidden when no page top shows (owner: the foot's border is the page edge).
-        let tops: Vec<f32> = self.layout.iter().map(|r| r.min.y).collect();
-        let Some((pi, top)) = crate::markers::anchor(&tops, self.current_page(), area.min.y, area.max.y) else { return };
-        let page = self.layout[pi];
+        // Standing exactly on the top edge of the note's first page, flush with its right edge,
+        // scrolling with it (owner: the foot's border is the page's upper border, however scrolled).
+        let Some(&page) = self.layout.first() else { return };
+        let Some(top) = crate::markers::stand(self.paper_top, area.min.y) else { return };
         // Room for the bend of the rightmost one, and the scroll bar, when the pane cuts the page.
         let right = page.max.x.min(area.max.x - 0.3 * FREE - 12.0) - GAP;
         let left = page.min.x.max(area.min.x);

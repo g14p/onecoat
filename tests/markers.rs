@@ -44,7 +44,7 @@ fn the_bend_follows_the_owners_cubic() {
     assert_eq!(bend(-5.0, l, 1.0), 0.0);
 }
 
-use onecoat_viewer::markers::{anchor, parts, FOOT, FREE};
+use onecoat_viewer::markers::{first_paper_top, parts, stand, FOOT, FREE};
 
 /// The line between a marker's foot (on the page) and its free part is the page's top edge.
 fn assert_on_edge(page_top: f32) {
@@ -57,33 +57,33 @@ fn assert_on_edge(page_top: f32) {
 
 #[test]
 fn the_foot_border_is_the_top_edge_of_the_white_page() {
-    // Page tops on screen; the pane from 100 to 800.
-    let tops = [194.0, 1300.0, 2400.0];
-    // The page in view shows its top: the markers stand exactly on it.
-    let (i, y) = anchor(&tops, 0, 100.0, 800.0).unwrap();
-    assert_eq!((i, y), (0, 194.0));
-    assert_on_edge(y);
-    // Close under the pane's top: still exactly on the edge, never pushed down.
-    let (_, y) = anchor(&[110.0, 1200.0], 0, 100.0, 800.0).unwrap();
-    assert_eq!(y, 110.0);
-    assert_on_edge(y);
-    for t in [100.0, 101.5, 333.3, 799.0 - FOOT] {
-        let (_, y) = anchor(&[t], 0, 100.0, 800.0).unwrap();
-        assert_eq!(y, t);
+    for t in [100.0, 101.5, 154.0, 194.0, 333.3, 790.0] {
+        let y = stand(t, 100.0).unwrap();
+        assert_eq!(y, t, "never pushed down or moved to another page");
         assert_on_edge(y);
     }
 }
 
+/// Owner: "Regardless of how i scroll the upper border of the first page of a note should align
+/// with the overlap no overlap border of a marker."
 #[test]
-fn scrolled_past_the_page_top_they_move_to_the_next_visible_top_or_hide() {
-    // Page 0's top is above the pane, page 1's top is in view: on page 1's edge.
-    let (i, y) = anchor(&[-500.0, 600.0, 1700.0], 0, 100.0, 800.0).unwrap();
-    assert_eq!((i, y), (1, 600.0));
-    assert_on_edge(y);
-    // The current page is 1 but its top is gone; page 2's is not in view either: hidden.
-    assert_eq!(anchor(&[-1600.0, -500.0, 900.0], 1, 100.0, 800.0), None);
-    // In the middle of one tall page: no edge to stand on, hidden.
-    assert_eq!(anchor(&[-300.0], 0, 100.0, 800.0), None);
-    // A top so low that the foot would leave the pane: hidden.
-    assert_eq!(anchor(&[-900.0, 795.0], 0, 100.0, 800.0), None);
+fn however_the_note_is_scrolled_or_zoomed_the_markers_stand_on_the_first_pages_top_edge() {
+    let area_top = 98.0;
+    for zoom in [0.5_f32, 1.0, 1.1, 2.0] {
+        let mut offset = -40.0;
+        while offset < 3000.0 {
+            // Where the app draws the first page's white paper, and where the markers stand.
+            let paper = first_paper_top(area_top, offset, zoom);
+            assert_eq!(paper, area_top - offset + 96.0 * zoom);
+            match stand(paper, area_top) {
+                Some(y) => {
+                    assert_eq!(y, paper, "zoom {zoom}, offset {offset}");
+                    assert_on_edge(y);
+                }
+                // Gone only once the foot has scrolled out of the pane above, with the page edge.
+                None => assert!(paper + FOOT <= area_top, "zoom {zoom}, offset {offset}"),
+            }
+            offset += 7.25;
+        }
+    }
 }

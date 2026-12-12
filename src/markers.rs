@@ -52,12 +52,19 @@ pub fn bend(s: f32, free: f32, amount: f32) -> f32 {
     amount * free * (0.04 * y * y - 0.001 * y * y * y) / 10.0
 }
 
-/// Which page's top edge the markers stand on, and where (exactly that edge): the page in view
-/// [current] when its top is in the pane (from [area_top] to [area_bottom]), else the next page
-/// when its top is; none when no top edge shows, as in the middle of a tall page.
-pub fn anchor(page_tops: &[f32], current: usize, area_top: f32, area_bottom: f32) -> Option<(usize, f32)> {
-    let shows = |y: f32| y >= area_top && y + FOOT <= area_bottom;
-    [current, current + 1].into_iter().find_map(|i| page_tops.get(i).copied().filter(|&y| shows(y)).map(|y| (i, y)))
+/// Room above the first page for the note's title and date, at zoom 1.
+pub const HEADER: f32 = 96.0;
+
+/// Where the first page's white paper starts on screen, in a pane whose top is [area_top],
+/// scrolled down by [offset_y] at [zoom]. The pages are drawn from here, and the markers stand here.
+pub fn first_paper_top(area_top: f32, offset_y: f32, zoom: f32) -> f32 {
+    area_top - offset_y + HEADER * zoom
+}
+
+/// Where the markers stand: exactly on the first page's top edge [paper_top], scrolling with it;
+/// none once their foot has gone out of the pane above ([area_top]).
+pub fn stand(paper_top: f32, area_top: f32) -> Option<f32> {
+    (paper_top + FOOT > area_top).then_some(paper_top)
 }
 
 /// A marker standing on the page edge [page_top]: its free part and its foot, as [top, bottom].
