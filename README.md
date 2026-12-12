@@ -214,7 +214,8 @@ Scrolling and zooming behave as in Firefox on Linux (its own numbers, measured s
 * **Drag:** with the left or middle button, and a flick keeps it moving.
 * **Zoom:** Ctrl+wheel (one notch, one step), Ctrl + / Ctrl − and the buttons go through Firefox's
   zoom levels (20 % … 100 %, 110 %, 120 % … 300 %, 400 %, 500 %), at once, keeping the top of
-  the view; Ctrl 0 goes back to 100 %; Ctrl+Shift+Plus (or the button right of "100 %") makes the page in view fill the pane's width. Zooming with the touchpad (pinch, Ctrl with two fingers)
+  the view; Ctrl 0 goes back to 100 %; Ctrl+Shift+Plus (or the button right of "100 %") makes the page in view fill the pane's width.
+* **Links in a PDF:** with the Hand tool, click a link of an imported PDF (Ctrl+click with any tool): a web address opens in your browser, a link inside the PDF scrolls to its page. Zooming with the touchpad (pinch, Ctrl with two fingers)
   is off; switch it on under Settings → Moving around → "Zoom with the touchpad". winit doesn't report
   pinches on Linux, so the viewer listens for them itself: on Wayland through the compositor's
   pointer-gestures protocol, and on X11 through XInput 2.4.

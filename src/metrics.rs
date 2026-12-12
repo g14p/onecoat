@@ -123,6 +123,8 @@ const OTHER_EVENTS: &[(&str, &str, &str)] = &[
     ("zoom_in", "Zoom in", "Vergrößern"),
     ("zoom_reset", "Zoom back to 100 %", "Zurück auf 100 %"),
     ("fit_width", "Page fills the width", "Seite füllt die Breite"),
+    ("pdf_link_web", "Follow a web link in a PDF", "Weblink in einem PDF folgen"),
+    ("pdf_link_page", "Follow a link to a page in a PDF", "Link zu einer Seite im PDF folgen"),
     ("copy_picture", "Copy a picture", "Bild kopieren"),
     ("cut_picture", "Cut a picture", "Bild ausschneiden"),
     ("help_answer", "Show the way to a help answer", "Den Weg zu einer Hilfe-Antwort zeigen"),

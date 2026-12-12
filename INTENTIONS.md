@@ -2567,3 +2567,18 @@ the direction, not current work.
   right of "100 %" on the View tab, zoom so the page in view fills the notes pane's width (a
   small margin each side); what was at the top of the view stays at the top.
   `pagefit::fit_width`.
+
+## 127. Links in an imported PDF are clickable (Dec 12)
+- **Request**: "If a note is created by importing a pdf that contains urls, these URLs should be
+  clickable, regardless of if they lead to internet or if they lead to another part in the pdf.
+  If the former is the case then the browser needs to gain focus so we click and directly see
+  the website. If the latter is the case, OneCoat should directly scroll to the Page that was
+  linked."
+- **Change (awaiting the owner's test)**: the PDF's link annotations are read when a note with a
+  PDF is shown (on a thread). With the Hand tool a click on a link follows it (Ctrl+click with any
+  tool); the pointer becomes a pointing hand over one. A web address (http, https, mailto only)
+  opens in the default browser, which comes to the front; a link to a page of the PDF (explicit
+  or named destination) scrolls that page's top to the window's top at the same zoom.
+  `PdfDoc::page_links`, `platform::open_url`.
+- **Decided** (by me): with a drawing tool a plain click still draws a dot, so links need Ctrl
+  there; other address kinds (files, scripts) are never opened.

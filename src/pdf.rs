@@ -41,6 +41,22 @@ pub fn bands(rooms: &[Room], length: f64, sideways: bool) -> Vec<Band> {
     out
 }
 
+/// Where a link in a PDF leads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkTarget {
+    /// A web address (or mail address and the like): opened in the browser.
+    Web(String),
+    /// A page of the same PDF, 0-based.
+    Page(usize),
+}
+
+/// A link on a PDF page: its box as fractions of the page (unturned, top left 0,0).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfLink {
+    pub rect: [f64; 4],
+    pub target: LinkTarget,
+}
+
 /// A rendered page: premultiplied RGBA rows, top to bottom.
 pub struct Rendered {
     pub width: usize,
@@ -86,6 +102,104 @@ impl PdfDoc {
         let mut dev = TextDevice::default();
         interpret_page(p, &mut ctx, &mut dev);
         dev.out
+    }
+
+    /// The links on page [page] (0-based): where each sits ([PageText] fractions, unturned, top
+    /// left 0,0) and where it leads: a web address or another page of this PDF (INTENTIONS 127).
+    pub fn page_links(&self, page: usize) -> Vec<PdfLink> {
+        use hayro::hayro_syntax::object::{Array, Dict, Rect};
+        let pages = self.pdf.pages();
+        let Some(p) = pages.get(page) else { return vec![] };
+        let (pw, ph) = p.render_dimensions();
+        if !(pw > 0.0 && ph > 0.0) {
+            return vec![];
+        }
+        let to_unit = kurbo::Affine::scale_non_uniform(1.0 / pw as f64, 1.0 / ph as f64) * kurbo::Affine::new(p.initial_transform(true).as_coeffs());
+        let Some(annots) = p.raw().get::<Array<'_>>(b"Annots") else { return vec![] };
+        let mut out = vec![];
+        for a in annots.iter::<Dict<'_>>() {
+            if a.get::<hayro::hayro_syntax::object::Name<'_>>(b"Subtype").is_none_or(|n| n.as_str() != "Link") {
+                continue;
+            }
+            let Some(r) = a.get::<Rect>(b"Rect") else { continue };
+            let pts = [(r.x0, r.y0), (r.x1, r.y0), (r.x0, r.y1), (r.x1, r.y1)].map(|(x, y)| to_unit * kurbo::Point::new(x, y));
+            let (x0, x1) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.x), b.max(p.x)));
+            let (y0, y1) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.y), b.max(p.y)));
+            let rect = [x0.clamp(0.0, 1.0), y0.clamp(0.0, 1.0), x1.clamp(0.0, 1.0), y1.clamp(0.0, 1.0)];
+            if rect[2] - rect[0] <= 0.0 || rect[3] - rect[1] <= 0.0 {
+                continue;
+            }
+            let target = match a.get::<Dict<'_>>(b"A") {
+                Some(act) => match act.get::<hayro::hayro_syntax::object::Name<'_>>(b"S").map(|n| n.as_str().to_string()).as_deref() {
+                    Some("URI") => act.get::<hayro::hayro_syntax::object::String<'_>>(b"URI").map(|u| LinkTarget::Web(String::from_utf8_lossy(u.as_bytes()).trim().to_string())),
+                    Some("GoTo") => self.dest_page(&act, b"D").map(LinkTarget::Page),
+                    _ => None,
+                },
+                None => self.dest_page(&a, b"Dest").map(LinkTarget::Page),
+            };
+            if let Some(target) = target.filter(|t| !matches!(t, LinkTarget::Web(u) if u.is_empty())) {
+                out.push(PdfLink { rect, target });
+            }
+        }
+        out
+    }
+
+    /// The page (0-based) a destination under [key] of [d] names: an explicit one ([page ref
+    /// /XYZ …]) or a named one, looked up in the catalog's Dests or its Names tree.
+    fn dest_page(&self, d: &hayro::hayro_syntax::object::Dict<'_>, key: &[u8]) -> Option<usize> {
+        use hayro::hayro_syntax::object::{Array, Name, String as PStr};
+        if let Some(arr) = d.get::<Array<'_>>(key) {
+            return self.array_dest_page(&arr);
+        }
+        let name: Vec<u8> = d.get::<Name<'_>>(key).map(|n| n.as_str().as_bytes().to_vec()).or_else(|| d.get::<PStr<'_>>(key).map(|s| s.as_bytes().to_vec()))?;
+        self.named_dest_page(&name)
+    }
+
+    fn array_dest_page(&self, arr: &hayro::hayro_syntax::object::Array<'_>) -> Option<usize> {
+        use hayro::hayro_syntax::object::{MaybeRef, Object};
+        match arr.raw_iter().next()? {
+            MaybeRef::Ref(r) => {
+                let id = hayro::hayro_syntax::object::ObjectIdentifier::from(r);
+                self.pdf.pages().iter().position(|p| p.raw().obj_id() == Some(id))
+            }
+            MaybeRef::NotRef(Object::Number(n)) => usize::try_from(n.as_i64()).ok().filter(|&i| i < self.page_count()),
+            _ => None,
+        }
+    }
+
+    fn named_dest_page(&self, name: &[u8]) -> Option<usize> {
+        use hayro::hayro_syntax::object::{Array, Dict, Object};
+        let root = self.pdf.xref().get::<Dict<'_>>(self.pdf.xref().root_id())?;
+        // A destination is an array, or a dict whose D is one.
+        if let Some(dests) = root.get::<Dict<'_>>(b"Dests") {
+            if let Some(a) = dests.get::<Array<'_>>(name).or_else(|| dests.get::<Dict<'_>>(name).and_then(|x| x.get::<Array<'_>>(b"D"))) {
+                return self.array_dest_page(&a);
+            }
+        }
+        // The Names tree: Kids down to Names arrays of key, value pairs.
+        let mut todo = vec![root.get::<Dict<'_>>(b"Names")?.get::<Dict<'_>>(b"Dests")?];
+        while let Some(node) = todo.pop() {
+            if let Some(names) = node.get::<Array<'_>>(b"Names") {
+                // Pairs: even positions are keys (strings), odd ones destinations.
+                let items: Vec<Object<'_>> = names.iter::<Object<'_>>().collect();
+                for pair in items.chunks(2) {
+                    let [Object::String(k), v] = pair else { continue };
+                    if k.as_bytes() != name {
+                        continue;
+                    }
+                    let arr = match v {
+                        Object::Array(a) => Some(a.clone()),
+                        Object::Dict(d) => d.get::<Array<'_>>(b"D"),
+                        _ => None,
+                    };
+                    return arr.and_then(|a| self.array_dest_page(&a));
+                }
+            }
+            if let Some(kids) = node.get::<Array<'_>>(b"Kids") {
+                todo.extend(kids.iter::<Dict<'_>>());
+            }
+        }
+        None
     }
 
     /// Page [page] (0-based) turned [turn] quarter turns clockwise and scaled to [width] × [height]

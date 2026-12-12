@@ -116,6 +116,9 @@ struct Shown {
     /// The text of the PDF's pages, for searching: read on a thread the first time it is needed.
     pdf_text: Option<Arc<Vec<crate::search::PageText>>>,
     pdf_text_rx: Option<Receiver<Vec<crate::search::PageText>>>,
+    /// The PDF's links, page by page (INTENTIONS 127), read on a thread when the note is shown.
+    pdf_links: Option<Arc<Vec<Vec<crate::pdf::PdfLink>>>>,
+    pdf_links_rx: Option<Receiver<Vec<Vec<crate::pdf::PdfLink>>>>,
     /// The note's flow (its rich text) laid out on its pages, and what it was laid out from.
     flow: Option<Arc<crate::flowlayout::FlowFrame>>,
     flow_text: Option<Arc<crate::flow::TextFlow>>,
@@ -190,6 +193,8 @@ impl Shown {
             layers_dirty: HashMap::new(),
             pdf_text: None,
             pdf_text_rx: None,
+            pdf_links: None,
+            pdf_links_rx: None,
             flow: None,
             flow_text: None,
             flow_key: None,
@@ -226,6 +231,8 @@ impl Shown {
                 self.pdf_key = key;
                 self.pdf_text = None;
                 self.pdf_text_rx = None;
+                self.pdf_links = None;
+                self.pdf_links_rx = None;
             }
         } else {
             let mut ink = (*self.ink).clone();
@@ -1631,6 +1638,33 @@ fn read_pdf_text(shown: &mut Shown, ctx: &egui::Context) {
         ctx.request_repaint();
     });
     shown.pdf_text_rx = Some(rx);
+}
+
+/// Start reading the links of [shown]'s PDF on a thread, unless they are read or being read;
+/// take them in once they are.
+fn read_pdf_links(shown: &mut Shown, ctx: &egui::Context) {
+    if let Some(rx) = &shown.pdf_links_rx {
+        if let Ok(l) = rx.try_recv() {
+            shown.pdf_links = Some(Arc::new(l));
+            shown.pdf_links_rx = None;
+        }
+        return;
+    }
+    if shown.pdf_links.is_some() {
+        return;
+    }
+    let Some(bytes) = shown.note.pdf.clone() else { return };
+    let (tx, rx) = channel();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let links = match crate::pdf::PdfDoc::open(bytes.to_vec()) {
+            Ok(d) => (0..d.page_count()).map(|i| d.page_links(i)).collect(),
+            Err(_) => vec![],
+        };
+        let _ = tx.send(links);
+        ctx.request_repaint();
+    });
+    shown.pdf_links_rx = Some(rx);
 }
 
 fn first_with_notes(f: &Folder) -> Option<&Folder> {
@@ -3343,6 +3377,9 @@ impl App {
                     }
                 }
             }
+            if let Some(shown) = self.open.as_mut() {
+                read_pdf_links(shown, ui.ctx());
+            }
             let Some(shown) = self.open.as_ref() else { return };
             let ppp = ui.ctx().pixels_per_point();
             let (header, margin, gap) = (96.0 * z, 40.0 * z, PAGE_GAP * z);
@@ -3351,6 +3388,8 @@ impl App {
             let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
             let area = resp.rect;
             self.canvas_rect = area;
+            // A link under the pointer, followed with a click (Hand) or Ctrl+click (INTENTIONS 127).
+            let over_link = ui.ctx().pointer_hover_pos().filter(|p| area.contains(*p)).filter(|_| self.tool == Tool::Hand || ui.input(|i| i.modifiers.command)).and_then(|p| self.link_at(p)).is_some();
             // A new upright note: zoomed in until its page fills the width (INTENTIONS 120).
             if self.fit_new.is_some() && area.width() > 0.0 && (self.fit_new.as_ref() == Some(&shown.path) || std::fs::canonicalize(&shown.path).ok() == self.fit_new) {
                 self.fit_new = None;
@@ -3489,6 +3528,8 @@ impl App {
                     let d = resp.drag_delta();
                     view.drag([d.x, d.y], now);
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                } else if over_link && resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 } else if let Some(c) = edit_cursor {
                     ui.ctx().set_cursor_icon(c);
                 } else if resp.hovered() {
@@ -4312,6 +4353,42 @@ fn union(boxes: impl Iterator<Item = [f64; 4]>) -> Option<[f64; 4]> {
 impl App {
     /// The page under screen point [pos], and the point in its content px. Points beside a page
     /// belong to the nearest one.
+    /// The PDF link at screen point [at], if any.
+    fn link_at(&self, at: Pos2) -> Option<crate::pdf::LinkTarget> {
+        let (page, c) = self.page_at(at)?;
+        let shown = self.open.as_ref()?;
+        let p = shown.note.pages.get(page)?;
+        let links = shown.pdf_links.as_ref()?.get(p.pdf_page?)?;
+        links.iter().find_map(|l| {
+            let r = crate::search::pdf_box_on_page(l.rect, p.pdf_turn, p.source_size(), &p.rooms);
+            (c[0] >= r[0] && c[0] <= r[2] && c[1] >= r[1] && c[1] <= r[3]).then(|| l.target.clone())
+        })
+    }
+
+    /// Follow a PDF link: a web address opens in the browser, which comes to the front; a page of
+    /// the PDF scrolls into view, its top at the window's top, at the same zoom.
+    fn follow_link(&mut self, t: crate::pdf::LinkTarget) {
+        match t {
+            crate::pdf::LinkTarget::Web(url) => {
+                self.count("pdf_link_web", false);
+                match crate::platform::open_url(&url) {
+                    Ok(_) => self.status = format!("Opened {url}"),
+                    Err(e) => self.status = format!("Cannot open {url}: {e}"),
+                }
+            }
+            crate::pdf::LinkTarget::Page(pp) => {
+                self.count("pdf_link_page", false);
+                let Some(i) = self.open.as_ref().and_then(|s| s.note.pages.iter().position(|p| p.pdf_page == Some(pp))) else { return };
+                if let Some(l) = self.page_layout() {
+                    let a = self.canvas_rect;
+                    let (z, [x, _]) = self.view.rest();
+                    let y = (l.pages[i][1] * z - crate::pagefit::PAD).clamp(0.0, (l.content[1] * z - a.height()).max(0.0));
+                    self.view.fly_to(z, [x, y]);
+                }
+            }
+        }
+    }
+
     fn page_at(&self, pos: Pos2) -> Option<(usize, [f64; 2])> {
         let s = self.scale;
         let (i, r) = self.layout.iter().enumerate().min_by(|(_, a), (_, b)| {
@@ -5694,6 +5771,12 @@ impl App {
     /// A click: select what is under it (the hand and the lasso), or write there (the text tool,
     /// or a double click on a text box).
     fn click(&mut self, at: Pos2, clicks: u8) {
+        if clicks == 1 && (self.tool == Tool::Hand || self.click_ctrl) {
+            if let Some(t) = self.link_at(at) {
+                self.follow_link(t);
+                return;
+            }
+        }
         let double = clicks >= 2;
         let typing_before = self.typing.is_some();
         self.commit_typing();

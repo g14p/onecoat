@@ -206,10 +206,24 @@ fn default_browser_id() -> Option<String> {
 /// way. (macOS: `open -b <bundle id of the default browser>`; Windows: the `http` handler's
 /// command from `HKCU\…\UrlAssociations\http\UserChoice`.)
 pub fn open_in_browser(path: &Path) -> Result<String, String> {
+    browse(&file_url(path))
+}
+
+/// Open the web address [url] (http, https or mailto only) in the default web browser, which
+/// comes to the front with it: a link in a PDF (INTENTIONS 127). Its name is returned.
+pub fn open_url(url: &str) -> Result<String, String> {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")) || url.chars().any(char::is_control) {
+        return Err(format!("not a web address: {url}"));
+    }
+    browse(url)
+}
+
+fn browse(url: &str) -> Result<String, String> {
     let id = default_browser_id().ok_or("no default web browser is set")?;
     let entry_path = desktop_file(&id, &data_dirs()).ok_or_else(|| format!("the default browser {id} has no desktop entry"))?;
     let entry = std::fs::read_to_string(&entry_path).map_err(|e| format!("{}: {e}", entry_path.display()))?;
-    let argv = browser_argv(&entry, &file_url(path)).ok_or_else(|| format!("{} says no command to start", entry_path.display()))?;
+    let argv = browser_argv(&entry, url).ok_or_else(|| format!("{} says no command to start", entry_path.display()))?;
     let mut child = Command::new(&argv[0]).args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("{}: {e}", argv[0]))?;
     // Waited for on a thread, so a browser that hands the file to its running window and quits
     // leaves no zombie behind.
