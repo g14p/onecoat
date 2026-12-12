@@ -4,6 +4,16 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.40.0
+- A note opens on the page where you left it; it is kept in the note as the bookmark "Most Recent View", the page of your last stroke as "Most Recent Edit" (Settings, Notes).
+  de: Eine Notiz öffnet sich auf der Seite, auf der du sie verlassen hast; das steht als Lesezeichen „Most Recent View" in der Notiz, die Seite deines letzten Strichs als „Most Recent Edit" (Einstellungen, Notizen).
+- "Show bookmarks" shows them as stick-on page markers on the first page and smaller between pages: the eye, the pen, your own ones, and + to make one. They bend when you point at them; the small v folds them.
+  de: „Lesezeichen zeigen" zeigt sie als Klebe-Lesezeichen auf der ersten Seite und kleiner zwischen den Seiten: das Auge, den Stift, deine eigenen und + für ein neues. Sie biegen sich unter dem Mauszeiger; das kleine v klappt sie ein.
+- Links in an imported PDF can be clicked: web addresses open in the browser, links inside the PDF go to their page.
+  de: Links in einem importierten PDF sind klickbar: Webadressen öffnen sich im Browser, Links im PDF springen zu ihrer Seite.
+- Ctrl+Shift+Plus, or the button next to "100 %", makes the page fill the width of the pane.
+  de: Strg+Umschalt+Plus oder der Knopf neben „100 %" lässt die Seite die Breite des Bereichs füllen.
+
 ## 0.39.0
 - Enter on a full page first removes blank lines below the caret on that page, so the pages after stay as they are (Settings, Typing, to turn off).
   de: Enter auf einer vollen Seite entfernt zuerst leere Zeilen unter dem Cursor auf dieser Seite, damit die folgenden Seiten bleiben, wie sie sind (abschaltbar unter Einstellungen, Tippen).
