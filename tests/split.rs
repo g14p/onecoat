@@ -68,3 +68,24 @@ fn every_command_has_names_and_its_colon_form() {
         assert_eq!(parse(&format!(":{}", c.ex())), Some(c));
     }
 }
+
+#[test]
+fn moving_the_mouse_onto_the_other_note_gives_it_the_keys() {
+    // Owner: "in split view alone moving the mouse should let initiate a focus switch".
+    use onecoat_viewer::split::hover_switch;
+    let (left, right) = ([0.0f32, 500.0], [504.0f32, 1000.0]);
+    let s = Split::new(); // the left has the keys
+    // The pointer moved over the right note, nothing held: the keys go there.
+    assert_eq!(hover_switch(&s, Some(700.0), true, false, left, right), Some(Step::Right));
+    // Over the note that has them, or not moved, or a button held (a stroke, a drag), or not
+    // over a note (toolbar, the gap between): nothing.
+    assert_eq!(hover_switch(&s, Some(200.0), true, false, left, right), None);
+    assert_eq!(hover_switch(&s, Some(700.0), false, false, left, right), None);
+    assert_eq!(hover_switch(&s, Some(700.0), true, true, left, right), None);
+    assert_eq!(hover_switch(&s, Some(502.0), true, false, left, right), None);
+    assert_eq!(hover_switch(&s, None, true, false, left, right), None);
+    // And back.
+    let mut s = Split::new();
+    s.step(Step::Right);
+    assert_eq!(hover_switch(&s, Some(100.0), true, false, left, right), Some(Step::Left));
+}

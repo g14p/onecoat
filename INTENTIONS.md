@@ -2664,3 +2664,13 @@ already use them), then, under the heading "Pen colours", every colour of the pe
 with its swatch. `draw::text_colors`, `draw::text_highlights`, tested. The highlighter tool's own
 palette is unchanged.
 
+## 133. With two notes side by side, the keys follow the mouse (Dec 12)
+
+**Request** (owner): "in split view alone moving the mouse should let initiate a focus switch"
+
+**Change:** with two notes side by side, moving the mouse onto the other note gives it the keys
+(the purple frame moves), without a click. Not while a mouse button is held (a stroke or a drag
+stays with the note it began on), not while a menu or dialog is open, and not over the gap
+between the notes or over anything drawn on top. Ctrl+W h / l and a click still work.
+`split::hover_switch`, tested; checked live in the debug build.
+

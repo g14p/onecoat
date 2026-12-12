@@ -4,6 +4,22 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.41.0
+- The pen's speed settings as in xnotes: thinning, smoothing, top speed and width, in the pen's menu (C) and in Settings, with a sample line; kept in settings.json and written into each stroke as xnotes does.
+  de: Die Geschwindigkeits-Einstellungen des Stifts wie in xnotes: Ausdünnen, Glättung, Höchsttempo und Stärke, im Stiftmenü (C) und in den Einstellungen, mit einer Probelinie; gespeichert in settings.json und in jeden Strich geschrieben wie bei xnotes.
+- Every pen colour is also a text colour and a highlight in the text's right-click menu.
+  de: Jede Stiftfarbe ist auch Textfarbe und Hervorhebung im Rechtsklickmenü des Texts.
+- Ctrl+B A makes a page marker for the page in view, also with two notes side by side; + in every gap between pages makes one for the page below; right-click removes your own markers there too.
+  de: Strg+B A legt ein Seitenlesezeichen für die gezeigte Seite an, auch bei zwei Notizen nebeneinander; + in jeder Lücke zwischen Seiten legt eines für die Seite darunter an; Rechtsklick entfernt eigene Lesezeichen auch dort.
+- The page markers stop at the middle of the page, so they no longer cover the title; a tap that slides a little still works on them and on the fold arrow.
+  de: Die Seitenlesezeichen enden in der Mitte der Seite und verdecken den Titel nicht mehr; ein Tippen, das ein wenig rutscht, wirkt auf sie und auf den Einklapp-Pfeil.
+- "Most Recent Edit" now follows every change, not only strokes.
+  de: „Most Recent Edit" folgt jetzt jeder Änderung, nicht nur Strichen.
+- A pasted picture switches to the Hand tool, so you can drag it into place.
+  de: Ein eingefügtes Bild schaltet zur Hand, damit du es gleich an seinen Platz ziehen kannst.
+- With two notes side by side, moving the mouse onto the other note gives it the keys.
+  de: Bei zwei Notizen nebeneinander bekommt die andere Notiz die Tasten, sobald die Maus auf sie fährt.
+
 ## 0.40.0
 - A note opens on the page where you left it; it is kept in the note as the bookmark "Most Recent View", the page of your last stroke as "Most Recent Edit" (Settings, Notes).
   de: Eine Notiz öffnet sich auf der Seite, auf der du sie verlassen hast; das steht als Lesezeichen „Most Recent View" in der Notiz, die Seite deines letzten Strichs als „Most Recent Edit" (Einstellungen, Notizen).

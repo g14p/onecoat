@@ -267,7 +267,8 @@ folders never go into folders), and `ciw` renames (F2 also without vim keys).
 **Two notes side by side.** In the notes pane `v` (or right-click a note → Split vertical left)
 opens a note on the left beside the one shown; `v` on the note just reached with `j`/`k` puts
 the note shown before it on the right. The folder and notes panes hide; Ctrl+W h / l move the
-keys between the two notes (purple frame), and a click on the other one does too.
+keys between the two notes (purple frame), and a click on the other one does too, and so does
+simply moving the mouse onto it (not while a button is held).
 `s` on a note marks it for the split (first right, then left, again unmarks; the row shows a
 small split icon), also in another folder; `v` then opens the two. Shift+J / Shift+K page the
 other note while the keys stay. `ms` picks a note; Shift+J / K pick on below / above.

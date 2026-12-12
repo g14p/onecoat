@@ -56,3 +56,21 @@ impl Split {
         moved
     }
 }
+
+/// Focus follows the mouse (owner): the step that gives the keys to the note the pointer moved
+/// onto, at [x] (None: not over the window), when it [moved] this frame with no button [held] (a
+/// stroke or a drag stays where it began). [left] and [right] are the two notes' x spans.
+pub fn hover_switch(s: &Split, x: Option<f32>, moved: bool, held: bool, left: [f32; 2], right: [f32; 2]) -> Option<Step> {
+    let x = x?;
+    if !moved || held {
+        return None;
+    }
+    let over = if (left[0]..=left[1]).contains(&x) {
+        Side::Left
+    } else if (right[0]..=right[1]).contains(&x) {
+        Side::Right
+    } else {
+        return None;
+    };
+    (over != s.active()).then_some(if over == Side::Left { Step::Left } else { Step::Right })
+}

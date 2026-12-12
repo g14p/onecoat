@@ -181,6 +181,17 @@ impl App {
             let to = if active == Side::Left { Step::Right } else { Step::Left };
             self.split_step(to);
             ui.ctx().request_repaint();
+            return;
+        }
+        // Moving the mouse onto the other note gives it the keys (owner), unless a menu or a
+        // dialog is open or the pointer is over something else drawn on top.
+        let (pos, moved, held) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.is_moving(), i.pointer.any_down()));
+        let over_notes = pos.is_some_and(|p| full.contains(p) && ui.ctx().layer_id_at(p) == Some(ui.layer_id())) && !egui::Popup::is_any_open(ui.ctx());
+        let step = self.split.as_ref().and_then(|(s, _)| crate::split::hover_switch(s, pos.filter(|_| over_notes).map(|p| p.x), moved, held, [left.min.x, left.max.x], [right.min.x, right.max.x]));
+        if let Some(to) = step {
+            self.split_step(to);
+            self.count("split_hover_focus", true);
+            ui.ctx().request_repaint();
         }
     }
 

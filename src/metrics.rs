@@ -153,6 +153,7 @@ const OTHER_EVENTS: &[(&str, &str, &str)] = &[
     ("split_open", "Open a note beside (v)", "Notiz daneben öffnen (v)"),
     ("split_mark", "Mark a note for the split view (s)", "Notiz für die geteilte Ansicht markieren (s)"),
     ("split_page_other", "Page the other note (Shift+J/K)", "In der anderen Notiz blättern (Umschalt+J/K)"),
+    ("split_hover_focus", "Give the other note the keys by moving the mouse onto it", "Der anderen Notiz die Tasten geben, indem die Maus auf sie fährt"),
     ("command_line", "Command line (:)", "Befehlszeile (:)"),
     ("command_close", "Close a pane (:q)", "Bereich schließen (:q)"),
     ("command_quit_all", "Quit (:qa)", "Beenden (:qa)"),
