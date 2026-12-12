@@ -348,7 +348,11 @@ The buttons and the search speak German when Settings → Language is Deutsch.
 Ctrl+, opens the settings, sorted by topic (saving and undo, moving around, tools and drawing,
 pages and pictures, typing and formatting, notes and folders, search, language and help,
 debug): under each topic its settings, then its keyboard shortcuts (click one, press the new
-keys; a key another action had moves over to it). The search field at the top finds any of
+keys; a key another action in the same mode had moves over to it). **Every shortcut can be
+changed**, also Ctrl+O, Ctrl+Q, the zoom keys, Space, Home/End, Delete, Escape, the lists' keys,
+Tab and Ctrl+U/K; a shortcut can be up to three presses one after the other (Ctrl+W H, C I W),
+recorded until you pause. Only typed commands stay as they are: Alt alone, `:q` and `:qa`,
+vim's counts and editing keys, and PageDown/PageUp and the arrows. The search field at the top finds any of
 them, in English or German, by name, topic or default keys. **Ctrl+P** (File → Search
 settings…) finds them from anywhere: type, pick with the arrows, Enter switches a setting on or
 off, or opens the settings window at it (a shortcut waits for its new keys right away). They

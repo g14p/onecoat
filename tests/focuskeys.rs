@@ -96,3 +96,23 @@ mod flow_keys {
         assert_eq!(flow_key(Key::A, M::NONE), None);
     }
 }
+
+#[test]
+fn the_texts_indent_and_line_delete_keys_can_be_changed() {
+    use eframe::egui::{Key, Modifiers as M};
+    use onecoat_viewer::flowtype::Key as K;
+    use onecoat_viewer::focuskeys::flow_key_in;
+    use onecoat_viewer::settings::{Action, Binding, Settings};
+    let mut s = Settings::default();
+    assert_eq!(flow_key_in(Key::Tab, M::NONE, &s), Some(K::Indent));
+    assert_eq!(flow_key_in(Key::Tab, M::SHIFT, &s), Some(K::Outdent));
+    assert_eq!(flow_key_in(Key::U, M::COMMAND, &s), Some(K::LineBackspace));
+    assert_eq!(flow_key_in(Key::K, M::COMMAND, &s), Some(K::LineDelete));
+    s.set_binding(Action::DeleteToLineEnd, Binding::parse("Ctrl+Alt+K").unwrap());
+    s.set_binding(Action::Indent, Binding::parse("Ctrl+M").unwrap());
+    assert_eq!(flow_key_in(Key::K, M::COMMAND, &s), None, "the old key is free");
+    assert_eq!(flow_key_in(Key::K, M::COMMAND | M::ALT, &s), Some(K::LineDelete));
+    assert_eq!(flow_key_in(Key::M, M::COMMAND, &s), Some(K::Indent));
+    assert_eq!(flow_key_in(Key::Tab, M::NONE, &s), None);
+    assert_eq!(flow_key_in(Key::Enter, M::NONE, &s), Some(K::Enter), "the rest as before");
+}

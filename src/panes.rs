@@ -3,7 +3,7 @@
 //! window keys between them (INTENTIONS 85): Ctrl+W h one to the left, Ctrl+W l one to the
 //! right. Only with "Vim keys on the page" on, and not while typing.
 
-use eframe::egui::{Key, Modifiers};
+use crate::settings::Action;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
@@ -27,65 +27,6 @@ impl Pane {
             (Pane::Folders, Step::Right) => Pane::Notes,
             (Pane::Notes, Step::Right) | (Pane::Content, Step::Right) => Pane::Content,
         }
-    }
-}
-
-/// Ctrl+W, then the key that says where to.
-#[derive(Debug, Default)]
-pub struct Chord {
-    armed: bool,
-}
-
-impl Chord {
-    /// Whether Ctrl+W was pressed and the next key is awaited.
-    pub fn armed(&self) -> bool {
-        self.armed
-    }
-
-    /// A key pressed: whether it belongs to the chord (and is not the page's), and the step it
-    /// asks for. After Ctrl+W any key ends the chord; only h and l move.
-    pub fn feed(&mut self, key: Key, m: Modifiers) -> (bool, Option<Step>) {
-        if self.armed {
-            self.armed = false;
-            let step = match key {
-                Key::H => Some(Step::Left),
-                Key::L => Some(Step::Right),
-                _ => None,
-            };
-            return (true, step);
-        }
-        if key == Key::W && m.command && !m.alt && !m.shift {
-            self.armed = true;
-            return (true, None);
-        }
-        (false, None)
-    }
-}
-
-/// Ctrl+B, then A: a new page marker for the page in view ("Bookmarks Add", owner).
-#[derive(Debug, Default)]
-pub struct BookmarkChord {
-    armed: bool,
-}
-
-impl BookmarkChord {
-    /// Whether Ctrl+B was pressed and the next key is awaited.
-    pub fn armed(&self) -> bool {
-        self.armed
-    }
-
-    /// A key pressed: whether it belongs to the chord, and whether it asks for a new marker.
-    /// After Ctrl+B any key ends the chord; only A (with Ctrl held or not) adds.
-    pub fn feed(&mut self, key: Key, m: Modifiers) -> (bool, bool) {
-        if self.armed {
-            self.armed = false;
-            return (true, key == Key::A && !m.alt && !m.shift);
-        }
-        if key == Key::B && m.command && !m.alt && !m.shift {
-            self.armed = true;
-            return (true, false);
-        }
-        (false, false)
     }
 }
 
@@ -113,80 +54,46 @@ pub enum ListCmd {
     SelectUp,
 }
 
-/// The keys of the folder and notes lists: the arrows and F2 always; with vim's page keys also
-/// j k (down, up), h l (out, in), ciw (rename), v (open beside), ms (pick), s (mark for the
-/// split view) and Shift+J / Shift+K (pick below / above).
-#[derive(Debug, Default)]
-pub struct ListKeys {
-    typed: String,
+/// The shortcuts that work in [pane] before the page or the lists see the keys (owner: "make
+/// all shortcuts of onecoat variable"): Ctrl+B A with a note open, Ctrl+W H / L, and in a list
+/// its own keys (a new note, the split view and picking only in the notes list, INTENTIONS 93).
+/// [flow_owns]: typing in the text has the keys (Ctrl+B is bold there).
+pub fn live_actions(pane: Pane, note_open: bool, flow_owns: bool) -> Vec<Action> {
+    let mut out = vec![];
+    if pane != Pane::Content || !flow_owns {
+        if note_open {
+            out.push(Action::BookmarkAdd);
+        }
+        out.extend([Action::PaneLeft, Action::PaneRight]);
+    }
+    if pane != Pane::Content {
+        out.extend([Action::ListDown, Action::ListUp, Action::ListOut, Action::ListIn, Action::ListRename, Action::ListRenameVim]);
+        if pane == Pane::Notes {
+            out.extend([Action::ListNew, Action::ListSplit, Action::ListMarkSplit, Action::ListMarkSelect, Action::ListSelectDown, Action::ListSelectUp]);
+        }
+    }
+    out
 }
 
-impl ListKeys {
-    /// A character typed in a list: "%" asks for a new note (as in vim's file lists).
-    pub fn feed_text(&mut self, s: &str) -> Option<ListCmd> {
-        (s == "%").then(|| {
-            self.typed.clear();
-            ListCmd::New
-        })
-    }
+/// What a list's shortcut asks of the list.
+pub fn list_cmd(a: Action) -> Option<ListCmd> {
+    Some(match a {
+        Action::ListDown => ListCmd::Down,
+        Action::ListUp => ListCmd::Up,
+        Action::ListOut => ListCmd::Out,
+        Action::ListIn => ListCmd::In,
+        Action::ListRename | Action::ListRenameVim => ListCmd::Rename,
+        Action::ListNew => ListCmd::New,
+        Action::ListSplit => ListCmd::Split,
+        Action::ListMarkSplit => ListCmd::MarkSplit,
+        Action::ListMarkSelect => ListCmd::MarkSelect,
+        Action::ListSelectDown => ListCmd::SelectDown,
+        Action::ListSelectUp => ListCmd::SelectUp,
+        _ => return None,
+    })
+}
 
-    /// A key pressed in a list: whether the list takes it, and what it asks for.
-    pub fn feed(&mut self, key: Key, m: Modifiers, vim: bool) -> (bool, Option<ListCmd>) {
-        if m.command || m.alt || m.ctrl {
-            self.typed.clear();
-            return (false, None);
-        }
-        match key {
-            Key::A if !m.shift => {
-                self.typed.clear();
-                return (true, Some(ListCmd::New));
-            }
-            Key::ArrowDown if !m.shift => return (true, Some(ListCmd::Down)),
-            Key::ArrowUp if !m.shift => return (true, Some(ListCmd::Up)),
-            Key::F2 => {
-                self.typed.clear();
-                return (true, Some(ListCmd::Rename));
-            }
-            _ => {}
-        }
-        if vim && m.shift && matches!(key, Key::J | Key::K) {
-            self.typed.clear();
-            return (true, Some(if key == Key::J { ListCmd::SelectDown } else { ListCmd::SelectUp }));
-        }
-        if !vim || m.shift {
-            self.typed.clear();
-            return (false, None);
-        }
-        // "ms".
-        if self.typed == "m" {
-            self.typed.clear();
-            return (true, (key == Key::S).then_some(ListCmd::MarkSelect));
-        }
-        // Inside "ciw".
-        let next = match key {
-            Key::M if self.typed.is_empty() => Some("m"),
-            Key::C if self.typed.is_empty() => Some("c"),
-            Key::I if self.typed == "c" => Some("ci"),
-            Key::W if self.typed == "ci" => Some("ciw"),
-            _ => None,
-        };
-        if let Some(n) = next {
-            if n == "ciw" {
-                self.typed.clear();
-                return (true, Some(ListCmd::Rename));
-            }
-            self.typed = n.to_string();
-            return (true, None);
-        }
-        self.typed.clear();
-        match key {
-            Key::J => (true, Some(ListCmd::Down)),
-            Key::K => (true, Some(ListCmd::Up)),
-            Key::H => (true, Some(ListCmd::Out)),
-            Key::L => (true, Some(ListCmd::In)),
-            Key::V => (true, Some(ListCmd::Split)),
-            Key::S => (true, Some(ListCmd::MarkSplit)),
-            _ => (false, None),
-        }
-    }
+/// A character typed in the notes list: "%" asks for a new note too (as in vim's file lists).
+pub fn is_new_note_text(s: &str) -> bool {
+    s == "%"
 }

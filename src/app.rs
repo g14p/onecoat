@@ -326,12 +326,10 @@ pub struct App {
     note_drag: Option<usize>,
     /// The folder list has the keyboard (INTENTIONS 85).
     folder_focus: bool,
-    /// Ctrl+W, waiting for h or l.
-    pane_chord: crate::panes::Chord,
-    /// Ctrl+B, waiting for A (a new page marker).
-    marker_chord: crate::panes::BookmarkChord,
-    /// The lists' keys (j k h l ciw F2).
-    list_vim: crate::panes::ListKeys,
+    /// Shortcuts of several presses under way (Ctrl+W H, Ctrl+B A, C I W), [crate::keyseq].
+    key_seq: crate::keyseq::Sequencer,
+    /// A new shortcut being pressed in the settings.
+    recorder: crate::keyseq::Recorder,
     /// What those asked of the notes list, done in [App::list_keys].
     list_cmds: Vec<crate::panes::ListCmd>,
     /// The folder being dragged in the folder list.
@@ -756,9 +754,8 @@ impl App {
             display: if o.chosen { crate::noteorder::DisplayOrder::load(&o.root) } else { Default::default() },
             note_drag: None,
             folder_focus: false,
-            pane_chord: Default::default(),
-            marker_chord: Default::default(),
-            list_vim: Default::default(),
+            key_seq: Default::default(),
+            recorder: Default::default(),
             list_cmds: vec![],
             folder_drag: None,
             list_focus: false,
@@ -1804,10 +1801,11 @@ impl eframe::App for App {
                 }
             });
         }
-        // Ctrl+Shift+O first: Ctrl+O would match it too.
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::O)) {
+        // Ctrl+Shift+O and Ctrl+O (changeable).
+        let (open_note, open_vault) = (self.settings.binding(Action::OpenNote), self.settings.binding(Action::OpenVault));
+        if ctx.input_mut(|i| crate::keyseq::take(&mut i.events, &open_note)) {
             self.ask(true);
-        } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
+        } else if ctx.input_mut(|i| crate::keyseq::take(&mut i.events, &open_vault)) {
             self.ask(false);
         }
         // A folder or a note dropped onto the window opens; a picture goes onto the page.
@@ -1843,7 +1841,8 @@ impl eframe::App for App {
             self.select(ctx, p);
         }
         self.edit_keys(ctx);
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
+        let quit = self.settings.binding(Action::Quit);
+        if ctx.input_mut(|i| crate::keyseq::take(&mut i.events, &quit)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         // Manual saving: closing with unsaved edits asks first.
@@ -3014,20 +3013,20 @@ impl App {
         let mut split_pair: Option<(PathBuf, PathBuf)> = None;
         let mut indent: Option<bool> = None;
         if self.settings.subnotes {
-            self.tabs.retain(|e| match e {
-                egui::Event::Key { key: egui::Key::Tab, pressed, modifiers, .. } if !modifiers.command && !modifiers.alt => {
-                    if *pressed {
-                        indent = Some(!modifiers.shift);
-                    }
-                    false
+            let (ind, out) = (self.settings.binding(Action::ListIndent), self.settings.binding(Action::ListOutdent));
+            for (b, deeper) in [(out, false), (ind, true)] {
+                if crate::keyseq::take(&mut self.tabs, &b) || ctx.input_mut(|i| crate::keyseq::take(&mut i.events, &b)) {
+                    indent = Some(deeper);
                 }
-                _ => true,
-            });
+            }
+            // The release of a Tab taken above.
+            self.tabs.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Tab, pressed: false, .. }));
         }
         use egui::{Key, Modifiers as M};
         let mut steps: Vec<(isize, crate::notepick::How)> = Vec::new();
         let (mut all, mut delete, mut rename) = (false, false, false);
         let mut new_note = false;
+        let (all_b, delete_b) = (self.settings.binding(Action::ListAll), self.settings.binding(Action::ListDelete));
         let mut clip: Vec<egui::Event> = Vec::new();
         ctx.input_mut(|i| {
             // With Shift or Ctrl first: a key asked for without Shift also takes Shift+key.
@@ -3039,9 +3038,8 @@ impl App {
                     steps.push((-1, how));
                 }
             }
-            all = i.consume_key(M::COMMAND, Key::A);
-            delete = i.consume_key(M::NONE, Key::Delete);
-            rename = i.consume_key(M::NONE, Key::F2);
+            all = crate::keyseq::take(&mut i.events, &all_b);
+            delete = crate::keyseq::take(&mut i.events, &delete_b);
             // Copy, cut and paste are the list's, not the note's.
             i.events.retain(|e| {
                 let mine = matches!(e, egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_));
@@ -3051,7 +3049,7 @@ impl App {
                 !mine
             });
         });
-        // j k h l ciw F2 (crate::panes::ListKeys).
+        // The lists' shortcuts ([crate::panes::live_actions]).
         for c in cmds {
             match c {
                 crate::panes::ListCmd::Down => steps.push((1, crate::notepick::How::Only)),
@@ -3596,32 +3594,40 @@ impl App {
                     view.release(now);
                 }
                 let mid = [area.width() / 2.0, area.height() / 2.0];
+                // The view's keys (changeable); PageDown/PageUp, the arrows and Ctrl+Home/End stay.
+                let [screen_down, screen_up, note_start, note_end, zoom_in, zoom_out, zoom_reset, fit_width] =
+                    [Action::ScreenDown, Action::ScreenUp, Action::NoteStart, Action::NoteEnd, Action::ZoomIn, Action::ZoomOut, Action::ZoomReset, Action::FitWidth].map(|a| self.settings.binding(a));
+                let (zoom_in_default, fit_default) = (zoom_in == Action::ZoomIn.default_binding(), fit_width == Action::FitWidth.default_binding());
                 ui.input_mut(|i| {
                     if typing || passive {
                         return; // the keys are the text field's, or the other note's
                     }
                     use egui::{Key, Modifiers as M};
-                    if i.consume_key(M::NONE, Key::PageDown) || i.consume_key(M::NONE, Key::Space) { view.page(1.0) }
-                    if i.consume_key(M::NONE, Key::PageUp) || i.consume_key(M::SHIFT, Key::Space) { view.page(-1.0) }
+                    use crate::keyseq::take;
+                    if i.consume_key(M::NONE, Key::PageDown) || take(&mut i.events, &screen_down) { view.page(1.0) }
+                    if i.consume_key(M::NONE, Key::PageUp) || take(&mut i.events, &screen_up) { view.page(-1.0) }
                     if i.consume_key(M::NONE, Key::ArrowDown) { view.scroll_lines([0.0, 1.0]) }
                     if i.consume_key(M::NONE, Key::ArrowUp) { view.scroll_lines([0.0, -1.0]) }
                     if i.consume_key(M::NONE, Key::ArrowRight) { view.scroll_lines([1.0, 0.0]) }
                     if i.consume_key(M::NONE, Key::ArrowLeft) { view.scroll_lines([-1.0, 0.0]) }
-                    if i.consume_key(M::NONE, Key::Home) || i.consume_key(M::COMMAND, Key::Home) { view.to_start() }
-                    if i.consume_key(M::NONE, Key::End) || i.consume_key(M::COMMAND, Key::End) { view.to_end() }
+                    if take(&mut i.events, &note_start) || i.consume_key(M::COMMAND, Key::Home) { view.to_start() }
+                    if take(&mut i.events, &note_end) || i.consume_key(M::COMMAND, Key::End) { view.to_end() }
                     // Ctrl+Shift+Plus: the page in view fills the width (INTENTIONS 126). Before
                     // Ctrl+Plus, which also takes a Shift.
-                    let fit = i.events.iter().position(|e| matches!(e, egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } if crate::pagefit::fit_width_chord(*key, *physical_key, *modifiers)));
+                    // The default also on a German keyboard ([crate::pagefit::fit_width_chord]).
+                    let fit = i.events.iter().position(|e| matches!(e, egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } if fit_default && crate::pagefit::fit_width_chord(*key, *physical_key, *modifiers)));
                     if let Some(ix) = fit {
                         i.events.remove(ix);
+                    }
+                    if fit.is_some() || take(&mut i.events, &fit_width) {
                         if let Some(l) = &fit_layout {
                             let (z, o) = crate::pagefit::fit_width(l, view.rest(), [area.width(), area.height()]);
                             view.fly_to(z, o);
                         }
                     }
-                    if i.consume_key(M::COMMAND, Key::Plus) || i.consume_key(M::COMMAND, Key::Equals) { view.zoom_step(1, mid) }
-                    if i.consume_key(M::COMMAND, Key::Minus) { view.zoom_step(-1, mid) }
-                    if i.consume_key(M::COMMAND, Key::Num0) { view.zoom_reset(mid) }
+                    if take(&mut i.events, &zoom_in) || (zoom_in_default && i.consume_key(M::COMMAND, Key::Equals)) { view.zoom_step(1, mid) }
+                    if take(&mut i.events, &zoom_out) { view.zoom_step(-1, mid) }
+                    if take(&mut i.events, &zoom_reset) { view.zoom_reset(mid) }
                 });
                 if let Some(search) = self.search.as_mut().filter(|x| x.reveal) {
                     search.reveal = false;
@@ -5001,10 +5007,11 @@ impl App {
         use egui::{Key, Modifiers as M};
         // The other keys are shortcuts, see [App::shortcuts]; Ctrl+Shift+Z is a second Redo.
         let (mut redo, mut delete, mut escape) = (false, false, false);
+        let [redo_b, delete_b, escape_b] = [Action::RedoAlt, Action::DeleteSelection, Action::Deselect].map(|a| self.settings.binding(a));
         ctx.input_mut(|i| {
-            redo = i.consume_key(M::COMMAND | M::SHIFT, Key::Z);
-            delete = i.consume_key(M::NONE, Key::Delete) || i.consume_key(M::NONE, Key::Backspace);
-            escape = i.consume_key(M::NONE, Key::Escape);
+            redo = crate::keyseq::take(&mut i.events, &redo_b);
+            delete = crate::keyseq::take(&mut i.events, &delete_b) || i.consume_key(M::NONE, Key::Backspace);
+            escape = crate::keyseq::take(&mut i.events, &escape_b);
         });
         if redo {
             self.undo_redo(false);
@@ -6392,13 +6399,28 @@ impl App {
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let presses: Vec<(egui::Key, egui::Modifiers)> =
             ctx.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)), _ => None }).collect());
-        // The settings window waits for a new shortcut: the next key is it.
+        // The settings window waits for a new shortcut: the next keys are it, one to three
+        // presses ended by a short pause ([crate::keyseq::Recorder]).
         if let Some(a) = self.rebinding {
-            // Ctrl, Alt or Shift on the way to a combination is not the key yet.
-            if let Some(&(k, m)) = presses.iter().find(|(k, _)| !crate::settings::is_modifier(*k)) {
-                self.rebinding = None;
-                if k != egui::Key::Escape {
-                    let b = crate::settings::Binding::from_press(k, m);
+            use crate::keyseq::Recorded;
+            let now = self.tap_clock.elapsed().as_secs_f64() * 1000.0;
+            let mut out = presses.iter().map(|&(k, m)| self.recorder.feed(k, m, now)).find(|r| *r != Recorded::Going).unwrap_or(Recorded::Going);
+            if out == Recorded::Going {
+                out = self.recorder.tick(now);
+            }
+            match out {
+                Recorded::Going => {
+                    if let Some(d) = self.recorder.deadline() {
+                        ctx.request_repaint_after(std::time::Duration::from_secs_f64(((d - now) / 1000.0).max(0.0) + 0.01));
+                    }
+                }
+                Recorded::Cancelled => {
+                    self.rebinding = None;
+                    self.recorder = Default::default();
+                }
+                Recorded::Done(b) => {
+                    self.rebinding = None;
+                    self.recorder = Default::default();
                     if let Some(o) = self.settings.set_binding(a, b) {
                         self.status = format!("{} was on {}; it has {}'s old shortcut now ({})", o.label(), b.label(), a.label(), self.settings.binding(o).label());
                     }
@@ -7317,6 +7339,7 @@ impl App {
         // Undo and redo vim asked for (`u`, Ctrl+R), run once the keys are through.
         let mut vim_undo: Vec<(bool, usize)> = vec![];
         let smart_overflow = self.settings.smart_overflow;
+        let settings = self.settings.clone();
         let note = self.open.as_ref().map(|s| &s.note);
         let Some(t) = self.flow_typing.as_mut() else { return };
         t.rules.format_whole_part = whole_part;
@@ -7362,7 +7385,7 @@ impl App {
                 }
                 egui::Event::Key { key, pressed, modifiers, .. } => {
                     let cmd = modifiers.command;
-                    let k = crate::focuskeys::flow_key(*key, *modifiers);
+                    let k = crate::focuskeys::flow_key_in(*key, *modifiers, &settings);
                     if !*pressed {
                         used[n] = !cmd;
                         continue;

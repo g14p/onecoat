@@ -21,12 +21,69 @@ fn the_default_shortcuts_are_the_agreed_ones() {
     assert_eq!([b(Action::Pen), b(Action::Pencil), b(Action::Highlighter)], ["P", "Shift+P", "Shift+H"]);
     assert_eq!(b(Action::Eraser), "E");
     assert_eq!(b(Action::Colors), "C", "the colour palette (INTENTIONS 91)");
-    // No two actions share a key.
-    let all: Vec<String> = Action::ALL.iter().map(|a| b(*a)).collect();
-    let mut dedup = all.clone();
-    dedup.sort();
-    dedup.dedup();
-    assert_eq!(all.len(), dedup.len());
+    // No two actions that can work at the same time share a key (J scrolls on the page and
+    // moves down a list: the two never meet).
+    for x in Action::ALL {
+        for y in Action::ALL {
+            if x != y && x.meets(y) {
+                assert_ne!(s.binding(x), s.binding(y), "{x:?} and {y:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_shortcut_can_be_changed() {
+    // Owner: "please after fixing that, also make all shortcuts of onecoat variable in the settings".
+    let s = Settings::default();
+    let b = |a| s.binding(a).label();
+    assert_eq!([b(Action::OpenVault), b(Action::OpenNote), b(Action::Quit), b(Action::RedoAlt)], ["Ctrl+O", "Ctrl+Shift+O", "Ctrl+Q", "Ctrl+Shift+Z"]);
+    assert_eq!([b(Action::PaneLeft), b(Action::PaneRight), b(Action::BookmarkAdd), b(Action::CommandLine)], ["Ctrl+W H", "Ctrl+W L", "Ctrl+B A", ":"]);
+    assert_eq!([b(Action::ScreenDown), b(Action::ScreenUp), b(Action::NoteStart), b(Action::NoteEnd)], ["Space", "Shift+Space", "Home", "End"]);
+    assert_eq!([b(Action::ZoomIn), b(Action::ZoomOut), b(Action::ZoomReset), b(Action::FitWidth)], ["Ctrl++", "Ctrl+−", "Ctrl+0", "Ctrl+Shift++"]);
+    assert_eq!([b(Action::DeleteSelection), b(Action::Deselect), b(Action::OtherPageDown), b(Action::OtherPageUp)], ["Delete", "Escape", "Shift+J", "Shift+K"]);
+    assert_eq!([b(Action::ListDown), b(Action::ListUp), b(Action::ListOut), b(Action::ListIn)], ["J", "K", "H", "L"]);
+    assert_eq!([b(Action::ListRename), b(Action::ListRenameVim), b(Action::ListNew), b(Action::ListAll), b(Action::ListDelete)], ["F2", "C I W", "A", "Ctrl+A", "Delete"]);
+    assert_eq!([b(Action::ListIndent), b(Action::ListOutdent), b(Action::ListSplit), b(Action::ListMarkSplit), b(Action::ListMarkSelect)], ["Tab", "Shift+Tab", "V", "S", "M S"]);
+    assert_eq!([b(Action::ListSelectDown), b(Action::ListSelectUp)], ["Shift+J", "Shift+K"]);
+    assert_eq!([b(Action::Indent), b(Action::Outdent), b(Action::DeleteToLineStart), b(Action::DeleteToLineEnd)], ["Tab", "Shift+Tab", "Ctrl+U", "Ctrl+K"]);
+    // Each is kept in settings.json and read back.
+    let mut c = Settings::default();
+    c.set_binding(Action::Quit, Binding::parse("Ctrl+Alt+Q").unwrap());
+    c.set_binding(Action::PaneLeft, Binding::parse("Ctrl+W Left").unwrap());
+    c.set_binding(Action::ListRenameVim, Binding::parse("R N").unwrap());
+    let back = Settings::from_json(&c.to_json());
+    assert_eq!(back.binding(Action::Quit).label(), "Ctrl+Alt+Q");
+    assert_eq!(back.binding(Action::PaneLeft).label(), "Ctrl+W Left");
+    assert_eq!(back.binding(Action::ListRenameVim).label(), "R N");
+}
+
+#[test]
+fn a_shortcut_can_be_a_sequence_of_up_to_three_presses() {
+    let b = Binding::parse("C I W").unwrap();
+    assert_eq!(b.presses().len(), 3);
+    assert_eq!(b.label(), "C I W");
+    let c = Binding::parse("Ctrl+W Shift+H").unwrap();
+    assert_eq!(c.presses().len(), 2);
+    assert!(c.presses()[0].ctrl && c.presses()[1].shift);
+    assert_eq!(c.label(), "Ctrl+W Shift+H");
+    assert!(Binding::parse("A B C D").is_none(), "at most three");
+    assert!(Binding::parse("Ctrl+W Nonsense").is_none());
+    // A sequence is never a single press.
+    assert!(!c.matches(Key::H, Modifiers::SHIFT));
+    assert!(Binding::from_presses(&c.presses()).unwrap() == c);
+}
+
+#[test]
+fn a_changed_shortcut_swaps_only_with_one_that_works_at_the_same_time() {
+    let mut s = Settings::default();
+    // L moves into a list on its own (ListIn), and scrolls right on the page: no swap there.
+    assert_eq!(s.set_binding(Action::ListDown, Binding::parse("L").unwrap()), Some(Action::ListIn), "same mode: they swap");
+    assert_eq!(s.binding(Action::ListIn).label(), "J");
+    assert_eq!(s.binding(Action::ScrollRight).label(), "L", "the page's L stays");
+    let mut t = Settings::default();
+    assert_eq!(t.set_binding(Action::ListNew, Binding::parse("V").unwrap()), Some(Action::ListSplit));
+    assert_eq!(t.binding(Action::Hand).label(), "V", "the page's V is another mode");
 }
 
 #[test]
@@ -129,7 +186,7 @@ fn formatting_shortcuts_take_the_part_of_the_line_by_default_and_the_choice_is_k
 
 #[test]
 fn f1_opens_the_help() {
-    assert_eq!(Settings::default().binding(Action::Help), Binding { key: Key::F1, ctrl: false, shift: false, alt: false });
+    assert_eq!(Settings::default().binding(Action::Help), Binding::parse("F1").unwrap());
 }
 
 #[test]
@@ -379,4 +436,12 @@ fn tap_draw_is_off_and_its_delays_are_kept_in_settings_json() {
     assert!(!back.tap_drag_draw);
     let wild = Settings::from_json(&serde_json::json!({"tap_arm_ms": 1e9, "tap_pause_ms": -5}));
     assert_eq!((wild.tap_arm_ms, wild.tap_pause_ms), (*TAP_DELAY_RANGE.end(), *TAP_DELAY_RANGE.start()));
+}
+
+#[test]
+fn arrow_keys_are_shown_by_name() {
+    // The window's font has no arrow glyphs (⏴ showed as a box).
+    assert_eq!(Binding::parse("Ctrl+W Left").unwrap().label(), "Ctrl+W Left");
+    assert_eq!(Binding::parse("Shift+Down").unwrap().label(), "Shift+Down");
+    assert_eq!(Binding::parse("Ctrl+W ⏴").unwrap(), Binding::parse("Ctrl+W Left").unwrap(), "the old way still reads");
 }

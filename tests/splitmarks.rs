@@ -1,5 +1,5 @@
 //! Marking notes for the split view with s in the notes pane (INTENTIONS 118).
-use onecoat_viewer::panes::{ListCmd, ListKeys};
+use onecoat_viewer::panes::ListCmd;
 use onecoat_viewer::split::Side;
 use onecoat_viewer::splitmarks::SplitMarks;
 use std::path::PathBuf;
@@ -62,13 +62,18 @@ fn unmarking_the_right_leaves_the_left_marked() {
 
 #[test]
 fn ms_s_and_shift_j_k_are_list_keys_with_vim() {
-    let mut l = ListKeys::default();
     use eframe::egui::{Key, Modifiers as M};
-    assert_eq!(l.feed(Key::M, M::NONE, true), (true, None));
-    assert_eq!(l.feed(Key::S, M::NONE, true), (true, Some(ListCmd::MarkSelect)));
-    assert_eq!(l.feed(Key::S, M::NONE, true), (true, Some(ListCmd::MarkSplit)));
-    assert_eq!(l.feed(Key::V, M::NONE, true), (true, Some(ListCmd::Split)), "v opens the split");
-    assert_eq!(l.feed(Key::J, M::SHIFT, true), (true, Some(ListCmd::SelectDown)));
-    assert_eq!(l.feed(Key::K, M::SHIFT, true), (true, Some(ListCmd::SelectUp)));
-    assert_eq!(l.feed(Key::M, M::NONE, false), (false, None), "without vim keys m is nothing");
+    use onecoat_viewer::keyseq::{Fed, Sequencer};
+    use onecoat_viewer::panes::{list_cmd, live_actions, Pane};
+    use onecoat_viewer::settings::Settings;
+    let run = |vim: bool, keys: &[(Key, M)]| {
+        let mut s = Settings::default();
+        s.vim_paging = vim;
+        let live = s.live(&live_actions(Pane::Notes, true, false));
+        let mut q = Sequencer::default();
+        keys.iter().map(|(k, m)| match q.feed(*k, *m, &live) { Fed::Fire(a) => list_cmd(a), _ => None }).collect::<Vec<_>>()
+    };
+    let got = run(true, &[(Key::M, M::NONE), (Key::S, M::NONE), (Key::S, M::NONE), (Key::V, M::NONE), (Key::J, M::SHIFT), (Key::K, M::SHIFT)]);
+    assert_eq!(got, [None, Some(ListCmd::MarkSelect), Some(ListCmd::MarkSplit), Some(ListCmd::Split), Some(ListCmd::SelectDown), Some(ListCmd::SelectUp)], "v opens the split");
+    assert_eq!(run(false, &[(Key::M, M::NONE), (Key::S, M::NONE)]), [None, None], "without vim keys m and s are nothing");
 }

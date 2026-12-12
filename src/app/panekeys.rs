@@ -47,44 +47,39 @@ impl App {
         if in_text || self.rebinding.is_some() {
             return;
         }
-        let vim = self.settings.vim_paging;
         let presses: Vec<(egui::Key, egui::Modifiers)> =
             ctx.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)), _ => None }).collect());
         let mut eaten: Vec<(egui::Key, egui::Modifiers)> = vec![];
         let mut steps: Vec<Step> = vec![];
         let mut cmds: Vec<ListCmd> = vec![];
         let mut add_marker = false;
+        // The shortcuts here (changeable, INTENTIONS 138): Ctrl+B A, Ctrl+W H / L and the lists'.
+        use crate::keyseq::Fed;
         for (k, m) in presses {
             let pane = self.pane();
-            // Ctrl+B A: a new page marker for the page in view, in any pane and beside a split
-            // (owner); in the text Ctrl+B stays bold.
-            if self.open.is_some() && (pane != Pane::Content || !flow_owns) {
-                let (mine, add) = self.marker_chord.feed(k, m);
-                if mine {
-                    eaten.push((k, m));
-                    add_marker |= add;
-                    continue;
-                }
+            let live = self.settings.live(&crate::panes::live_actions(pane, self.open.is_some(), flow_owns));
+            // The arrows always move in a list.
+            if pane != Pane::Content && !(m.shift || m.ctrl || m.command || m.alt) && matches!(k, egui::Key::ArrowDown | egui::Key::ArrowUp) && !self.key_seq.pending() {
+                eaten.push((k, m));
+                cmds.push(if k == egui::Key::ArrowDown { ListCmd::Down } else { ListCmd::Up });
+                continue;
             }
-            if vim && (pane != Pane::Content || !flow_owns) {
-                let (mine, step) = self.pane_chord.feed(k, m);
-                if mine {
+            match self.key_seq.feed(k, m, &live) {
+                Fed::Pass => {}
+                Fed::Wait | Fed::Swallowed => eaten.push((k, m)),
+                Fed::Fire(a) => {
                     eaten.push((k, m));
-                    steps.extend(step);
-                    continue;
-                }
-            }
-            if pane != Pane::Content {
-                let (mine, cmd) = self.list_vim.feed(k, m, vim);
-                // A new note only from the notes list (INTENTIONS 93).
-                if mine && !(pane == Pane::Folders && matches!(cmd, Some(ListCmd::New | ListCmd::Split | ListCmd::MarkSelect | ListCmd::MarkSplit | ListCmd::SelectDown | ListCmd::SelectUp))) {
-                    eaten.push((k, m));
-                    cmds.extend(cmd);
+                    match a {
+                        Action::BookmarkAdd => add_marker = true,
+                        Action::PaneLeft => steps.push(Step::Left),
+                        Action::PaneRight => steps.push(Step::Right),
+                        a => cmds.extend(crate::panes::list_cmd(a)),
+                    }
                 }
             }
         }
         // "%" comes as typed text (Shift and a digit on most keyboards): a new note too.
-        let percent = self.pane() == Pane::Notes && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if self.list_vim.feed_text(t).is_some())));
+        let percent = self.pane() == Pane::Notes && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if crate::panes::is_new_note_text(t))));
         if percent {
             cmds.push(ListCmd::New);
             ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == "%")));

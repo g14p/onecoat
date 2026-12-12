@@ -93,6 +93,7 @@ impl App {
                 self.open_settings(Some(item.label(self.de())));
                 if let Item::Shortcut(a) = item {
                     self.rebinding = Some(a);
+                    self.recorder = Default::default();
                 }
             }
         }
@@ -405,9 +406,10 @@ impl App {
                                     _ => continue,
                                 };
                                 super::helpui::mark(Item::Shortcut(a).key(), ui.label(if de { a.label_de() } else { a.label() })).on_hover_text(Item::Shortcut(a).help());
-                                let text = if self.rebinding == Some(a) { self.tr("Press the keys…", "Tasten drücken…").to_string() } else { self.settings.binding(a).label() };
+                                let text = if self.rebinding == Some(a) { format!("{} {}", self.tr("Press the keys…", "Tasten drücken…"), self.recorder.so_far()) } else { self.settings.binding(a).label() };
                                 if ui.selectable_label(self.rebinding == Some(a), text).clicked() {
                                     self.rebinding = if self.rebinding == Some(a) { None } else { Some(a) };
+                                    self.recorder = Default::default();
                                 }
                                 ui.end_row();
                             }
@@ -420,7 +422,7 @@ impl App {
                 }
                 ui.add_space(8.0);
                 if query.is_empty() {
-                    ui.label(egui::RichText::new(self.tr("Click a shortcut, then press the new keys (Esc: keep the old one). A key another action had moves over to it.", "Ein Kürzel anklicken, dann die neuen Tasten drücken (Esc: das alte behalten). Hatte eine andere Aktion die Tasten, bekommt sie das alte Kürzel.")).color(Color32::from_gray(90)));
+                    ui.label(egui::RichText::new(self.tr("Click a shortcut, then press the new keys: one to three presses one after the other (Ctrl+W H); a short pause ends them (Esc: keep the old one). A key another action in the same mode had moves over to it.", "Ein Kürzel anklicken, dann die neuen Tasten drücken: ein bis drei Tasten nacheinander (Strg+W H); eine kurze Pause beendet sie (Esc: das alte behalten). Hatte eine andere Aktion im selben Modus die Tasten, bekommt sie das alte Kürzel.")).color(Color32::from_gray(90)));
                     if ui.button(self.tr("Reset shortcuts", "Tastenkürzel zurücksetzen")).clicked() {
                         self.settings.reset_keys();
                         self.rebinding = None;

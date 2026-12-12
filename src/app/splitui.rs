@@ -135,7 +135,8 @@ impl App {
         if self.split.is_none() || self.pane() != Pane::Content || !matches!(self.key_mode(ctx), crate::modes::Mode::Navigation(Pane::Content)) {
             return;
         }
-        let (down, up) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::SHIFT, egui::Key::J), i.consume_key(egui::Modifiers::SHIFT, egui::Key::K)));
+        let (db, ub) = (self.settings.binding(Action::OtherPageDown), self.settings.binding(Action::OtherPageUp));
+        let (down, up) = ctx.input_mut(|i| (crate::keyseq::take(&mut i.events, &db), crate::keyseq::take(&mut i.events, &ub)));
         let dir = down as i32 - up as i32;
         if dir != 0 {
             self.count("split_page_other", true);
@@ -202,13 +203,23 @@ impl App {
             return;
         }
         let ok = matches!(self.key_mode(ctx), crate::modes::Mode::Navigation(_) | crate::modes::Mode::Typing(crate::modes::Typing::VimNormal));
-        if !ok || !ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == ":"))) {
+        if !ok {
             return;
         }
-        ctx.input_mut(|i| {
-            i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == ":"));
-            i.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Colon | egui::Key::Semicolon, .. }));
-        });
+        // The default ":" comes as typed text (Shift and a key on most keyboards); a changed
+        // shortcut as its key press.
+        let b = self.settings.binding(Action::CommandLine);
+        if b == Action::CommandLine.default_binding() {
+            if !ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == ":"))) {
+                return;
+            }
+            ctx.input_mut(|i| {
+                i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == ":"));
+                i.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Colon | egui::Key::Semicolon, .. }));
+            });
+        } else if !ctx.input_mut(|i| crate::keyseq::take(&mut i.events, &b)) {
+            return;
+        }
         self.count("command_line", true);
         self.palette = Some(settingsui::Palette::with(":"));
     }

@@ -97,7 +97,18 @@ fn shortcuts_are_listed_by_the_mode_they_work_in() {
     let fixed: Vec<Fixed> = all.iter().filter_map(|i| if let Item::Fixed(f) = i { Some(*f) } else { None }).collect();
     assert_eq!(fixed.len(), Fixed::ALL.len());
     let keys_in = |t: Topic| fixed.iter().filter(|f| Item::Fixed(**f).topic() == t).map(|f| f.keys()).collect::<Vec<_>>();
-    assert!(keys_in(Topic::Panes).contains(&"Ctrl+W h") && keys_in(Topic::Panes).contains(&"Ctrl+W l"));
-    assert!(keys_in(Topic::Lists).iter().any(|k| k.starts_with('j')));
+    assert!(keys_in(Topic::Panes).contains(&":q") && keys_in(Topic::Panes).contains(&":qa"));
     assert!(keys_in(Topic::Paging).iter().any(|k| k.contains("4j")));
+    assert_eq!(Item::Shortcut(Action::PaneLeft).topic(), Topic::Panes);
+    assert_eq!(Item::Shortcut(Action::ListDown).topic(), Topic::Lists);
+}
+
+#[test]
+fn only_typed_commands_and_the_systems_keys_stay_fixed() {
+    // Owner: "make all shortcuts of onecoat variable in the settings". What stays: Alt alone
+    // (the menu), the command line's :q and :qa, vim's counts and editing grammar, and the
+    // keyboard's own PageDown/PageUp and arrows (Space and Shift+Space, Home and End can change).
+    use onecoat_viewer::settingslist::Fixed;
+    let keys: Vec<&str> = Fixed::ALL.iter().map(|f| f.keys()).collect();
+    assert_eq!(keys, ["Alt", ":q", ":qa", "4j, 22k, 5G", "PageDown / PageUp", "Arrow keys", "Escape", "h j k l, w b e, 5jdd, ciw, yy, p, u, v V, i a o"]);
 }

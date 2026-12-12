@@ -93,3 +93,12 @@ pub fn reaches(scope: Scope, m: Mode) -> bool {
         _ => false,
     }
 }
+
+/// Whether keys of [a] and [b] can be live at the same moment (so one key cannot serve both).
+pub fn meet(a: Scope, b: Scope) -> bool {
+    use Scope::*;
+    match (a, b) {
+        (Everywhere, _) | (_, Everywhere) | (Panes, _) | (_, Panes) => true,
+        (x, y) => x == y,
+    }
+}

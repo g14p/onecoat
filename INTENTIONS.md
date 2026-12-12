@@ -2612,7 +2612,7 @@ the direction, not current work.
   - Owner: "it would be nice when the page i want the bookmark to be on is autodetected from which page i am on in the moment that i am clicking the plus marker". The + on the first page already fills in the page in view; on Claude's proposal ("a small + in every gap row as well - yes! do that") every gap row starts with a small +, and it fills in the page below that gap, the page whose top edge it stands on, as the top + does for page 1.
   - Owner: "is the last edited bookmark also in there currently i cannot see it in v40". In 0.40.0 only a drawn stroke set "Most Recent Edit", so after typing, text boxes, pictures or erasing the pen marker was missing. Now every change sets it: the page the change touched (the page in view when it is among them), and for typing in the text flow the page in view. `Session::mark_edited`, tested.
   - Owner: "the arrow should be able to react to a click or tab in hand mode". A touchpad tap or a quick click often slides a few px, which egui counts as a drag (in the hand tool: scrolling the page), not a click. The fold arrow and every marker (top row and gaps) now own presses on them: let go on them after sliding at most 12 px counts as a tap. `markers::tapped`, tested; checked live in the hand tool (a 5 px slide-tap folds and unfolds).
-  - Owner: "there should be a keypboard shortcut to make a new bookmark at the current page in navigation mode as well as in split view; set Ctrl + B A for "Bookmarks Add"". Ctrl+B, then A opens the new-marker dialog with the page in view, in every navigation pane (folders, notes, page) and with two notes side by side (for the active one); while typing in the text Ctrl+B stays bold. A fixed key, listed with Ctrl+W h / l in the settings. `panes::BookmarkChord`, tested.
+  - Owner: "there should be a keypboard shortcut to make a new bookmark at the current page in navigation mode as well as in split view; set Ctrl + B A for "Bookmarks Add"". Ctrl+B, then A opens the new-marker dialog with the page in view, in every navigation pane (folders, notes, page) and with two notes side by side (for the active one); while typing in the text Ctrl+B stays bold. A fixed key, listed with Ctrl+W h / l in the settings (changeable since INTENTIONS 138).
   - Owner: "how to delete bookmarks in v40?" In 0.40.0: right-click one of your own markers on the top row, "Remove bookmark". Now the reduced markers between pages have the same right-click menu. "Most Recent View" and "Most Recent Edit" are kept by OneCoat and have no remove.
   - With two notes side by side both draw their markers; their widget ids now include the pane (the debug build had flagged them as the same widgets).
 
@@ -2720,3 +2720,32 @@ maximum is 4x please make it 10"
 **Answer:** it is still used: the Firefox-like view (INTENTIONS 112) multiplies each wheel notch,
 each key step (arrows, h j k l) and the touchpad's movement by it. **Change:** Settings → Scroll
 speed now goes from 0.25× to 10× (was 4×); a larger value in settings.json is kept at 10×.
+
+## 138. Every shortcut can be changed (Dec 12)
+
+**Request** (owner): "please after fixing that, also make all shortcuts of onecoat variable in
+the settings"
+
+**Change:**
+- The 35 keys the settings listed as fixed are now shortcuts like the others, each changeable in
+  the settings window and kept in settings.json: Open a vault (Ctrl+O), Open a note file
+  (Ctrl+Shift+O), Quit (Ctrl+Q), Redo also (Ctrl+Shift+Z), Ctrl+W H / L, Ctrl+B A, the command
+  line (:), Space / Shift+Space, Home / End, zoom in / out / 100 % / fill the width, Delete and
+  Escape on the page, Shift+J / K beside another note, every key of the folder and notes lists
+  (J K H L, F2, C I W, A, Ctrl+A, Delete, Tab, Shift+Tab, V, S, M S, Shift+J / K), and while
+  typing Tab, Shift+Tab, Ctrl+U and Ctrl+K.
+- A shortcut can be a **sequence** of up to three presses (Ctrl+W H, C I W, M S). In the settings
+  the new keys are recorded press by press; a pause of 0.9 s (or a third press) ends them, Escape
+  first keeps the old one. After a Ctrl start, Ctrl still held on the next keys counts as let go
+  (Ctrl+W Ctrl+H), and a stray key ends it without doing anything, as vim does.
+- A key given to an action takes it from another action **only in the same mode**: J can be
+  "scroll down" on the page and "next row" in a list at once.
+- Stays fixed (typed commands and the keyboard's own keys, listed as such): Alt alone (the
+  menu), :q and :qa, vim's counts and its editing keys, PageDown / PageUp and the arrows (as
+  Space / Shift+Space and in the lists as J / K); Ctrl+= and the German keyboard's Ctrl+Shift+Plus
+  keep working while zoom in / fill the width have their default keys.
+- Arrow keys show by name (Ctrl+W Left): the window's font has no arrow glyphs.
+- `keyseq` (Sequencer, Recorder, take), `panes::live_actions`, `Settings::live`, `Action::meets`,
+  `focuskeys::flow_key_in`; tested. Checked live in the debug build: Ctrl+W H, then J in the notes
+  list; "One pane to the left" recorded as Ctrl+W Left, saved in settings.json, and then Ctrl+W
+  Left moves to the notes list.

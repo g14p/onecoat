@@ -96,3 +96,15 @@ pub fn flow_key(key: Key, m: eframe::egui::Modifiers) -> Option<crate::flowtype:
         _ => return None,
     })
 }
+
+/// [flow_key] with the text's changeable shortcuts (Indent, Outdent, Ctrl+U, Ctrl+K) as set in [s].
+pub fn flow_key_in(key: Key, m: eframe::egui::Modifiers, s: &crate::settings::Settings) -> Option<crate::flowtype::Key> {
+    use crate::flowtype::Key as K;
+    use crate::settings::Action as A;
+    for (a, k) in [(A::Outdent, K::Outdent), (A::Indent, K::Indent), (A::DeleteToLineStart, K::LineBackspace), (A::DeleteToLineEnd, K::LineDelete)] {
+        if s.pressed(a, key, m) {
+            return Some(k);
+        }
+    }
+    flow_key(key, m).filter(|k| !matches!(k, K::Indent | K::Outdent | K::LineBackspace | K::LineDelete))
+}

@@ -53,10 +53,51 @@ pub enum Action {
     Underline,
     BulletList,
     NumberedList,
+    // Shortcuts that were fixed before (owner: "make all shortcuts of onecoat variable").
+    OpenVault,
+    OpenNote,
+    Quit,
+    RedoAlt,
+    PaneLeft,
+    PaneRight,
+    BookmarkAdd,
+    CommandLine,
+    ScreenDown,
+    ScreenUp,
+    NoteStart,
+    NoteEnd,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    FitWidth,
+    DeleteSelection,
+    Deselect,
+    OtherPageDown,
+    OtherPageUp,
+    ListDown,
+    ListUp,
+    ListOut,
+    ListIn,
+    ListRename,
+    ListRenameVim,
+    ListNew,
+    ListAll,
+    ListDelete,
+    ListIndent,
+    ListOutdent,
+    ListSplit,
+    ListMarkSplit,
+    ListMarkSelect,
+    ListSelectDown,
+    ListSelectUp,
+    Indent,
+    Outdent,
+    DeleteToLineStart,
+    DeleteToLineEnd,
 }
 
 impl Action {
-    pub const ALL: [Action; 39] = [
+    pub const ALL: [Action; 79] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -96,6 +137,46 @@ impl Action {
         Action::Underline,
         Action::BulletList,
         Action::NumberedList,
+        Action::OpenVault,
+        Action::OpenNote,
+        Action::Quit,
+        Action::RedoAlt,
+        Action::PaneLeft,
+        Action::PaneRight,
+        Action::BookmarkAdd,
+        Action::CommandLine,
+        Action::ScreenDown,
+        Action::ScreenUp,
+        Action::NoteStart,
+        Action::NoteEnd,
+        Action::ZoomIn,
+        Action::ZoomOut,
+        Action::ZoomReset,
+        Action::FitWidth,
+        Action::DeleteSelection,
+        Action::Deselect,
+        Action::OtherPageDown,
+        Action::OtherPageUp,
+        Action::ListDown,
+        Action::ListUp,
+        Action::ListOut,
+        Action::ListIn,
+        Action::ListRename,
+        Action::ListRenameVim,
+        Action::ListNew,
+        Action::ListAll,
+        Action::ListDelete,
+        Action::ListIndent,
+        Action::ListOutdent,
+        Action::ListSplit,
+        Action::ListMarkSplit,
+        Action::ListMarkSelect,
+        Action::ListSelectDown,
+        Action::ListSelectUp,
+        Action::Indent,
+        Action::Outdent,
+        Action::DeleteToLineStart,
+        Action::DeleteToLineEnd,
     ];
 
     /// Formatting the flow: these act only while typing into it (they never type themselves).
@@ -148,6 +229,46 @@ impl Action {
             Action::Underline => "underline",
             Action::BulletList => "bullet_list",
             Action::NumberedList => "numbered_list",
+            Action::OpenVault => "open_vault",
+            Action::OpenNote => "open_note",
+            Action::Quit => "quit",
+            Action::RedoAlt => "redo_alt",
+            Action::PaneLeft => "pane_left",
+            Action::PaneRight => "pane_right",
+            Action::BookmarkAdd => "bookmark_add",
+            Action::CommandLine => "command_line",
+            Action::ScreenDown => "screen_down",
+            Action::ScreenUp => "screen_up",
+            Action::NoteStart => "note_start",
+            Action::NoteEnd => "note_end",
+            Action::ZoomIn => "zoom_in",
+            Action::ZoomOut => "zoom_out",
+            Action::ZoomReset => "zoom_reset",
+            Action::FitWidth => "fit_width",
+            Action::DeleteSelection => "delete_selection",
+            Action::Deselect => "deselect",
+            Action::OtherPageDown => "other_page_down",
+            Action::OtherPageUp => "other_page_up",
+            Action::ListDown => "list_down",
+            Action::ListUp => "list_up",
+            Action::ListOut => "list_out",
+            Action::ListIn => "list_in",
+            Action::ListRename => "list_rename",
+            Action::ListRenameVim => "list_rename_vim",
+            Action::ListNew => "list_new",
+            Action::ListAll => "list_all",
+            Action::ListDelete => "list_delete",
+            Action::ListIndent => "list_indent",
+            Action::ListOutdent => "list_outdent",
+            Action::ListSplit => "list_split",
+            Action::ListMarkSplit => "list_mark_split",
+            Action::ListMarkSelect => "list_mark_select",
+            Action::ListSelectDown => "list_select_down",
+            Action::ListSelectUp => "list_select_up",
+            Action::Indent => "indent",
+            Action::Outdent => "outdent",
+            Action::DeleteToLineStart => "delete_to_line_start",
+            Action::DeleteToLineEnd => "delete_to_line_end",
         }
     }
 
@@ -193,6 +314,46 @@ impl Action {
             Action::Underline => "Underline (text)",
             Action::BulletList => "Bullet list (text)",
             Action::NumberedList => "Numbered list (text)",
+            Action::OpenVault => "Open a vault",
+            Action::OpenNote => "Open a note file",
+            Action::Quit => "Quit",
+            Action::RedoAlt => "Redo (also)",
+            Action::PaneLeft => "One pane to the left (or to the left note beside)",
+            Action::PaneRight => "One pane to the right (or to the right note beside)",
+            Action::BookmarkAdd => "New page marker for the page in view (Bookmarks Add)",
+            Action::CommandLine => "The command line (the palette, with the colon typed)",
+            Action::ScreenDown => "Most of a screen down (also PageDown)",
+            Action::ScreenUp => "Most of a screen up (also PageUp)",
+            Action::NoteStart => "To the note's start",
+            Action::NoteEnd => "To the note's end",
+            Action::ZoomIn => "Zoom in",
+            Action::ZoomOut => "Zoom out",
+            Action::ZoomReset => "Zoom to 100 %",
+            Action::FitWidth => "The page in view fills the width",
+            Action::DeleteSelection => "Delete the selection (also Backspace)",
+            Action::Deselect => "Select nothing",
+            Action::OtherPageDown => "Beside another note: page the other note down",
+            Action::OtherPageUp => "Beside another note: page the other note up",
+            Action::ListDown => "Next row (also ↓)",
+            Action::ListUp => "Previous row (also ↑)",
+            Action::ListOut => "A level out",
+            Action::ListIn => "A level in, or open",
+            Action::ListRename => "Rename",
+            Action::ListRenameVim => "Rename (vim)",
+            Action::ListNew => "New note (also %)",
+            Action::ListAll => "Pick every note",
+            Action::ListDelete => "Delete the picked notes",
+            Action::ListIndent => "Make subnotes (with Subnotes on)",
+            Action::ListOutdent => "Take subnotes out (with Subnotes on)",
+            Action::ListSplit => "Open the note beside the one shown (left); :q closes it",
+            Action::ListMarkSplit => "Mark the note for the split view: first right, then left; again unmarks",
+            Action::ListMarkSelect => "Mark the note for selection, or unmark it",
+            Action::ListSelectDown => "Select the notes below too",
+            Action::ListSelectUp => "Select the notes above too",
+            Action::Indent => "Indent",
+            Action::Outdent => "Outdent",
+            Action::DeleteToLineStart => "Delete to the line's start",
+            Action::DeleteToLineEnd => "Delete to the line's end",
         }
     }
 
@@ -238,24 +399,64 @@ impl Action {
             Action::Underline => "Unterstrichen",
             Action::BulletList => "Aufzählung (Punkte)",
             Action::NumberedList => "Nummerierte Liste",
+            Action::OpenVault => "Tresor öffnen",
+            Action::OpenNote => "Notizdatei öffnen",
+            Action::Quit => "Beenden",
+            Action::RedoAlt => "Wiederholen (auch)",
+            Action::PaneLeft => "Ein Bereich nach links (oder zur linken Notiz daneben)",
+            Action::PaneRight => "Ein Bereich nach rechts (oder zur rechten Notiz daneben)",
+            Action::BookmarkAdd => "Neues Seitenlesezeichen für die gezeigte Seite",
+            Action::CommandLine => "Die Befehlszeile (die Palette, mit dem Doppelpunkt)",
+            Action::ScreenDown => "Fast eine Bildschirmhöhe hinunter (auch Bild ab)",
+            Action::ScreenUp => "Fast eine Bildschirmhöhe hinauf (auch Bild auf)",
+            Action::NoteStart => "Zum Anfang der Notiz",
+            Action::NoteEnd => "Zum Ende der Notiz",
+            Action::ZoomIn => "Vergrößern",
+            Action::ZoomOut => "Verkleinern",
+            Action::ZoomReset => "Auf 100 % zoomen",
+            Action::FitWidth => "Die Seite im Blick füllt die Breite",
+            Action::DeleteSelection => "Die Auswahl löschen (auch Rücktaste)",
+            Action::Deselect => "Nichts auswählen",
+            Action::OtherPageDown => "Neben einer anderen Notiz: die andere Notiz weiterblättern",
+            Action::OtherPageUp => "Neben einer anderen Notiz: die andere Notiz zurückblättern",
+            Action::ListDown => "Nächste Zeile (auch ↓)",
+            Action::ListUp => "Vorige Zeile (auch ↑)",
+            Action::ListOut => "Eine Ebene hinaus",
+            Action::ListIn => "Eine Ebene hinein oder öffnen",
+            Action::ListRename => "Umbenennen",
+            Action::ListRenameVim => "Umbenennen (vim)",
+            Action::ListNew => "Neue Notiz (auch %)",
+            Action::ListAll => "Alle Notizen wählen",
+            Action::ListDelete => "Die gewählten Notizen löschen",
+            Action::ListIndent => "Zu Unterseiten machen (mit Unterseiten an)",
+            Action::ListOutdent => "Unterseiten herausnehmen (mit Unterseiten an)",
+            Action::ListSplit => "Die Notiz neben der gezeigten öffnen (links); :q schließt sie",
+            Action::ListMarkSplit => "Die Notiz für die geteilte Ansicht markieren: erst rechts, dann links; nochmal hebt auf",
+            Action::ListMarkSelect => "Die Notiz zur Auswahl markieren oder die Markierung aufheben",
+            Action::ListSelectDown => "Auch die Notizen darunter auswählen",
+            Action::ListSelectUp => "Auch die Notizen darüber auswählen",
+            Action::Indent => "Einrücken",
+            Action::Outdent => "Ausrücken",
+            Action::DeleteToLineStart => "Bis zum Zeilenanfang löschen",
+            Action::DeleteToLineEnd => "Bis zum Zeilenende löschen",
         }
     }
 
     pub fn default_binding(self) -> Binding {
-        let k = |key| Binding { key, ctrl: false, shift: false, alt: false };
-        let ctrl = |key| Binding { key, ctrl: true, shift: false, alt: false };
+        let k = |key| Binding { key, ctrl: false, shift: false, alt: false, pre: [None, None] };
+        let ctrl = |key| Binding { key, ctrl: true, shift: false, alt: false, pre: [None, None] };
         match self {
             Action::Hand => k(Key::V),
             Action::Lasso => k(Key::S),
             Action::Text => k(Key::T),
             Action::InsertPicture => k(Key::I),
-            Action::InsertPage => Binding { key: Key::I, ctrl: false, shift: true, alt: false },
+            Action::InsertPage => Binding { key: Key::I, ctrl: false, shift: true, alt: false, pre: [None, None] },
             Action::ScrollLeft => k(Key::H),
             Action::ScrollDown => k(Key::J),
             Action::ScrollUp => k(Key::K),
             Action::ScrollRight => k(Key::L),
             Action::FirstPage => k(Key::G),
-            Action::LastPage => Binding { key: Key::G, ctrl: false, shift: true, alt: false },
+            Action::LastPage => Binding { key: Key::G, ctrl: false, shift: true, alt: false, pre: [None, None] },
             Action::Search => ctrl(Key::F),
             Action::SearchSlash => k(Key::Slash),
             Action::Undo => ctrl(Key::Z),
@@ -263,15 +464,15 @@ impl Action {
             Action::Save => ctrl(Key::S),
             Action::Settings => ctrl(Key::Comma),
             Action::Fullscreen => k(Key::F11),
-            Action::DeletePage => Binding { key: Key::D, ctrl: false, shift: true, alt: false },
+            Action::DeletePage => Binding { key: Key::D, ctrl: false, shift: true, alt: false, pre: [None, None] },
             Action::NewNote => ctrl(Key::N),
-            Action::NewFolder => Binding { key: Key::N, ctrl: true, shift: true, alt: false },
-            Action::ToggleSidebar => Binding { key: Key::B, ctrl: true, shift: true, alt: false },
-            Action::FindNotes => Binding { key: Key::F, ctrl: true, shift: true, alt: false },
+            Action::NewFolder => Binding { key: Key::N, ctrl: true, shift: true, alt: false, pre: [None, None] },
+            Action::ToggleSidebar => Binding { key: Key::B, ctrl: true, shift: true, alt: false, pre: [None, None] },
+            Action::FindNotes => Binding { key: Key::F, ctrl: true, shift: true, alt: false, pre: [None, None] },
             Action::ExportPdf => ctrl(Key::E),
             Action::Pen => k(Key::P),
-            Action::Pencil => Binding { key: Key::P, ctrl: false, shift: true, alt: false },
-            Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false },
+            Action::Pencil => Binding { key: Key::P, ctrl: false, shift: true, alt: false, pre: [None, None] },
+            Action::Highlighter => Binding { key: Key::H, ctrl: false, shift: true, alt: false, pre: [None, None] },
             Action::Eraser => k(Key::E),
             Action::Colors => k(Key::C),
             Action::Help => k(Key::F1),
@@ -281,15 +482,56 @@ impl Action {
             Action::Heading3 => ctrl(Key::Num3),
             Action::Bold => ctrl(Key::B),
             Action::Italic => ctrl(Key::I),
-            Action::Underline => Binding { key: Key::U, ctrl: true, shift: true, alt: false },
+            Action::Underline => Binding { key: Key::U, ctrl: true, shift: true, alt: false, pre: [None, None] },
             Action::BulletList => ctrl(Key::Period),
             Action::NumberedList => ctrl(Key::Slash),
+            Action::OpenVault => Binding::parse("Ctrl+O").expect("Ctrl+O"),
+            Action::OpenNote => Binding::parse("Ctrl+Shift+O").expect("Ctrl+Shift+O"),
+            Action::Quit => Binding::parse("Ctrl+Q").expect("Ctrl+Q"),
+            Action::RedoAlt => Binding::parse("Ctrl+Shift+Z").expect("Ctrl+Shift+Z"),
+            Action::PaneLeft => Binding::parse("Ctrl+W H").expect("Ctrl+W H"),
+            Action::PaneRight => Binding::parse("Ctrl+W L").expect("Ctrl+W L"),
+            Action::BookmarkAdd => Binding::parse("Ctrl+B A").expect("Ctrl+B A"),
+            Action::CommandLine => Binding::parse(":").expect(":"),
+            Action::ScreenDown => Binding::parse("Space").expect("Space"),
+            Action::ScreenUp => Binding::parse("Shift+Space").expect("Shift+Space"),
+            Action::NoteStart => Binding::parse("Home").expect("Home"),
+            Action::NoteEnd => Binding::parse("End").expect("End"),
+            Action::ZoomIn => Binding::parse("Ctrl++").expect("Ctrl++"),
+            Action::ZoomOut => Binding::parse("Ctrl+-").expect("Ctrl+-"),
+            Action::ZoomReset => Binding::parse("Ctrl+0").expect("Ctrl+0"),
+            Action::FitWidth => Binding::parse("Ctrl+Shift++").expect("Ctrl+Shift++"),
+            Action::DeleteSelection => Binding::parse("Delete").expect("Delete"),
+            Action::Deselect => Binding::parse("Escape").expect("Escape"),
+            Action::OtherPageDown => Binding::parse("Shift+J").expect("Shift+J"),
+            Action::OtherPageUp => Binding::parse("Shift+K").expect("Shift+K"),
+            Action::ListDown => Binding::parse("J").expect("J"),
+            Action::ListUp => Binding::parse("K").expect("K"),
+            Action::ListOut => Binding::parse("H").expect("H"),
+            Action::ListIn => Binding::parse("L").expect("L"),
+            Action::ListRename => Binding::parse("F2").expect("F2"),
+            Action::ListRenameVim => Binding::parse("C I W").expect("C I W"),
+            Action::ListNew => Binding::parse("A").expect("A"),
+            Action::ListAll => Binding::parse("Ctrl+A").expect("Ctrl+A"),
+            Action::ListDelete => Binding::parse("Delete").expect("Delete"),
+            Action::ListIndent => Binding::parse("Tab").expect("Tab"),
+            Action::ListOutdent => Binding::parse("Shift+Tab").expect("Shift+Tab"),
+            Action::ListSplit => Binding::parse("V").expect("V"),
+            Action::ListMarkSplit => Binding::parse("S").expect("S"),
+            Action::ListMarkSelect => Binding::parse("M S").expect("M S"),
+            Action::ListSelectDown => Binding::parse("Shift+J").expect("Shift+J"),
+            Action::ListSelectUp => Binding::parse("Shift+K").expect("Shift+K"),
+            Action::Indent => Binding::parse("Tab").expect("Tab"),
+            Action::Outdent => Binding::parse("Shift+Tab").expect("Shift+Tab"),
+            Action::DeleteToLineStart => Binding::parse("Ctrl+U").expect("Ctrl+U"),
+            Action::DeleteToLineEnd => Binding::parse("Ctrl+K").expect("Ctrl+K"),
         }
     }
 
     /// Vim's keys on the page (h j k l, /), switched off together with "vim_paging".
     pub fn is_vim(self) -> bool {
         matches!(self, Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash)
+            || matches!(self, Action::PaneLeft | Action::PaneRight | Action::CommandLine | Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRenameVim | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp)
     }
 
     /// The modes it works in (INTENTIONS 110): on the page only in paging mode, the text's
@@ -300,9 +542,25 @@ impl Action {
             Action::Hand | Action::Lasso | Action::Text | Action::Pen | Action::Pencil | Action::Highlighter | Action::Eraser | Action::Colors => Scope::Page,
             Action::InsertPicture | Action::InsertPage | Action::DeletePage => Scope::Page,
             Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash => Scope::Page,
+            Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt => Scope::Everywhere,
+            Action::PaneLeft | Action::PaneRight | Action::BookmarkAdd | Action::CommandLine => Scope::Panes,
+            Action::ScreenDown | Action::ScreenUp | Action::NoteStart | Action::NoteEnd | Action::ZoomIn | Action::ZoomOut | Action::ZoomReset | Action::FitWidth | Action::DeleteSelection | Action::Deselect | Action::OtherPageDown | Action::OtherPageUp => Scope::Page,
+            Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRename | Action::ListRenameVim | Action::ListNew | Action::ListAll | Action::ListDelete | Action::ListIndent | Action::ListOutdent | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp => Scope::Lists,
+            Action::Indent | Action::Outdent | Action::DeleteToLineStart | Action::DeleteToLineEnd => Scope::Typing,
             a if a.in_flow() => Scope::Typing,
             _ => Scope::Everywhere,
         }
+    }
+
+    /// Whether the window's shortcut dispatcher runs it; the others are read where they act
+    /// (the lists, the page view, the chords, the text) with [crate::keyseq].
+    pub fn dispatched(self) -> bool {
+        !matches!(self, Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt | Action::PaneLeft | Action::PaneRight | Action::BookmarkAdd | Action::CommandLine | Action::ScreenDown | Action::ScreenUp | Action::NoteStart | Action::NoteEnd | Action::ZoomIn | Action::ZoomOut | Action::ZoomReset | Action::FitWidth | Action::DeleteSelection | Action::Deselect | Action::OtherPageDown | Action::OtherPageUp | Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRename | Action::ListRenameVim | Action::ListNew | Action::ListAll | Action::ListDelete | Action::ListIndent | Action::ListOutdent | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp | Action::Indent | Action::Outdent | Action::DeleteToLineStart | Action::DeleteToLineEnd)
+    }
+
+    /// Whether [self] and [other] can work at the same moment, so they must not share a key.
+    pub fn meets(self, other: Action) -> bool {
+        crate::modes::meet(self.scope(), other.scope())
     }
 
     pub fn from_id(s: &str) -> Option<Action> {
@@ -398,13 +656,41 @@ impl NoteKind {
     }
 }
 
-/// A key with the modifiers that must be held with it (Ctrl stands for Cmd on a Mac).
+/// One key press with the modifiers held for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Press {
+    pub key: Key,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+impl Press {
+    pub fn label(&self) -> String {
+        Binding { key: self.key, ctrl: self.ctrl, shift: self.shift, alt: self.alt, pre: [None, None] }.label()
+    }
+
+    /// Whether [key] pressed with [m] is this press (modifiers exactly, but see [symbol]).
+    pub fn matches(&self, key: Key, m: Modifiers) -> bool {
+        let ctrl = m.ctrl || m.command || m.mac_cmd;
+        key == self.key && ctrl == self.ctrl && m.alt == self.alt && (m.shift == self.shift || (!self.shift && symbol(key)))
+    }
+
+    pub fn from_press(key: Key, m: Modifiers) -> Press {
+        Press { key, ctrl: m.ctrl || m.command || m.mac_cmd, shift: m.shift, alt: m.alt }
+    }
+}
+
+/// A key with the modifiers that must be held with it (Ctrl stands for Cmd on a Mac), after up
+/// to two earlier presses [pre] (a sequence: "Ctrl+W H", "C I W"). [key], [ctrl], [shift] and
+/// [alt] are the last press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Binding {
     pub key: Key,
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+    pub pre: [Option<Press>; 2],
 }
 
 /// Keys typed with Shift on some keyboards ("/" is Shift+7 on a German one): Shift does not
@@ -416,8 +702,46 @@ fn symbol(key: Key) -> bool {
 }
 
 impl Binding {
-    /// "Ctrl+Shift+I", "J", "/", "Ctrl+,".
+    /// "Ctrl+Shift+I", "J", "/", "Ctrl+,"; a sequence of up to three presses with spaces
+    /// between them: "Ctrl+W H", "C I W".
     pub fn parse(s: &str) -> Option<Binding> {
+        let parts: Vec<&str> = s.split_whitespace().collect();
+        if parts.len() > 1 {
+            let presses = parts.iter().map(|p| Binding::parse_one(p).map(|b| b.last())).collect::<Option<Vec<Press>>>()?;
+            return Binding::from_presses(&presses);
+        }
+        Binding::parse_one(s)
+    }
+
+    /// A sequence of 1 to 3 presses.
+    pub fn from_presses(p: &[Press]) -> Option<Binding> {
+        let (last, pre) = p.split_last()?;
+        if pre.len() > 2 {
+            return None;
+        }
+        let mut b = Binding { key: last.key, ctrl: last.ctrl, shift: last.shift, alt: last.alt, pre: [None, None] };
+        for (k, x) in pre.iter().enumerate() {
+            b.pre[k] = Some(*x);
+        }
+        Some(b)
+    }
+
+    /// Its presses in order (the last is [Self::key] with its modifiers).
+    pub fn presses(&self) -> Vec<Press> {
+        self.pre.iter().flatten().copied().chain(std::iter::once(self.last())).collect()
+    }
+
+    /// The last press.
+    pub fn last(&self) -> Press {
+        Press { key: self.key, ctrl: self.ctrl, shift: self.shift, alt: self.alt }
+    }
+
+    /// Whether it takes more than one press.
+    pub fn is_sequence(&self) -> bool {
+        self.pre[0].is_some()
+    }
+
+    fn parse_one(s: &str) -> Option<Binding> {
         let s = s.trim();
         // The key is after the last "+", unless the key itself is "+".
         let (mods, key) = match s.strip_suffix("++") {
@@ -428,7 +752,7 @@ impl Binding {
             },
         };
         let key = Key::from_name(key.trim())?;
-        let mut b = Binding { key, ctrl: false, shift: false, alt: false };
+        let mut b = Binding { key, ctrl: false, shift: false, alt: false, pre: [None, None] };
         for m in mods.split('+').map(str::trim).filter(|m| !m.is_empty()) {
             match m.to_ascii_lowercase().as_str() {
                 "ctrl" | "control" | "cmd" | "command" => b.ctrl = true,
@@ -441,7 +765,7 @@ impl Binding {
     }
 
     pub fn label(&self) -> String {
-        let mut s = String::new();
+        let mut s: String = self.pre.iter().flatten().map(|p| p.label() + " ").collect();
         if self.ctrl {
             s.push_str("Ctrl+");
         }
@@ -451,19 +775,22 @@ impl Binding {
         if self.shift {
             s.push_str("Shift+");
         }
-        s.push_str(self.key.symbol_or_name());
+        // The window's font has no arrow glyphs: arrows by name.
+        let arrow = matches!(self.key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown);
+        s.push_str(if arrow { self.key.name().trim_start_matches("Arrow") } else { self.key.symbol_or_name() });
         s
     }
 
     /// Whether [key] pressed with [m] is this binding (modifiers exactly, but see [symbol]).
+    /// A sequence never matches one press (see [crate::keyseq]).
     pub fn matches(&self, key: Key, m: Modifiers) -> bool {
         let ctrl = m.ctrl || m.command || m.mac_cmd;
-        key == self.key && ctrl == self.ctrl && m.alt == self.alt && (m.shift == self.shift || (!self.shift && symbol(key)))
+        !self.is_sequence() && key == self.key && ctrl == self.ctrl && m.alt == self.alt && (m.shift == self.shift || (!self.shift && symbol(key)))
     }
 
     /// From a key press, for "press the new shortcut". Plain modifier keys give None.
     pub fn from_press(key: Key, m: Modifiers) -> Binding {
-        Binding { key, ctrl: m.ctrl || m.command || m.mac_cmd, shift: m.shift, alt: m.alt }
+        Binding { key, ctrl: m.ctrl || m.command || m.mac_cmd, shift: m.shift, alt: m.alt, pre: [None, None] }
     }
 }
 
@@ -582,12 +909,22 @@ impl Settings {
     /// (they swap), and is returned.
     pub fn set_binding(&mut self, a: Action, b: Binding) -> Option<Action> {
         let old = self.binding(a);
-        let other = Action::ALL.into_iter().find(|x| *x != a && self.binding(*x) == b);
+        let other = Action::ALL.into_iter().find(|x| *x != a && x.meets(a) && self.binding(*x) == b);
         if let Some(o) = other {
             self.keys.insert(o, old);
         }
         self.keys.insert(a, b);
         other
+    }
+
+    /// [actions] with their shortcuts, for [crate::keyseq::Sequencer::feed].
+    pub fn live(&self, actions: &[Action]) -> Vec<(Action, Binding)> {
+        actions.iter().filter(|a| self.vim_paging || !a.is_vim()).map(|a| (*a, self.binding(*a))).collect()
+    }
+
+    /// Whether the one-press shortcut of [a] is [key] with [m] (vim's keys only when on).
+    pub fn pressed(&self, a: Action, key: Key, m: Modifiers) -> bool {
+        (self.vim_paging || !a.is_vim()) && self.binding(a).matches(key, m)
     }
 
     pub fn reset_keys(&mut self) {
@@ -598,7 +935,7 @@ impl Settings {
     /// those only while typing into the flow).
     pub fn action_for(&self, key: Key, m: Modifiers) -> Option<Action> {
         // A binding with more modifiers wins ("Shift+I" over "I"). Vim's page keys only when on.
-        let mut hits: Vec<(Action, Binding)> = Action::ALL.into_iter().filter(|a| self.vim_paging || !a.is_vim()).map(|a| (a, self.binding(a))).filter(|(_, b)| b.matches(key, m)).collect();
+        let mut hits: Vec<(Action, Binding)> = Action::ALL.into_iter().filter(|a| a.dispatched() && (self.vim_paging || !a.is_vim())).map(|a| (a, self.binding(a))).filter(|(_, b)| b.matches(key, m)).collect();
         hits.sort_by_key(|(_, b)| std::cmp::Reverse(b.ctrl as u8 + b.shift as u8 + b.alt as u8));
         hits.first().map(|(a, _)| *a)
     }
