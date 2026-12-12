@@ -325,3 +325,14 @@ fn smart_overflow_defaults_on_and_is_kept() {
     let back = onecoat_viewer::settings::Settings::from_json(&off.to_json());
     assert!(!back.smart_overflow);
 }
+
+#[test]
+fn remembering_the_place_is_on_and_bookmarks_hidden_by_default() {
+    let s = onecoat_viewer::settings::Settings::default();
+    assert!(s.remember_place && !s.show_bookmarks);
+    let mut c = s.clone();
+    c.remember_place = false;
+    c.show_bookmarks = true;
+    let back = onecoat_viewer::settings::Settings::from_json(&c.to_json());
+    assert!(!back.remember_place && back.show_bookmarks);
+}

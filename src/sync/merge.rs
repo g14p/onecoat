@@ -478,6 +478,10 @@ pub struct Base {
     pub entries: HashMap<String, u64>,
 }
 
+/// The labels of the bookmarks OneCoat keeps itself: the page last viewed and last drawn on
+/// (INTENTIONS 128).
+pub const RECENT_BOOKMARKS: [&str; 2] = ["Most Recent View", "Most Recent Edit"];
+
 impl Base {
     pub fn of(d: &Doc) -> Base {
         Base { manifest: d.manifest.clone(), entries: d.entries.iter().map(|e| (e.name.clone(), fnv(&e.data))).collect() }
@@ -744,6 +748,13 @@ pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
             let dropped = in_base.contains(b) && (!bm.contains(b) || !bt.contains(b));
             if !dropped && !all.contains(b) {
                 all.push(b.clone());
+            }
+        }
+        // OneCoat's own bookmarks are one of each per note, and the phone never sets them: this
+        // device's one is kept (INTENTIONS 128).
+        for label in RECENT_BOOKMARKS {
+            if let Some(m) = bm.iter().rev().find(|(_, l)| l.as_str() == Some(label)) {
+                all.retain(|b| b.1.as_str() != Some(label) || b == m);
             }
         }
         top.insert("bookmarks".into(), Value::Array(all.into_iter().map(|(p, l)| json!({"page": p, "label": l})).collect()));

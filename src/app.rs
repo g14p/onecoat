@@ -348,6 +348,8 @@ pub struct App {
     canvas_rect: Rect,
     /// A new upright note waiting to be zoomed to its width once shown (INTENTIONS 120).
     fit_new: Option<PathBuf>,
+    /// A note just opened: shown at its "Most Recent View" page once laid out (INTENTIONS 128).
+    resume_at: Option<PathBuf>,
     changed: Arc<AtomicBool>,
     /// None until a folder is open.
     watch: Option<Watch>,
@@ -755,6 +757,7 @@ impl App {
             view: View::new(),
             canvas_rect: Rect::NOTHING,
             fit_new: None,
+            resume_at: None,
             changed,
             status: String::new(),
             refreshed: clock(),
@@ -1023,9 +1026,14 @@ impl App {
             if let Some(o) = self.open.as_ref().filter(|o| o.path != path) {
                 self.last_note = Some(o.path.clone());
             }
-            self.view.reset();
+            // Left first: its page in view is kept as "Most Recent View" (INTENTIONS 128).
             self.leave_note();
+            self.view.reset();
             self.keep_open();
+            // Kept notes come back without install_prepared, so it is armed here.
+            if self.settings.remember_place {
+                self.resume_at = Some(path.clone());
+            }
         }
         let fresh = self.selected.as_ref() != Some(&path);
         self.selected = Some(path.clone());
@@ -1072,6 +1080,7 @@ impl App {
     /// Before another note is shown: finish typing and write what is unsaved (smart sync).
     fn leave_note(&mut self) {
         self.commit_typing();
+        self.mark_view();
         self.save_now();
         self.sel = None;
         self.gesture = None;
@@ -1856,6 +1865,7 @@ impl eframe::App for App {
     /// Closing the window writes what is unsaved (smart sync; manual saving asked before).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.commit_typing();
+        self.mark_view();
         self.save_now();
         self.gpu.destroy();
     }
@@ -3390,6 +3400,14 @@ impl App {
             self.canvas_rect = area;
             // A link under the pointer, followed with a click (Hand) or Ctrl+click (INTENTIONS 127).
             let over_link = ui.ctx().pointer_hover_pos().filter(|p| area.contains(*p)).filter(|_| self.tool == Tool::Hand || ui.input(|i| i.modifiers.command)).and_then(|p| self.link_at(p)).is_some();
+            // Back where it was left (INTENTIONS 128).
+            if self.resume_at.as_ref().is_some_and(|p| *p == shown.path) && area.width() > 0.0 {
+                self.resume_at = None;
+                if let Some(i) = shown.session.bookmark(crate::sync::merge::RECENT_BOOKMARKS[0]).filter(|&i| i > 0 && i < shown.note.pages.len()) {
+                    self.scroll_to_page(i, false);
+                }
+            }
+            let Some(shown) = self.open.as_ref() else { return };
             // A new upright note: zoomed in until its page fills the width (INTENTIONS 120).
             if self.fit_new.is_some() && area.width() > 0.0 && (self.fit_new.as_ref() == Some(&shown.path) || std::fs::canonicalize(&shown.path).ok() == self.fit_new) {
                 self.fit_new = None;
@@ -4034,6 +4052,91 @@ impl App {
                 let at = area.min.x + (area.width() - len) * (off[0] / (cw - area.width())).clamp(0.0, 1.0);
                 painter.rect_filled(Rect::from_min_size(Pos2::new(at, area.max.y - 7.0), Vec2::new(len, 4.0)), 2.0, bar);
             }
+            self.bookmark_markers(ui, area);
+        }
+    }
+
+    /// "Most Recent View" (red, an eye) and "Most Recent Edit" (blue, a pen) as page markers
+    /// sticking out at the top of the note, over the right of the page in view; a click goes to
+    /// their page (INTENTIONS 128).
+    fn bookmark_markers(&mut self, ui: &mut egui::Ui, area: Rect) {
+        if !self.settings.show_bookmarks {
+            return;
+        }
+        let Some(shown) = self.open.as_ref().filter(|s| !s.note.canvas) else { return };
+        let marks: Vec<(usize, usize)> = crate::sync::merge::RECENT_BOOKMARKS.iter().enumerate().filter_map(|(k, l)| shown.session.bookmark(l).map(|p| (k, p))).collect();
+        if marks.is_empty() {
+            return;
+        }
+        // Docked to the white page in view: out of its top, or of its right side (INTENTIONS 128).
+        let Some(page_rect) = self.layout.get(self.current_page()).copied() else { return };
+        let side = self.settings.bookmarks_right;
+        let top = page_rect.min.y.max(area.min.y + 46.0);
+        let painter = ui.painter().with_clip_rect(area);
+        let ink = Stroke::new(1.6, Color32::from_gray(70));
+        let mut go = None;
+        for (k, page) in marks {
+            let rect = if side {
+                let x = (page_rect.max.x - 16.0).min(area.max.x - 64.0);
+                Rect::from_min_size(Pos2::new(x, page_rect.min.y.max(area.min.y) + 24.0 + k as f32 * 50.0), Vec2::new(64.0, 40.0))
+            } else {
+                let x = (page_rect.max.x - 150.0 + k as f32 * 54.0).min(area.max.x - 110.0 + k as f32 * 54.0);
+                Rect::from_min_size(Pos2::new(x, top - 46.0), Vec2::new(40.0, 64.0))
+            };
+            let (fill, what, what_de) = if k == 0 {
+                (Color32::from_rgba_unmultiplied(238, 140, 140, 225), "Most Recent View", "Zuletzt angesehen")
+            } else {
+                (Color32::from_rgba_unmultiplied(150, 190, 240, 225), "Most Recent Edit", "Zuletzt bearbeitet")
+            };
+            let tip = format!("{}: {} {}", self.tr(what, what_de), self.tr("page", "Seite"), page + 1);
+            let resp = ui.interact(rect, egui::Id::unique(if k == 0 { "recent-view-marker" } else { "recent-edit-marker" }), Sense::click()).on_hover_text(tip);
+            let lift = if !resp.hovered() { 0.0 } else if side { 3.0 } else { -3.0 };
+            let r = rect.translate(if side { Vec2::new(lift, 0.0) } else { Vec2::new(0.0, lift) });
+            // A soft edge, a shade of the marker's own colour, as on stick-on page markers.
+            let edge = Stroke::new(0.8, Color32::from_rgba_unmultiplied(fill.r() / 2, fill.g() / 2, fill.b() / 2, 90));
+            let round = if side { CornerRadius { nw: 3, ne: 9, sw: 3, se: 9 } } else { CornerRadius { nw: 9, ne: 9, sw: 3, se: 3 } };
+            painter.rect(r, round, fill, edge, StrokeKind::Inside);
+            // A see-through strip where it sticks on the page.
+            let strip = if side {
+                Rect::from_min_max(Pos2::new(r.min.x + 1.5, r.min.y + 1.5), Pos2::new(r.min.x + 14.0, r.max.y - 1.5))
+            } else {
+                Rect::from_min_max(Pos2::new(r.min.x + 1.5, r.max.y - 12.0), Pos2::new(r.max.x - 1.5, r.max.y - 1.5))
+            };
+            painter.rect_filled(strip, CornerRadius::same(2), Color32::from_white_alpha(70));
+            // The circling arrow of "recent" round the icon.
+            let c = if side { Pos2::new(r.max.x - 22.0, r.center().y) } else { Pos2::new(r.center().x, r.min.y + 22.0) };
+            let arc: Vec<Pos2> = (0..=26).map(|i| {
+                let a = (200.0 + i as f32 * 11.0_f32).to_radians();
+                c + Vec2::new(a.cos(), a.sin()) * 13.0
+            }).collect();
+            let end = *arc.last().unwrap_or(&c);
+            painter.add(Shape::line(arc, ink));
+            painter.line_segment([end, end + Vec2::new(-5.0, -1.0)], ink);
+            painter.line_segment([end, end + Vec2::new(0.5, -5.5)], ink);
+            if k == 0 {
+                // An eye.
+                let eye: Vec<Pos2> = (0..=24).map(|i| {
+                    let t = i as f32 / 24.0 * std::f32::consts::TAU;
+                    c + Vec2::new(7.5 * t.cos(), 4.2 * t.sin())
+                }).collect();
+                painter.add(Shape::line(eye, ink));
+                painter.circle_filled(c, 2.3, Color32::from_gray(60));
+            } else {
+                // A pen, nib down to the left.
+                let (a, b) = (c + Vec2::new(5.5, -6.5), c + Vec2::new(-4.0, 4.5));
+                painter.line_segment([a, b], Stroke::new(4.0, Color32::from_gray(70)));
+                painter.line_segment([a, b], Stroke::new(1.8, fill));
+                painter.line_segment([b, b + Vec2::new(-2.0, 2.5)], ink);
+            }
+            let at = if side { Pos2::new(r.min.x + 22.0, r.center().y) } else { Pos2::new(r.center().x, r.max.y - 20.0) };
+            painter.text(at, egui::Align2::CENTER_CENTER, format!("{}", page + 1), FontId::proportional(11.0), Color32::from_gray(50));
+            if resp.clicked() {
+                go = Some(page);
+            }
+        }
+        if let Some(p) = go {
+            self.count("recent_bookmark", false);
+            self.scroll_to_page(p, true);
         }
     }
 
@@ -4379,12 +4482,7 @@ impl App {
             crate::pdf::LinkTarget::Page(pp) => {
                 self.count("pdf_link_page", false);
                 let Some(i) = self.open.as_ref().and_then(|s| s.note.pages.iter().position(|p| p.pdf_page == Some(pp))) else { return };
-                if let Some(l) = self.page_layout() {
-                    let a = self.canvas_rect;
-                    let (z, [x, _]) = self.view.rest();
-                    let y = (l.pages[i][1] * z - crate::pagefit::PAD).clamp(0.0, (l.content[1] * z - a.height()).max(0.0));
-                    self.view.fly_to(z, [x, y]);
-                }
+                self.scroll_to_page(i, true);
             }
         }
     }
@@ -5571,6 +5669,38 @@ impl App {
         }
         let item = crate::draw::stroke_timed(&self.brushes[kind as usize], points, times, self.scale as f64);
         self.edit(vec![crate::ops::Op::Add { page, at, item }]);
+        if self.settings.remember_place {
+            if let Some(shown) = self.open.as_mut() {
+                shown.session.set_bookmark(crate::sync::merge::RECENT_BOOKMARKS[1], page);
+            }
+        }
+    }
+
+    /// The page in view is kept as the note's "Most Recent View" bookmark (INTENTIONS 128).
+    fn mark_view(&mut self) {
+        if !self.settings.remember_place || self.open.as_ref().is_none_or(|s| s.note.canvas) {
+            return;
+        }
+        let page = self.current_page();
+        if let Some(shown) = self.open.as_mut() {
+            if shown.session.set_bookmark(crate::sync::merge::RECENT_BOOKMARKS[0], page) {
+                self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
+            }
+        }
+    }
+
+    /// Page [i]'s top at the window's top, at the same zoom ([fly]: gliding there).
+    fn scroll_to_page(&mut self, i: usize, fly: bool) {
+        let Some(l) = self.page_layout() else { return };
+        let Some(r) = l.pages.get(i) else { return };
+        let a = self.canvas_rect;
+        let (z, [x, _]) = self.view.rest();
+        let y = (r[1] * z - crate::pagefit::PAD).clamp(0.0, (l.content[1] * z - a.height()).max(0.0));
+        if fly {
+            self.view.fly_to(z, [x, y]);
+        } else {
+            self.view.set_offset([x, y]);
+        }
     }
 
     /// Write [path]'s note (None: the open one, as it is now) as a PDF into Downloads, on a

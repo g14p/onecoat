@@ -2582,3 +2582,15 @@ the direction, not current work.
   `PdfDoc::page_links`, `platform::open_url`.
 - **Decided** (by me): with a drawing tool a plain click still draws a dot, so links need Ctrl
   there; other address kinds (files, scripts) are never opened.
+
+## 128. Open notes where I left off; Most Recent View / Edit bookmarks (Dec 12)
+
+**Request** (owner): "The page where i left of is stored as a special bookmark in the note called Most Recent View. And another one called Most Recent Edit" — on by default; going from note A page 5 to note B and back lands on page 5. A second setting "show bookmarks" shows both as clickable page markers like copyshop page markers: red with an eye icon (view), blue with a pen icon (edit), at the top of the note over the page's right side.
+
+**Change (awaiting the owner's test):**
+- Setting "Open notes where I left off" (default on): leaving a note or quitting stores the current page as the bookmark "Most Recent View"; each stroke stores its page as "Most Recent Edit". One bookmark per label, no undo step, saved with the note (normal xnote bookmarks, no format change). Opening the note scrolls to the "Most Recent View" page.
+- Merge: for these two labels, my copy wins, so they never double up.
+- Setting "Show bookmarks" (default off): red eye tab and blue pen tab with the page number; clicking one scrolls to that page.
+- Owner: "it is essential that they are "docked" to the white page top (or right side) lets get both versions to compare or as a switchable setting." The tabs stick to the page in view; setting "Bookmarks on the page's right side" (default off = top). When the page's edge is out of view they wait at the pane's edge.
+- Owner: "the page markers should also not have such a strong border." A thin edge in a darker shade of the marker's colour (final look to follow the owner's reference screenshot).
+- Fix: a note restored from the open-note cache now also opens at "Most Recent View".

@@ -22,6 +22,7 @@ pub use merge::{Base, Conflict};
 pub use store::{FileStore, MemoryStore, Stamp, Store};
 
 use crate::doc::Doc;
+use serde_json::Value;
 use crate::ops::{apply_all, locate, Op};
 use history::now_ms;
 use merge::{close, fnv, merge3};
@@ -212,6 +213,28 @@ impl Session {
         self.touched = ops.iter().filter_map(Op::page).collect();
         self.touched.sort_unstable();
         self.touched.dedup();
+    }
+
+    /// The page bookmark [label] marks (the last one so named), if any.
+    pub fn bookmark(&self, label: &str) -> Option<usize> {
+        self.doc.manifest.get("bookmarks")?.as_array()?.iter().rev().find(|b| b.get("label").and_then(Value::as_str) == Some(label))?.get("page")?.as_u64().map(|p| p as usize)
+    }
+
+    /// Put the bookmark [label] on [page] (one of that name; others stay), with no undo step:
+    /// OneCoat's "Most Recent View" and "Most Recent Edit" (INTENTIONS 128). Whether it changed.
+    pub fn set_bookmark(&mut self, label: &str, page: usize) -> bool {
+        let same = |b: &Value| b.get("label").and_then(Value::as_str) == Some(label);
+        let marks = self.doc.manifest.get("bookmarks").and_then(Value::as_array).cloned().unwrap_or_default();
+        if marks.iter().filter(|b| same(b)).count() == 1 && self.bookmark(label) == Some(page) {
+            return false;
+        }
+        let mut marks: Vec<Value> = marks.into_iter().filter(|b| !same(b)).collect();
+        marks.push(serde_json::json!({"page": page, "label": label}));
+        if let Some(m) = self.doc.manifest.as_object_mut() {
+            m.insert("bookmarks".into(), Value::Array(marks));
+        }
+        self.changed();
+        true
     }
 
     /// Make an edit: [ops] together, undone together.

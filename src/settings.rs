@@ -508,6 +508,13 @@ pub struct Settings {
     /// (INTENTIONS 66). Off by default; the Winlover's preset turns both on.
     pub note_order: bool,
     pub subnotes: bool,
+    /// A note opens on the page it was left on (its "Most Recent View" bookmark), and the page
+    /// last drawn on is kept as "Most Recent Edit" (INTENTIONS 128).
+    pub remember_place: bool,
+    /// The two bookmarks show as page markers at the top of the note, clickable.
+    pub show_bookmarks: bool,
+    /// Page markers stick out of the page's right side instead of its top (INTENTIONS 128).
+    pub bookmarks_right: bool,
     /// Count how often each OneCoat event is used ([crate::metrics]). On by default (only
     /// counts, see INTENTIONS 77); the Rentner's reminders need it.
     pub usage_metrics: bool,
@@ -536,6 +543,9 @@ impl Default for Settings {
             vim_paging: true,
             note_order: false,
             subnotes: false,
+            remember_place: true,
+            show_bookmarks: false,
+            bookmarks_right: false,
             usage_metrics: true,
             keys: Action::ALL.iter().map(|a| (*a, a.default_binding())).collect(),
         }
@@ -607,6 +617,9 @@ impl Settings {
             "vim_paging": self.vim_paging,
             "note_order": self.note_order,
             "subnotes": self.subnotes,
+            "remember_place": self.remember_place,
+            "show_bookmarks": self.show_bookmarks,
+            "bookmarks_right": self.bookmarks_right,
             "usage_metrics": self.usage_metrics,
             "shortcuts": keys,
         })
@@ -651,6 +664,15 @@ impl Settings {
         }
         if let Some(b) = v.get("subnotes").and_then(Value::as_bool) {
             s.subnotes = b;
+        }
+        if let Some(b) = v.get("remember_place").and_then(Value::as_bool) {
+            s.remember_place = b;
+        }
+        if let Some(b) = v.get("bookmarks_right").and_then(Value::as_bool) {
+            s.bookmarks_right = b;
+        }
+        if let Some(b) = v.get("show_bookmarks").and_then(Value::as_bool) {
+            s.show_bookmarks = b;
         }
         if let Some(b) = v.get("usage_metrics").and_then(Value::as_bool) {
             s.usage_metrics = b;
