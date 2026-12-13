@@ -1,6 +1,8 @@
 # What changes for macOS and Windows
 
-OneCoat runs on **Linux** only for now; macOS and Windows may follow. This list names every place
+OneCoat runs on **Linux** only for now; macOS and Windows may follow. Actively supported: KDE Plasma
+and GNOME, on Debian-based systems and NixOS; other desktops and systems are fixed on demand
+(INTENTIONS 149). This list names every place
 that assumes Linux, and what each platform would need instead, so nothing is forgotten when
 that work starts. Add to it whenever new code assumes Linux.
 
@@ -20,7 +22,7 @@ pure, tested logic. Then a port changes that file, not the whole app.
 | Default browser (`open_in_browser`) | `xdg-mime query default x-scheme-handler/https` (else `xdg-settings`), its desktop entry's `Exec` | `open -b <bundle id>` of the `https` handler (LaunchServices) | the `http` handler's command (`HKCU\…\UrlAssociations\http\UserChoice`) |
 | Web links in PDFs (`open_url`) | as `open_in_browser`, with the address; only http, https and mailto | the same | the same |
 | When a file arrived here (`arrived_ms`, for twins: which of two moves was later) | `st_ctime` (inode change time) | `st_ctime` as well | no change time: the file's creation time |
-| Bringing the browser to the front | the browser raises its window; on Wayland the compositor may not allow it (an activation token from the window would help) | `open` activates it | `AllowSetForegroundWindow` before starting it |
+| Bringing the browser to the front | **TODO** (INTENTIONS 149): on KDE the browser window opens but cannot take the focus from OneCoat; pass an xdg-activation token (`XDG_ACTIVATION_TOKEN`) | `open` activates it | `AllowSetForegroundWindow` before starting it |
 
 ## Still elsewhere (move into `platform.rs` when touched)
 

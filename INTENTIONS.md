@@ -2872,3 +2872,18 @@ The owner said that "execute the feature skill" means: ask which new feature the
   a default per profile.
 - Kept as it was (owner): every shortcut a feature adds can be changed in the settings.
 - In `skills/feature.md` this is the new step 6. The later steps moved to 7 and 8.
+
+## 149. Supported desktops and systems; .deb targets (Dec 13)
+- **Desktops (owner)**: OneCoat actively supports **KDE Plasma and GNOME**, on Wayland and X11.
+  Errors on other desktops (COSMIC, Xfce, Cinnamon, tiling compositors, …) are fixed when someone
+  reports them.
+- **Systems (owner)**: OneCoat actively supports **Debian-based systems and NixOS**. Errors on
+  other systems are fixed when someone reports them.
+- **.deb packages (owner)**: built for Debian 12 and Ubuntu / Pop!_OS 24.04. Ubuntu 22.04 is not
+  needed. Build in Debian 12 (glibc 2.36), so one binary runs on all of them.
+- **Known on GNOME (my finding, not built yet)**: GNOME draws no title bar for Wayland windows,
+  so winit shows a plain fallback bar. Fix: the Adwaita title bar (winit's `sctk-adwaita`) or our
+  own in the top bar.
+- **TODO, browser to the front (owner, seen on KDE)**: opening a link opens the browser window,
+  but the browser cannot take the focus from OneCoat. Probably needs a Wayland activation token
+  (xdg-activation) passed to the browser (`XDG_ACTIVATION_TOKEN`); also check on GNOME.
