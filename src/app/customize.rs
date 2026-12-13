@@ -430,7 +430,16 @@ impl App {
         if !wants || !self.settings.usage_metrics || self.customize.is_some() {
             return;
         }
+        let busy = ctx.input(|i| !i.events.is_empty() || i.pointer.any_down() || i.any_touches());
+        if busy {
+            self.last_input = Instant::now();
+        }
         if self.reminder_shown.is_none() && self.reminder_checked.is_none_or(|t| t.elapsed() >= REMINDER_EVERY) {
+            // Due, but the user is busy: wait, unmarked, until 5 s pass without input.
+            if let Some(rest) = crate::usage::idle_wait(self.last_input.elapsed()) {
+                ctx.request_repaint_after(rest);
+                return;
+            }
             self.reminder_checked = Some(Instant::now());
             let today = crate::metrics::today();
             if let Some(a) = self.usage.reminder(today, &self.metrics) {

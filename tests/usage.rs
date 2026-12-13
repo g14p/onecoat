@@ -56,3 +56,16 @@ fn kept_as_dates_and_read_from_the_old_file() {
     Usage::carry_over(&old, &mut m);
     assert_eq!(m.get("bold").unwrap().uses, 4, "the old counts go into the metrics");
 }
+
+/// Owner: "make reminders that are due appear only when the user is not doing anything for 5
+/// seconds" (INTENTIONS 145): before that, the time still to wait.
+#[test]
+fn a_due_reminder_waits_for_five_seconds_without_input() {
+    use onecoat_viewer::usage::{idle_wait, REMINDER_IDLE};
+    use std::time::Duration;
+    assert_eq!(REMINDER_IDLE, Duration::from_secs(5));
+    assert_eq!(idle_wait(Duration::ZERO), Some(Duration::from_secs(5)));
+    assert_eq!(idle_wait(Duration::from_millis(4900)), Some(Duration::from_millis(100)));
+    assert_eq!(idle_wait(Duration::from_secs(5)), None);
+    assert_eq!(idle_wait(Duration::from_secs(60)), None);
+}

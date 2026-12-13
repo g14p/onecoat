@@ -117,3 +117,12 @@ impl Usage {
         std::fs::rename(tmp, path)
     }
 }
+
+/// How long nothing must be touched before a due reminder shows (owner: "his / her workflow should
+/// not be interrupted", INTENTIONS 145): no key, click, pointer move, scroll or touch.
+pub const REMINDER_IDLE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// After [idle] without input: `None` when a due reminder may show now, else the time still to wait.
+pub fn idle_wait(idle: std::time::Duration) -> Option<std::time::Duration> {
+    REMINDER_IDLE.checked_sub(idle).filter(|rest| !rest.is_zero())
+}

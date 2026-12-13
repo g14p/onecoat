@@ -504,6 +504,8 @@ pub struct App {
     caret_seen: (String, Instant),
     reminder_shown: Option<Action>,
     reminder_checked: Option<Instant>,
+    /// The last key, click, pointer move, scroll or touch: due reminders wait 5 s after it.
+    last_input: Instant,
     settings_dialog: Option<Receiver<(Option<PathBuf>, Duration)>>,
     /// A message the user should see whatever the debug setting: what came of something they
     /// asked for (a file written, and where).
@@ -885,6 +887,7 @@ impl App {
             caret_seen: (String::new(), Instant::now()),
             reminder_shown: None,
             reminder_checked: None,
+            last_input: Instant::now(),
             settings_dialog: None,
             notice: None,
             settings_query: String::new(),

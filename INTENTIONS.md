@@ -2849,3 +2849,6 @@ which file changed and what changed.**
 Where: `skills/release.md`, `skills/bugfix.md`, `skills/feature.md`, `skills/README.md`,
 `common_errors.md`, `shortcut_tree.md`. The live-check harness moved from a scratch folder into
 `tools/livecheck/env.sh` so that new sessions have it.
+
+## 145. Due reminders wait until the user is idle for 5 s (Dec 13)
+The user asked that a due shortcut reminder (Rentner profile) appear only after 5 seconds without any input, so the workflow is never interrupted. Input means a key, a click, a held button, pointer movement, scrolling or touch. A due reminder waiting this way is not marked as shown and not counted; the window wakes itself when the 5 s are up (`usage::idle_wait`, `REMINDER_IDLE`).
