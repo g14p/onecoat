@@ -2897,3 +2897,6 @@ The owner said that "execute the feature skill" means: ask which new feature the
 - It pins the release skill's revisions (nixpkgs c555305, crane 5b11710) as git URLs. The derivation
   equals the earlier `--override-input` build (`m3np7yv2…-onecoat-viewer-0.43.0.drv`).
 - The release skill (step 3) says when to update it; step 6 no longer needs overrides.
+- **Owner (Dec 13)**: no reproducibility test for now, and no shared or signed builds. The owner keeps
+  building the release from the zip. How the test would work (`nix build --rebuild`, diffoscope,
+  comparing `nix hash path`) was discussed and can be picked up later.
