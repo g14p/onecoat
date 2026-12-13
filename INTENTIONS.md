@@ -2831,3 +2831,21 @@ pressed and then returns to the tool that was active before."
   key's release).
 - `editor::HeldTool`; tested in tests/editor.rs. Checked live: pen, hold Shift+E, wipe a stroke
   away, let go: the pen is back.
+
+## 144. Skills for agents: release, bugfix, feature (Dec 13)
+
+Owner: "make a new markdown for basic skills in this project": a **release** skill that a less
+experienced agent can follow without mistakes once the code is changed; a **bugfix** skill that
+questions the owner about how the bug happened (which mode, what was done, what was expected,
+what happened instead, their own guess), asks for screenshots or logs, and reads and writes
+`common_errors.md` (what kind of error, keywords, the fix, the files, the test that keeps it
+fixed); and a **feature** skill that questions the owner about the idea, checks whether it
+exists or existed, chooses a default shortcut that fits the shortcut system (`shortcut_tree.md`,
+with prefix families like Ctrl+W for windows, as in vim), a place in the menus, and a button that
+looks like OneNote's so Winlover and Rentner users find it. The exact wording is the agent's
+choice. The skills should match the real workflow and save tokens. **Whenever the owner
+criticises something an agent did because of a skill, the skill is updated, and the owner is told
+which file changed and what changed.**
+Where: `skills/release.md`, `skills/bugfix.md`, `skills/feature.md`, `skills/README.md`,
+`common_errors.md`, `shortcut_tree.md`. The live-check harness moved from a scratch folder into
+`tools/livecheck/env.sh` so that new sessions have it.

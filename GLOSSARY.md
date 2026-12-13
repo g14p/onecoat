@@ -145,9 +145,12 @@ is updated.
 | **xdotool** | A command-line program that types keys, clicks, moves the mouse and finds, moves or resizes windows on an X display. The live checks drive OneCoat (and Firefox, for comparison) with it, as a person would. | OneCoat's own keys; a test in `tests/`. |
 | **Xvfb** | A virtual X display with no screen (display `:98` here): OneCoat and Firefox run in it during live checks. | A real monitor; Wayland. |
 | **xwd** | Takes a screenshot of the X display; it is turned into a PNG to look at ("shot" in the harness). | OneCoat's own screenshot setting. |
-| **live check** | OneCoat started on the test vault in Xvfb, driven with xdotool, and checked by screenshots. | The automated tests. |
+| **live check** | OneCoat started on the test vault in Xvfb, driven with xdotool, and checked by screenshots (`tools/livecheck/env.sh`). | The automated tests. |
 | **cargo** | Rust's build tool: `cargo build`, `cargo test` (the automated tests), `cargo clippy` (the lint checks, kept clean). | The Nix build. |
 | **the full suite** | Every test target, run twice before a release: as normal, and one at a time with `TMPDIR=/dev/shm/oc-tmp --test-threads=1`. | One test file run alone. |
+| **skill** | A step-by-step guide in `skills/` (release, bugfix, feature) that an AI agent follows for recurring work; updated whenever the owner criticises what it led to. | A OneCoat feature; a profile. |
+| **common errors** | `common_errors.md`: every fixed bug with keywords, cause, fix, files and the test that keeps it fixed; read before fixing a bug. | The tests themselves; CHANGES.md. |
+| **shortcut tree** | `shortcut_tree.md`: how the default keys are grouped (tool letters, Ctrl commands, prefix families such as Ctrl+W for windows) and where new ones go. | The shortcut list in the settings; the printed shortcut PDF. |
 | **Nix build** | The reproducible build of a release from its zip: `nix build .#debug` (debug) and `nix build .` (release), each running the tests again. | A cargo build in the working folder. |
 | **release zip** | `dist/onecoat-viewer-X.zip`: the source of a release with its README "New in X", sent before the Nix builds start. | A pushed commit (nothing is pushed unless asked). |
 | **Firefox harness** | Firefox 161 run in Xvfb on a test page that records its scroll position every frame into the window title, read with xdotool: the measure OneCoat's scrolling is compared with. | OneCoat's input log. |
