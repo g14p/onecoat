@@ -63,6 +63,10 @@ pub enum Action {
     PaneRight,
     BookmarkAdd,
     PaneSwitch,
+    /// Ctrl+W A then a digit: keep the split view in that desk (INTENTIONS 147).
+    DeskSave,
+    /// Ctrl+W then a digit: bring back that desk.
+    DeskLoad,
     CommandLine,
     ScreenDown,
     ScreenUp,
@@ -99,7 +103,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 81] = [
+    pub const ALL: [Action; 83] = [
         Action::Hand,
         Action::Lasso,
         Action::Text,
@@ -148,6 +152,8 @@ impl Action {
         Action::PaneRight,
         Action::BookmarkAdd,
         Action::PaneSwitch,
+        Action::DeskSave,
+        Action::DeskLoad,
         Action::CommandLine,
         Action::ScreenDown,
         Action::ScreenUp,
@@ -242,6 +248,8 @@ impl Action {
             Action::PaneRight => "pane_right",
             Action::BookmarkAdd => "bookmark_add",
             Action::PaneSwitch => "pane_switch",
+            Action::DeskSave => "desk_save",
+            Action::DeskLoad => "desk_load",
             Action::CommandLine => "command_line",
             Action::ScreenDown => "screen_down",
             Action::ScreenUp => "screen_up",
@@ -329,6 +337,8 @@ impl Action {
             Action::PaneRight => "One pane to the right (or to the right note beside)",
             Action::BookmarkAdd => "New page marker for the page in view (Bookmarks Add)",
             Action::PaneSwitch => "Switch the two notes side by side",
+            Action::DeskSave => "Keep the split view in a desk (then a digit 0–9)",
+            Action::DeskLoad => "Bring back a desk (then a digit 0–9)",
             Action::CommandLine => "The command line (the palette, with the colon typed)",
             Action::ScreenDown => "Most of a screen down (also PageDown)",
             Action::ScreenUp => "Most of a screen up (also PageUp)",
@@ -416,6 +426,8 @@ impl Action {
             Action::PaneRight => "Ein Bereich nach rechts (oder zur rechten Notiz daneben)",
             Action::BookmarkAdd => "Neues Seitenlesezeichen für die gezeigte Seite",
             Action::PaneSwitch => "Die beiden Notizen nebeneinander tauschen",
+            Action::DeskSave => "Die geteilte Ansicht in einem Schreibtisch ablegen (dann eine Ziffer 0–9)",
+            Action::DeskLoad => "Einen Schreibtisch zurückholen (dann eine Ziffer 0–9)",
             Action::CommandLine => "Die Befehlszeile (die Palette, mit dem Doppelpunkt)",
             Action::ScreenDown => "Fast eine Bildschirmhöhe hinunter (auch Bild ab)",
             Action::ScreenUp => "Fast eine Bildschirmhöhe hinauf (auch Bild auf)",
@@ -504,6 +516,8 @@ impl Action {
             Action::PaneRight => Binding::parse("Ctrl+W L").expect("Ctrl+W L"),
             Action::BookmarkAdd => Binding::parse("Ctrl+B A").expect("Ctrl+B A"),
             Action::PaneSwitch => Binding::parse("Ctrl+W S").expect("Ctrl+W S"),
+            Action::DeskSave => Binding::parse("Ctrl+W A").expect("Ctrl+W A"),
+            Action::DeskLoad => Binding::parse("Ctrl+W").expect("Ctrl+W"),
             Action::CommandLine => Binding::parse(":").expect(":"),
             Action::ScreenDown => Binding::parse("Space").expect("Space"),
             Action::ScreenUp => Binding::parse("Shift+Space").expect("Shift+Space"),
@@ -555,7 +569,7 @@ impl Action {
             Action::InsertPicture | Action::InsertPage | Action::DeletePage => Scope::Page,
             Action::ScrollLeft | Action::ScrollDown | Action::ScrollUp | Action::ScrollRight | Action::FirstPage | Action::LastPage | Action::SearchSlash => Scope::Page,
             Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt => Scope::Everywhere,
-            Action::PaneLeft | Action::PaneRight | Action::PaneSwitch | Action::BookmarkAdd | Action::CommandLine => Scope::Panes,
+            Action::PaneLeft | Action::PaneRight | Action::PaneSwitch | Action::BookmarkAdd | Action::CommandLine | Action::DeskSave | Action::DeskLoad => Scope::Panes,
             Action::ScreenDown | Action::ScreenUp | Action::NoteStart | Action::NoteEnd | Action::ZoomIn | Action::ZoomOut | Action::ZoomReset | Action::FitWidth | Action::DeleteSelection | Action::Deselect | Action::OtherPageDown | Action::OtherPageUp => Scope::Page,
             Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRename | Action::ListRenameVim | Action::ListNew | Action::ListAll | Action::ListDelete | Action::ListIndent | Action::ListOutdent | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp => Scope::Lists,
             Action::Indent | Action::Outdent | Action::DeleteToLineStart | Action::DeleteToLineEnd => Scope::Typing,
@@ -567,7 +581,12 @@ impl Action {
     /// Whether the window's shortcut dispatcher runs it; the others are read where they act
     /// (the lists, the page view, the chords, the text) with [crate::keyseq].
     pub fn dispatched(self) -> bool {
-        !matches!(self, Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt | Action::PaneLeft | Action::PaneRight | Action::PaneSwitch | Action::BookmarkAdd | Action::CommandLine | Action::ScreenDown | Action::ScreenUp | Action::NoteStart | Action::NoteEnd | Action::ZoomIn | Action::ZoomOut | Action::ZoomReset | Action::FitWidth | Action::DeleteSelection | Action::Deselect | Action::OtherPageDown | Action::OtherPageUp | Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRename | Action::ListRenameVim | Action::ListNew | Action::ListAll | Action::ListDelete | Action::ListIndent | Action::ListOutdent | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp | Action::Indent | Action::Outdent | Action::DeleteToLineStart | Action::DeleteToLineEnd)
+        !matches!(self, Action::OpenVault | Action::OpenNote | Action::Quit | Action::RedoAlt | Action::PaneLeft | Action::PaneRight | Action::PaneSwitch | Action::DeskSave | Action::DeskLoad | Action::BookmarkAdd | Action::CommandLine | Action::ScreenDown | Action::ScreenUp | Action::NoteStart | Action::NoteEnd | Action::ZoomIn | Action::ZoomOut | Action::ZoomReset | Action::FitWidth | Action::DeleteSelection | Action::Deselect | Action::OtherPageDown | Action::OtherPageUp | Action::ListDown | Action::ListUp | Action::ListOut | Action::ListIn | Action::ListRename | Action::ListRenameVim | Action::ListNew | Action::ListAll | Action::ListDelete | Action::ListIndent | Action::ListOutdent | Action::ListSplit | Action::ListMarkSplit | Action::ListMarkSelect | Action::ListSelectDown | Action::ListSelectUp | Action::Indent | Action::Outdent | Action::DeleteToLineStart | Action::DeleteToLineEnd)
+    }
+
+    /// A shortcut that a digit 0–9 finishes (the desks): its binding is the presses before it.
+    pub fn takes_digit(self) -> bool {
+        matches!(self, Action::DeskSave | Action::DeskLoad)
     }
 
     /// Whether [self] and [other] can work at the same moment, so they must not share a key.

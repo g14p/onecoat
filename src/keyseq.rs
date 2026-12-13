@@ -17,6 +17,14 @@ pub enum Fed {
     Swallowed,
     /// The last press of this action's shortcut.
     Fire(Action),
+    /// A shortcut that a digit finishes (the desks, INTENTIONS 147), with that digit.
+    Desk(Action, u8),
+}
+
+/// The digit 0–9 of [key], top row or keypad alike (egui names both the same).
+pub fn digit(key: Key) -> Option<u8> {
+    use Key::*;
+    [Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9].iter().position(|k| *k == key).map(|i| i as u8)
 }
 
 #[derive(Debug, Default, Clone)]
@@ -66,8 +74,18 @@ impl Sequencer {
             let p = b.presses();
             p.len() > n && starts(&p, &self.typed) && (p[n].matches(key, m) || (ctrl_led && !p[n].ctrl && p[n].matches(key, loose)))
         };
-        // A shortcut finished by this press wins over a longer one it begins.
-        if let Some((a, _)) = live.iter().find(|(_, b)| fits(b) && b.presses().len() == n + 1) {
+        // A digit after all presses of a desk shortcut finishes it.
+        if n > 0 && !(m.ctrl || m.command || m.alt) {
+            if let Some(d) = digit(key) {
+                if let Some((a, _)) = live.iter().find(|(a, b)| a.takes_digit() && b.presses().len() == n && starts(&b.presses(), &self.typed)) {
+                    self.typed.clear();
+                    return Fed::Desk(*a, d);
+                }
+            }
+        }
+        // A shortcut finished by this press wins over a longer one it begins; a desk shortcut
+        // is never finished by its own presses, it waits for the digit.
+        if let Some((a, _)) = live.iter().find(|(a, b)| !a.takes_digit() && fits(b) && b.presses().len() == n + 1) {
             self.typed.clear();
             return Fed::Fire(*a);
         }

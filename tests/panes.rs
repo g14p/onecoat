@@ -39,8 +39,9 @@ fn ctrl_w_then_h_or_l_is_a_step() {
     assert_eq!(got, [Fed::Wait, Fed::Fire(Action::PaneLeft), Fed::Wait, Fed::Fire(Action::PaneRight)]);
     // Ctrl held on: Ctrl+W Ctrl+H, as vim takes it too.
     assert_eq!(feed(Pane::Content, true, &[(Key::W, CTRL), (Key::H, CTRL)])[1], Fed::Fire(Action::PaneLeft));
-    // Without vim keys there is no window chord.
-    assert_eq!(feed(Pane::Content, false, &[(Key::W, CTRL)]), [Fed::Pass]);
+    // Without vim keys Ctrl+W only leads to the desks (INTENTIONS 147), H is no step there.
+    assert_eq!(feed(Pane::Content, false, &[(Key::W, CTRL), (Key::H, NONE)]), [Fed::Wait, Fed::Swallowed]);
+    assert_eq!(feed(Pane::Content, false, &[(Key::W, CTRL), (Key::Num3, NONE)]), [Fed::Wait, Fed::Desk(Action::DeskLoad, 3)]);
 }
 
 #[test]

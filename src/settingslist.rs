@@ -253,7 +253,7 @@ impl Item {
                     ]
                     .concat(),
                 ),
-                Topic::Panes => (vec![], [sc(&[A::PaneLeft, A::PaneRight, A::PaneSwitch, A::BookmarkAdd, A::CommandLine]), fx(&[F::ColonQuit, F::ColonQuitAll])].concat()),
+                Topic::Panes => (vec![], [sc(&[A::PaneLeft, A::PaneRight, A::PaneSwitch, A::DeskSave, A::DeskLoad, A::BookmarkAdd, A::CommandLine]), fx(&[F::ColonQuit, F::ColonQuitAll])].concat()),
                 Topic::Paging => (
                     vec![Item::Toggle(Toggle::VimPaging)],
                     [

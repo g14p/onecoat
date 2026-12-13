@@ -33,6 +33,7 @@ mod shareui;
 mod twinsui;
 mod panekeys;
 mod splitui;
+mod deskui;
 use metricsui::MetricsChart;
 
 /// Screen points per content px at 100 %: xnotes content is 150 dpi, a screen point 96 dpi.
@@ -2184,6 +2185,8 @@ impl App {
                             self.count("toggle_sidebar", false);
                             self.toggle_sidebar();
                         }
+                        ribbon_gap(ui);
+                        self.desks_menu(ui, ctx);
                     }
                     Ribbon::NewHere => self.new_here_ribbon(ui, ctx),
                 }

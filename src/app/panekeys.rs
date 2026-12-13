@@ -54,6 +54,7 @@ impl App {
         let mut cmds: Vec<ListCmd> = vec![];
         let mut add_marker = false;
         let mut switch = false;
+        let mut desks: Vec<(Action, u8)> = vec![];
         // The shortcuts here (changeable, INTENTIONS 138): Ctrl+B A, Ctrl+W H / L and the lists'.
         use crate::keyseq::Fed;
         for (k, m) in presses {
@@ -68,6 +69,10 @@ impl App {
             match self.key_seq.feed(k, m, &live) {
                 Fed::Pass => {}
                 Fed::Wait | Fed::Swallowed => eaten.push((k, m)),
+                Fed::Desk(a, d) => {
+                    eaten.push((k, m));
+                    desks.push((a, d));
+                }
                 Fed::Fire(a) => {
                     eaten.push((k, m));
                     match a {
@@ -94,6 +99,13 @@ impl App {
         }
         if switch {
             self.switch_sides();
+        }
+        for (a, d) in desks {
+            if a == Action::DeskSave {
+                self.desk_save(d);
+            } else {
+                self.desk_load(ctx, d);
+            }
         }
         ctx.input_mut(|i| {
             for (k, m) in &eaten {

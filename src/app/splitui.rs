@@ -308,7 +308,7 @@ impl App {
     }
 
     /// Manual saving with edits not saved: the note stays (saying why).
-    fn unsaved_stays(&mut self) -> bool {
+    pub(super) fn unsaved_stays(&mut self) -> bool {
         let unsaved = self.open.as_ref().is_some_and(|s| s.session.mode() == SyncMode::Manual && s.session.dirty());
         if unsaved {
             self.tell(self.tr("This note has edits not saved yet: save them (Ctrl+S) first.", "Diese Notiz hat noch nicht gespeicherte Änderungen: erst speichern (Strg+S).").to_string(), None);
@@ -318,7 +318,7 @@ impl App {
 
     /// `:q` on one of two notes side by side: it closes, the other fills the content pane, and the
     /// navigation panes come back.
-    fn close_side(&mut self) {
+    pub(super) fn close_side(&mut self) {
         if self.unsaved_stays() {
             return;
         }

@@ -166,3 +166,4 @@ is updated.
 | **foot** (of a page marker) | The part of a page marker that lies on the page, fainter than the rest; folded markers show only it. | |
 | **shortcut sequence** | A shortcut of two or three presses one after the other, as Ctrl+W H or C I W; written with spaces between the presses. Any shortcut can be one. | A combination held together (Ctrl+Shift+O), which is one press. |
 | **idle** | No key, click, pointer movement, scroll or touch for a while; due reminders appear only after 5 s idle (INTENTIONS 145). | Away from the computer. |
+| **desk** | A split view (left and right note) kept in one of ten slots, 0–9, of `.onecoat/split-view-slots.json` (INTENTIONS 147): `Ctrl+W A <digit>` keeps it, `Ctrl+W <digit>` brings it back, View → Desks does both with the mouse. | A folder; the computer's desktop. |

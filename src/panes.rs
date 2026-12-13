@@ -64,7 +64,7 @@ pub fn live_actions(pane: Pane, note_open: bool, flow_owns: bool) -> Vec<Action>
         if note_open {
             out.push(Action::BookmarkAdd);
         }
-        out.extend([Action::PaneLeft, Action::PaneRight, Action::PaneSwitch]);
+        out.extend([Action::PaneLeft, Action::PaneRight, Action::PaneSwitch, Action::DeskSave, Action::DeskLoad]);
     }
     if pane != Pane::Content {
         out.extend([Action::ListDown, Action::ListUp, Action::ListOut, Action::ListIn, Action::ListRename, Action::ListRenameVim]);

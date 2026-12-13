@@ -78,3 +78,23 @@ fn a_new_shortcut_is_recorded_press_by_press_and_ends_after_a_pause() {
     assert_eq!(r.tick(RECORD_PAUSE_MS + 1.0), Recorded::Done(b("F4")));
     assert_eq!(r.so_far(), "", "starts over after");
 }
+
+#[test]
+fn desk_shortcuts_take_a_digit_after_their_presses() {
+    let c = vec![
+        (Action::PaneRight, Binding::parse("Ctrl+W L").unwrap()),
+        (Action::DeskSave, Binding::parse("Ctrl+W A").unwrap()),
+        (Action::DeskLoad, Binding::parse("Ctrl+W").unwrap()),
+    ];
+    let mut q = Sequencer::default();
+    assert_eq!(q.feed(Key::W, M::COMMAND, &c), Fed::Wait);
+    assert_eq!(q.feed(Key::A, M::NONE, &c), Fed::Wait);
+    assert_eq!(q.feed(Key::Num4, M::NONE, &c), Fed::Desk(Action::DeskSave, 4));
+    assert_eq!(q.feed(Key::W, M::COMMAND, &c), Fed::Wait);
+    assert_eq!(q.feed(Key::Num5, M::NONE, &c), Fed::Desk(Action::DeskLoad, 5));
+    assert_eq!(q.feed(Key::W, M::COMMAND, &c), Fed::Wait);
+    assert_eq!(q.feed(Key::L, M::NONE, &c), Fed::Fire(Action::PaneRight), "Ctrl+W L still moves right");
+    assert_eq!(q.feed(Key::W, M::COMMAND, &c), Fed::Wait);
+    assert_eq!(q.feed(Key::A, M::NONE, &c), Fed::Wait);
+    assert_eq!(q.feed(Key::J, M::NONE, &c), Fed::Swallowed, "no digit: nothing happens");
+}

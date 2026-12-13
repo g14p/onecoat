@@ -2855,3 +2855,12 @@ The user asked that a due shortcut reminder (Rentner profile) appear only after 
 
 ## 146. "Execute the feature skill" starts a new feature conversation (Dec 13)
 The owner said that "execute the feature skill" means: ask which new feature they want, list the features they mentioned but postponed, then take their idea pasted unstructured, structure it, compare it against the skill and grill them on the open questions. It does not mean continuing the current feature. Changed in `skills/feature.md` steps 1–2.
+
+## 147. Desks: split views kept in slots 0–9 (Dec 13)
+**Request** (owner): "a desks feature … the ability to store a split view in a desk so split views configurations can be loaded later again", kept in `.onecoat/split-view-slots.json` as `{"slots": {"0": {"left": …, "right": …}, …, "9": …}}`. "Ctrl+w a" ("Control" "windows" "add") then a digit stores, and loading "from slot 5 if there is any, else say a small warning in the info line".
+- **Loading is `Ctrl+W <digit>`** (owner's choice): `Ctrl+W L` already moves the keys to the right note (vim), so the owner's first idea `Ctrl+W L 5` could not be used. Both shortcuts can be changed; the digit always follows the presses set in the settings. They work for every profile, with vim keys off too, so `Ctrl+W` now always waits for a second press.
+- **One note open**: saving still works, the right side stays empty, and the info line adds a tip that desks are meant for split views (owner).
+- **View ribbon → Desks** (owner chose the recommended mouse place): lists the ten slots with their two note names (empty ones greyed), and "Keep the view in … ▸ 0–9".
+- **Per vault, synced** (owner): paths are stored relative to the vault, so the file works on every computer; absolute paths written by hand are read too.
+- **No scroll place in the file**: the owner pointed out that opening a note already goes to its "Most Recent View" page (INTENTIONS 128), so desks need nothing more. That is per page, and only while "Open notes where I left off" is on.
+- Decided by me: saving to a full slot overwrites it; a desk whose note is gone opens the one still there and names the missing one; loading replaces the split view shown, saving edits first as any note switch does.
