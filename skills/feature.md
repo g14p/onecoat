@@ -1,11 +1,11 @@
 ---
 name: feature
-description: Plan and build a new OneCoat feature (onecoat-viewer). Use when the owner asks for something OneCoat can't do yet, or wants a behaviour changed. Questions the owner on the idea, checks what already exists, chooses the shortcut, the menu place and a OneNote-like button, then builds it test-first.
+description: Plan and build a new OneCoat feature (onecoat-viewer). Use when the owner says "execute the feature skill" or asks for something OneCoat can't do yet, or wants a behaviour changed. Always starts by asking which feature (listing postponed ones), takes an unstructured idea, structures it and grills the owner on open points, checks what already exists, chooses the shortcut, the menu place and a OneNote-like button, then builds it test-first.
 ---
 
 # Add a OneCoat feature
 
-Order: **understand → look for what exists → design (key, menu, button) → confirm once →
+Order: **ask which feature → structure + grill → understand → look for what exists → design (key, menu, button) → confirm once →
 build test-first → document → commit.**
 The owner explains things once. Your job is to turn that into decisions quickly, and to ask only
 what you can't decide yourself.
@@ -23,19 +23,35 @@ what you can't decide yourself.
 - Don't ask about edge cases. Decide them, build them, and list what you decided.
 - End every answer with the free disk space: `df -h /home | tail -1`.
 
-## 1. Understand the idea (one AskUserQuestion round, at most 4 questions)
-Before you ask, write down for yourself what you think the feature is. Then ask only what is
-still open. Choose from:
-- **The idea in one sentence**, and the situation where they want it ("when I …, I want …").
-- **Who it's for**: every profile, or mostly Winlover / Rentner / Developer? This decides how
-  visible it must be.
-- **The default shortcut**: should there be one? Offer the key you propose from step 3 as option 1
-  "(Recommended)", plus one alternative and "no default key".
-- **The menu place**: offer your proposal from step 4 as option 1.
-Put a preview (a small ASCII mock of the ribbon or menu) on the options when the layout is the
-question.
+## 1. Ask which feature (always, even when invoked with no idea)
+"Execute the feature skill" means: **start a new feature conversation**. It does NOT mean to
+continue a feature you were already building.
+1. Collect postponed features the owner mentioned but nobody built yet:
+   - the session summary's pending/backlog lists;
+   - pending tasks (TaskList);
+   - `grep -n -i "later\|postpone\|parked\|backlog" INTENTIONS.md`;
+   - `BACKLOG*` files.
+2. In plain text, ask: "Which feature would you like?" Under it, show a numbered list of those
+   postponed features, one line each with their source (INTENTIONS N, task #N). Say they can pick
+   a number or paste a new idea in any form, unstructured is fine. Then **stop and wait**.
 
-## 2. Does it exist already, or did it once, or is there something to build on?
+## 2. Structure the pasted idea and grill
+When the idea arrives (often a long, unstructured paste):
+1. Restate it as a structured spec:
+   - goal ("when I …, I want …");
+   - who it's for (profiles);
+   - behaviour, as numbered points;
+   - what's out of scope.
+2. Compare it against this skill's checklist: does it exist already (step 3), shortcut (step 4),
+   menu place and button (step 5), xnote-format impact (rule 0), profiles, INTENTIONS conflicts.
+   Mark each item: decided by owner / proposed by me / open.
+3. Grill: ask every question still open, a few at a time (AskUserQuestion, at most 4 per round).
+   Put your proposal first as "(Recommended)", with ASCII previews for layout questions.
+   Repeat rounds until nothing that changes behaviour is open. Pure edge cases are still yours
+   to decide (rule 0); list them, don't ask.
+4. Show the final spec. Then go on.
+
+## 3. Does it exist already, or did it once, or is there something to build on?
 Run these before you design anything:
 ```bash
 grep -n -i "<words>" INTENTIONS.md GLOSSARY.md CHANGES.md common_errors.md
@@ -50,7 +66,7 @@ git -C .. log --oneline -i --grep="<word>" | head
   hold-to-use key copies `HeldTool`/Shift+E, a cross-note action reuses `src/clip.rs`, a list
   action copies the `List*` actions).
 
-## 3. Choose the default shortcut
+## 4. Choose the default shortcut
 Read `shortcut_tree.md` first. Then:
 1. Choose the **scope** (Page / Lists / Typing / Panes / Everywhere). It decides which modes the
    key works in.
@@ -62,7 +78,7 @@ Read `shortcut_tree.md` first. Then:
 4. Ask yourself: would a OneNote user expect this key to do something else? If so, pick another.
 5. If you changed or added a default, update `shortcut_tree.md`, including its changelog line.
 
-## 4. Menu place and button (for features you reach with the mouse)
+## 5. Menu place and button (for features you reach with the mouse)
 Skip this for tiny editing actions ("delete the last line"). Add it for anything a person would
 look for ("start split view of the marked notes").
 - **Place**: where OneNote has it. The top bar has `File` (a menu) and the ribbon tabs `Draw`,
@@ -81,11 +97,11 @@ look for ("start split view of the marked notes").
   point at it. Add a written how-to to `WRITTEN` in `src/howto.rs` if it's reached by clicks.
 - **Usage count**: `self.count("<action_id>", false)` on click (`true` when the shortcut was
   used), so the Rentner reminders and metrics see it.
-- Check the look live (step 6) and compare it with the buttons next to it.
+- Check the look live (step 7) and compare it with the buttons next to it.
 
-## 5. Confirm once, then build
+## 6. Confirm once, then build
 Send the owner a short plan, about 5 lines: what it does, the key, the place, the button, and the
-edge cases you decided. Ask a question only if step 1 left something open. Otherwise go
+edge cases you decided. Ask a question only if step 2 left something open. Otherwise go
 straight on.
 
 **Adding an `Action`** (a shortcut) touches, all in `src/settings.rs`: the enum variant, `ALL`
@@ -104,7 +120,7 @@ mkdir -p /dev/shm/oc-tmp && TMPDIR=/dev/shm/oc-tmp cargo test --no-fail-fast -- 
 cargo clippy --all-targets 2>&1 | grep -E "^(warning|error)" | sort | uniq -c
 ```
 
-## 6. Check it live, document it, commit
+## 7. Check it live, document it, commit
 - Live check with `tools/livecheck/env.sh` (see `skills/bugfix.md` §4). Take a screenshot of the
   new button or behaviour and look at it.
 - `INTENTIONS.md`: a new section with the owner's words, the decisions and the defaults.
