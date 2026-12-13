@@ -43,7 +43,8 @@ When the idea arrives (often a long, unstructured paste):
    - behaviour, as numbered points;
    - what's out of scope.
 2. Compare it against this skill's checklist: does it exist already (step 3), shortcut (step 4),
-   menu place and button (step 5), xnote-format impact (rule 0), profiles, INTENTIONS conflicts.
+   menu place and button (step 5), colon command and settings toggle (step 6), xnote-format
+   impact (rule 0), profiles, INTENTIONS conflicts.
    Mark each item: decided by owner / proposed by me / open.
 3. Grill: ask every question still open, a few at a time (AskUserQuestion, at most 4 per round).
    Put your proposal first as "(Recommended)", with ASCII previews for layout questions.
@@ -97,10 +98,27 @@ look for ("start split view of the marked notes").
   point at it. Add a written how-to to `WRITTEN` in `src/howto.rs` if it's reached by clicks.
 - **Usage count**: `self.count("<action_id>", false)` on click (`true` when the shortcut was
   used), so the Rentner reminders and metrics see it.
-- Check the look live (step 7) and compare it with the buttons next to it.
+- Check the look live (step 8) and compare it with the buttons next to it.
 
-## 6. Confirm once, then build
-Send the owner a short plan, about 5 lines: what it does, the key, the place, the button, and the
+## 6. Colon command and settings toggle
+Think about both and ask the owner in the step 2 grill (put your proposal first).
+- **Colon command**: should the feature get a `:name` in the colon line, next to `:q`, `:w`,
+  `:switch`? Propose one when it makes sense: an action on the open note or pane that vim users
+  would type, or one that takes an argument (`:desk 3`). Skip it for pure drawing or mouse
+  actions. Build it as a variant of `enum Command` in `src/commands.rs` (parse it there, test it
+  in `tests/commands.rs`), run it in `run_command` in `src/app/splitui.rs`, and count it with
+  `self.count("<action_id>", true)`.
+- **Settings toggle**: ask which profiles (Winlover, Rentner, Developer) benefit. If some profile
+  may find the feature in the way, add an on/off switch in the settings with a default per
+  profile, an English and German label, and a test that each profile gets its default. When the
+  switch is off, the shortcut, button and colon command do nothing visible.
+- **Shortcuts stay changeable**: every shortcut the feature adds is an `Action`, so the owner can
+  rebind it in the settings. Never hard-code a key.
+Add the colon command and the toggle to the plan in step 7.
+
+## 7. Confirm once, then build
+Send the owner a short plan, about 6 lines: what it does, the key, the place, the button, the
+colon command, the settings toggle, and the
 edge cases you decided. Ask a question only if step 2 left something open. Otherwise go
 straight on.
 
@@ -120,7 +138,7 @@ mkdir -p /dev/shm/oc-tmp && TMPDIR=/dev/shm/oc-tmp cargo test --no-fail-fast -- 
 cargo clippy --all-targets 2>&1 | grep -E "^(warning|error)" | sort | uniq -c
 ```
 
-## 7. Check it live, document it, commit
+## 8. Check it live, document it, commit
 - Live check with `tools/livecheck/env.sh` (see `skills/bugfix.md` §4). Take a screenshot of the
   new button or behaviour and look at it.
 - `INTENTIONS.md`: a new section with the owner's words, the decisions and the defaults.

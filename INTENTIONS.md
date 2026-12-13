@@ -2864,3 +2864,11 @@ The owner said that "execute the feature skill" means: ask which new feature the
 - **Per vault, synced** (owner): paths are stored relative to the vault, so the file works on every computer; absolute paths written by hand are read too.
 - **No scroll place in the file**: the owner pointed out that opening a note already goes to its "Most Recent View" page (INTENTIONS 128), so desks need nothing more. That is per page, and only while "Open notes where I left off" is on.
 - Decided by me: saving to a full slot overwrites it; a desk whose note is gone opens the one still there and names the missing one; loading replaces the split view shown, saving edits first as any note switch does.
+
+## 148. Feature skill: colon command and settings toggle (Dec 13)
+- The owner asked that the feature skill also asks about, and thinks about, a colon command
+  (`:name`) for each new feature, when one makes sense.
+- If some profiles may not find a feature useful, it gets an on/off switch in the settings with
+  a default per profile.
+- Kept as it was (owner): every shortcut a feature adds can be changed in the settings.
+- In `skills/feature.md` this is the new step 6. The later steps moved to 7 and 8.
