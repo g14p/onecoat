@@ -2887,3 +2887,13 @@ The owner said that "execute the feature skill" means: ask which new feature the
 - **TODO, browser to the front (owner, seen on KDE)**: opening a link opens the browser window,
   but the browser cannot take the focus from OneCoat. Probably needs a Wayland activation token
   (xdg-activation) passed to the browser (`XDG_ACTIVATION_TOKEN`); also check on GNOME.
+
+## 150. flake.lock ships with the source (Dec 13)
+- **Owner**: add a `flake.lock`, and update it in releases only when necessary.
+- Why: without it, the owner's `nix run .` used the newest nixpkgs of that day, so their builds
+  differed from mine. Pinned, both builds have the same recipe and store path. That is needed to
+  share a build (a signed cache) and to check one with `nix build --rebuild` (discussed Dec 13;
+  not decided yet).
+- It pins the release skill's revisions (nixpkgs c555305, crane 5b11710) as git URLs. The derivation
+  equals the earlier `--override-input` build (`m3np7yv2…-onecoat-viewer-0.43.0.drv`).
+- The release skill (step 3) says when to update it; step 6 no longer needs overrides.

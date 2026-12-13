@@ -55,6 +55,13 @@ existing sections.
 - `Cargo.lock`: the `[[package]] name = "onecoat-viewer"` entry, its `version` line. Edit only
   that one line. Do not run `cargo update`.
 - `cargo test --test about` must now pass.
+- **`flake.lock`** pins nixpkgs and crane, so the owner's `nix run .` uses the same recipe as your
+  build (the same store path; needed for sharing builds and for `--rebuild` checks, INTENTIONS 150).
+  Update it only when necessary: a new Rust or crate needs a newer compiler, a library bug or
+  security fix in nixpkgs, or the pin is older than about three months. Then:
+  `nix flake lock --override-input nixpkgs 'git+https://github.com/NixOS/nixpkgs?ref=nixos-unstable&shallow=1' --override-input crane 'git+https://github.com/ipetkov/crane?shallow=1'`
+  (git URLs: the container cannot use `github:` ones), the full check and both Nix builds, and one line in CHANGES ("Built with
+  nixpkgs of DATE"). Otherwise leave it unchanged. Never edit it by hand.
 - `git -C $R add -A onecoat-viewer && git -C $R commit -m "Release X"` plus the attribution lines.
 
 ## 4. Release folder → zip
@@ -93,12 +100,11 @@ cd onecoat-viewer-X/onecoat-viewer && git init -q && git add -A   # flakes only 
 ```
 
 ## 6. Nix builds (they run the whole test suite inside)
-Run both from inside `$S/unzXTAG/onecoat-viewer-X/onecoat-viewer`. The overrides pin inputs that
-the container can fetch:
+Run both from inside `$S/unzXTAG/onecoat-viewer-X/onecoat-viewer`. `flake.lock` pins the inputs
+(as git URLs the container can fetch), so no overrides are needed:
 ```bash
-O=(--override-input crane 'git+https://github.com/ipetkov/crane?rev=5b11710bb76ad7a97764dc630775a89d34d8c019&shallow=1' --override-input nixpkgs 'git+https://github.com/NixOS/nixpkgs?rev=c555305170f8bdcc9d420912c04cdf3d6d61d08c&shallow=1')
-nix build .#debug "${O[@]}" -L -o result-debug > $S/nixdbg.log 2>&1; echo debug $?
-nix build . "${O[@]}" -L > $S/nixrel.log 2>&1; echo release $?
+nix build .#debug -L -o result-debug > $S/nixdbg.log 2>&1; echo debug $?
+nix build . -L > $S/nixrel.log 2>&1; echo release $?
 for f in $S/nixdbg.log $S/nixrel.log; do grep -oE "[0-9]+ passed; [0-9]+ failed" $f | awk '{p+=$1;f+=$3}END{print p,f}'; done
 ```
 Each build takes a long time. Run each in the background (`run_in_background`) and wait for the
@@ -112,7 +118,8 @@ Give the version, the commit hash, the zip name, the test counts of both builds
 (`debug 753/0, release 753/0`), and the free disk space.
 
 ## Known traps
-- `nix build` "GitHub access … not enabled": you forgot `"${O[@]}"`, or you used `--inputs-from`.
+- `nix build` "GitHub access … not enabled": `flake.lock` is missing or not `git add`ed, or you
+  used `--inputs-from` or `nix flake update`. Lock with git URLs as in step 3.
 - Nix ignores files git doesn't know about: always `git init && git add -A` in the unpacked copy.
 - `tests/about.rs` fails: the CHANGES heading doesn't match Cargo.toml exactly, or a bullet has
   no `de:` line.
