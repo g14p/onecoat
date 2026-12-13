@@ -1966,7 +1966,7 @@ impl App {
                         ui.close();
                         self.ask(true);
                     }
-                    if ui.button("Browse for a vault or note…").on_hover_text("The built-in browser (works without a desktop file dialog, e.g. in Docker)").clicked() {
+                    if ui.button("Browse for a vault or note…").on_hover_text("The built-in browser (works without a desktop file dialog, e.g. without xdg-desktop-portal)").clicked() {
                         self.count("open_vault", false);
                         ui.close();
                         self.browser = Some(Browser::at(crate::platform::dialog_start(crate::platform::home(), &self.root)));
@@ -4516,7 +4516,7 @@ impl App {
         let mut open_one: Option<PathBuf> = None;
         let mut cancel = false;
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let places = browse::places(home.as_deref(), &[PathBuf::from("/notes")]);
+        let places = browse::places(home.as_deref(), &[]);
         let r = egui::Modal::new(egui::Id::unique("open-folder")).show(ctx, |ui| {
             ui.set_width(560.0);
             ui.set_max_width(560.0);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The built-in folder browser behind File → Open folder: used when the desktop has no file
-//! dialog to offer (inside Docker, or without an xdg-desktop-portal), and always on request.
+//! dialog to offer (without an xdg-desktop-portal), and always on request.
 
 use crate::library::is_note;
 use std::path::{Path, PathBuf};
@@ -48,7 +48,7 @@ pub fn list_dirs(dir: &Path) -> Vec<Entry> {
 }
 
 /// Where to start browsing: home, the usual cloud folders that exist under it, any [extra]
-/// folders that exist (the container's /notes), and the file system root.
+/// folders that exist, and the file system root.
 pub fn places(home: Option<&Path>, extra: &[PathBuf]) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
     if let Some(h) = home {

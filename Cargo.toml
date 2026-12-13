@@ -45,3 +45,30 @@ lto = "thin"
 # a release build, so paging through a long PDF outran the renderer (INTENTIONS 80).
 [profile.dev.package."*"]
 opt-level = 3
+
+# The .deb for Debian 12+, Ubuntu 24.04+ and Pop!_OS 24.04+ (INTENTIONS 151). Built in Debian 12
+# by tools/deb/build.sh with cargo-deb, so one binary runs on all of them (glibc 2.36).
+[package.metadata.deb]
+name = "onecoat-viewer"
+maintainer = "OneCoat developers <onecoat@invalid>"
+copyright = "OneCoat developers"
+license-file = ["LICENSE", "0"]
+extended-description = """\
+OneCoat is a native editor for handwritten xnotes notes (.xnote). Point it at a folder, for \
+example a Nextcloud folder, and it shows every note in it and updates by itself when the \
+phone syncs a change. It draws ink, pencil, shapes, pictures, text and PDFs, and edits them."""
+section = "graphics"
+priority = "optional"
+# The window, OpenGL, Wayland and X11 libraries are loaded at run time, so $auto misses them.
+depends = "$auto, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6"
+recommends = "xdg-desktop-portal, xdg-utils"
+assets = [
+    ["target/release/onecoat-viewer", "usr/bin/", "755"],
+    ["fonts/**/*", "usr/share/onecoat-viewer/fonts/", "644"],
+    ["icons/*", "usr/share/onecoat-viewer/icons/", "644"],
+    ["assets/onecoat-viewer.desktop", "usr/share/applications/", "644"],
+    ["assets/onecoat-viewer.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["assets/onecoat-viewer.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["THIRD-PARTY-NOTICES.txt", "usr/share/doc/onecoat-viewer/", "644"],
+    ["CHANGES.md", "usr/share/doc/onecoat-viewer/", "644"],
+]

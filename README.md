@@ -473,7 +473,7 @@ switches to it and watches it from then on. View mode is read-only.
 * **File → Browse folders…** is a built-in browser. It offers Home, your cloud
   folders (Nextcloud, Dropbox, …) and `/`, and shows how many notes each folder holds.
   It works everywhere, and it is what *Open vault* uses when no desktop dialog is
-  available (no xdg-desktop-portal, or inside Docker).
+  available (no xdg-desktop-portal).
 * **File → Open recent** lists the last eight folders. Started without a path, the
   viewer reopens the last folder. On the very first start it opens the browser.
   The list lives in `~/.config/onecoat/viewer.json`.
@@ -489,18 +489,60 @@ xdg.portal = { enable = true; extraPortals = [ pkgs.xdg-desktop-portal-gtk ]; };
 If something does nothing, run with `ONECOAT_DEBUG=1` to print what the viewer
 receives (keys, wheel, file dialog) to the terminal.
 
-## Run it with Docker Compose
+## Install it on Debian, Ubuntu and Pop!_OS
+
+Supported: Debian 12 and newer, Ubuntu 24.04 and newer, Pop!_OS 24.04 and newer, on KDE Plasma
+or GNOME. Each release comes with a `.deb`:
 
 ```bash
-cd onecoat-viewer
-xhost +SI:localuser:$(id -un)            # once per login: let your user's containers use the display
-env UID=$(id -u) GID=$(id -g) NOTES_DIR=~/Nextcloud/Notes docker compose up --build
+sudo apt install ./onecoat-viewer_X-1_amd64.deb
 ```
 
-The window opens on your desktop and the notes folder is mounted read-only.
-* **Wayland:** if `WAYLAND_DISPLAY` is set, the container connects to Wayland natively; otherwise it uses X11/XWayland.
-* **No network:** the container has no network access.
-* **GPU:** for GPU rendering, uncomment `devices: /dev/dri` in `docker-compose.yml`. Without it, Mesa renders in software, which is plenty for a viewer.
+It installs `onecoat-viewer` with its fonts, icons and a menu entry. Remove it with
+`sudo apt remove onecoat-viewer`.
+
+## Tutorial: build OneCoat yourself
+
+Every way starts in the unpacked release zip (or a checkout), in the `onecoat-viewer` folder.
+
+**NixOS** (any Linux with Nix and flakes):
+
+```bash
+nix run .                 # build and start it
+nix profile install .     # or keep it installed
+```
+
+On NixOS you can also add it to your configuration, see *Run it on NixOS* at the top.
+
+**Debian, Ubuntu, Pop!_OS** (and other Debian-based systems):
+
+```bash
+make deps                 # apt packages and Rust via rustup (asks for sudo)
+. ~/.cargo/env            # only once, right after rustup was installed
+make                      # build (a few minutes)
+make install              # install into ~/.local
+onecoat-viewer
+```
+
+**Arch, Manjaro, EndeavourOS** (and other Arch-based systems; not tested on every release,
+errors are fixed on demand):
+
+```bash
+make deps                 # pacman packages, including Arch's own rust
+make
+make install
+onecoat-viewer
+```
+
+`make install` puts the program in `~/.local/bin`, the fonts and icons in
+`~/.local/share/onecoat-viewer` and a menu entry in `~/.local/share/applications`. If your shell
+doesn't find `onecoat-viewer`, log out and in again, or add `~/.local/bin` to `PATH`. For all
+users: `make && sudo make install PREFIX=/usr/local`. `make uninstall` (with the same `PREFIX`) removes
+it again, and `make test` runs the tests.
+
+**Build the .deb** (needs Docker; builds in Debian 12, so it runs on all the systems above):
+`tools/deb/build.sh` writes `dist/onecoat-viewer_VERSION-1_amd64.deb`, and
+`tools/deb/test.sh dist/….deb` installs and starts it in Debian 12, Debian 13 and Ubuntu 24.04.
 
 ## Options
 
@@ -536,7 +578,7 @@ is only half-downloaded keeps the old picture on screen until it is complete.
 folder each with its licence. The flow text (a note's rich text) is measured and drawn with
 them, so lines break where they break on the phone. OneCoat looks for them in
 `$ONECOAT_FONTS`, then `fonts/` next to the program, `../share/onecoat-viewer/fonts/` from it
-(the Nix package), `~/.local/share/onecoat-viewer/fonts/`, and this folder's `fonts/`. The tests
+(the Nix package and the .deb), `~/.local/share/onecoat-viewer/fonts/`, and this folder's `fonts/`. The tests
 measure with them too, so a build from the zip (`nix run .`) has everything it needs.
 
 ## Tests

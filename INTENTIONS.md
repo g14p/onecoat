@@ -2900,3 +2900,25 @@ The owner said that "execute the feature skill" means: ask which new feature the
 - **Owner (Dec 13)**: no reproducibility test for now, and no shared or signed builds. The owner keeps
   building the release from the zip. How the test would work (`nix build --rebuild`, diffoscope,
   comparing `nix hash path`) was discussed and can be picked up later.
+
+## 151. Docker dropped, .deb, Makefile and build tutorial (Dec 13)
+- **Owner**: drop Docker. Running OneCoat in a container never worked well: the X display was
+  not passed through. My review also found the notes mounted read-only (wrong for an editor), no
+  lasting settings and no file-chooser portal. `Dockerfile` and `docker-compose.yml` are gone; the
+  folder browser no longer offers `/notes`. Docker is still used, only on the build machine, to
+  build the .deb in a clean Debian 12 and to test it.
+- **The .deb** (`tools/deb/build.sh`, cargo-deb metadata in `Cargo.toml`): built in Debian 12 so it
+  runs on Debian 12+, Ubuntu 24.04+ and Pop!_OS 24.04+. It installs the same files as the Nix
+  package (binary, fonts, icons, menu entry, notices). Because the window and GL libraries are
+  loaded at run time, they are listed by hand in `depends`. The maintainer field is a placeholder,
+  never a person's address. `tools/deb/test.sh` installs it in Debian 12, Debian 13 and Ubuntu
+  24.04 and starts it on a virtual X server.
+- **Owner: release order**: 1. send the zip (the owner builds from it), 2. build the Nix debug
+  build to prove it builds, 3. send screenshots that show every feature and bugfix of the release
+  working, 4. build and send the .deb. The Nix release build is the owner's (release skill
+  steps 4–8).
+- **Owner: a Makefile** for Debian-based systems, which also covers **Arch-based systems** (`make
+  deps` picks apt or pacman; on Debian Rust comes from rustup because apt's is too old for eframe,
+  on Arch from pacman). `make install` goes to `~/.local` without sudo; `PREFIX=/usr/local` for all
+  users. Arch is not actively supported (149): it is built on demand and fixed on demand.
+- **Owner: README tutorial** "build OneCoat yourself" for NixOS, Debian-based and Arch-based.

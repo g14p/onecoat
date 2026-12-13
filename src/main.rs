@@ -89,7 +89,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("onecoat-viewer: cannot open a window: {e}");
-            eprintln!("  Is DISPLAY or WAYLAND_DISPLAY set? In Docker, see docker-compose.yml.");
+            eprintln!("  Is DISPLAY or WAYLAND_DISPLAY set? OneCoat needs a desktop session (Wayland or X11).");
             ExitCode::from(1)
         }
     }

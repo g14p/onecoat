@@ -35,7 +35,7 @@ pure, tested logic. Then a port changes that file, not the whole app.
 | `src/desktop.rs` | installs an icon and a `.desktop` entry so the launcher finds OneCoat | an app bundle's `Info.plist` and icon | a Start menu shortcut, icon in the `.exe` |
 | `src/pinch.rs` | touchpad pinch from Wayland pointer gestures or XInput 2.4 | winit reports pinch itself | winit / precision touchpad gestures |
 | `src/app.rs` (`ask`, `file_dialog`) | the desktop's file dialog through xdg-desktop-portal (needs `DBUS_SESSION_BUS_ADDRESS`), else the built-in browser | `rfd` uses the native dialog; drop the D-Bus check | same |
-| `src/browse.rs` (`places`) | places of the built-in browser: home, `/notes` (Docker) | add `/Volumes` | drive letters |
+| `src/browse.rs` (`places`) | places of the built-in browser: home and the usual cloud folders | add `/Volumes` | drive letters |
 | `src/app.rs` (input log, debug) | reads `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`, `WAYLAND_DISPLAY` | — | — |
 | `src/app.rs` (input log "Save log") | writes into `$HOME` | fine | `%USERPROFILE%` |
 | `src/flowview.rs` | fonts looked up under `$HOME` | fine | `%USERPROFILE%` |
@@ -46,4 +46,4 @@ pure, tested logic. Then a port changes that file, not the whole app.
 | `src/settings.rs`, help, shortcut sheet | shortcuts shown as Ctrl, Alt | ⌘ and ⌥ (egui's `command` already maps Ctrl to ⌘) | as now |
 | `src/focuskeys.rs` | Alt tapped alone focuses the File menu (as on Windows and KDE) | not a Mac habit; the menu bar is the system's | as now |
 | `src/shortcutpdf.rs` | the sheet opens the print dialog by a PDF script: Firefox runs it, Chrome/Chromium not for a file | Safari and Preview ignore it (press ⌘P) | Edge: like Chrome |
-| `flake.nix`, packaging | Nix builds for Linux | a `.app`/`.dmg` build | an `.msi`/installer build |
+| `flake.nix`, `Makefile`, `tools/deb/`, `[package.metadata.deb]` | Nix builds, a .deb (Debian 12+, Ubuntu 24.04+), `make install` on Debian- and Arch-based systems | a `.app`/`.dmg` build | an `.msi`/installer build |

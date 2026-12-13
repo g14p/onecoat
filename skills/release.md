@@ -1,6 +1,6 @@
 ---
 name: release
-description: Build and ship the next OneCoat release (CHANGES, version bump, zip, Nix debug and release builds) after the code changes are done and committed. Use when the owner says "release".
+description: Build and ship the next OneCoat release (CHANGES, version bump, zip, Nix debug build, screenshots of every change, .deb) after the code changes are done and committed. Use when the owner says "release".
 ---
 
 # Release OneCoat
@@ -12,7 +12,9 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
 - **Never `git push`.** Commit locally on branch `xnote-smart-sync`. The stop hook nags about
   unpushed commits. Decline that in one line, citing the owner's rule.
 - `rm` only literal paths or `"${VAR:?}"`. Never `rm -rf $VAR/…` with a bare variable.
-- Send the zip **before** you start the Nix builds.
+- Order (the owner's): **1. send the zip** (the owner builds from it), **2. build the Nix debug
+  build** to prove it builds, **3. send screenshots** that show every feature and bugfix of this
+  release working, **4. build and send the .deb**.
 - Report the container's free disk space (`df -h /home | tail -1`) at the end of every answer.
 - Never put the owner's e-mail address anywhere.
 - Commit messages end with the attribution lines that the system reminder gives.
@@ -60,7 +62,7 @@ existing sections.
   Update it only when necessary: a new Rust or crate needs a newer compiler, a library bug or
   security fix in nixpkgs, or the pin is older than about three months. Then:
   `nix flake lock --override-input nixpkgs 'git+https://github.com/NixOS/nixpkgs?ref=nixos-unstable&shallow=1' --override-input crane 'git+https://github.com/ipetkov/crane?shallow=1'`
-  (git URLs: the container cannot use `github:` ones), the full check and both Nix builds, and one line in CHANGES ("Built with
+  (git URLs: the container cannot use `github:` ones), the full check and the Nix debug build, and one line in CHANGES ("Built with
   nixpkgs of DATE"). Otherwise leave it unchanged. Never edit it by hand.
 - `git -C $R add -A onecoat-viewer && git -C $R commit -m "Release X"` plus the attribution lines.
 
@@ -89,7 +91,7 @@ Zip it and send it:
 (cd $S/relXTAG && zip -qr $R/dist/onecoat-viewer-X.zip onecoat-viewer-X)
 ```
 Send `$R/dist/onecoat-viewer-X.zip` with SendUserFile (status `normal`) **now, before the Nix
-builds**.
+build**. The owner builds from it.
 
 ## 5. Free disk, unpack a clean copy
 ```bash
@@ -99,23 +101,46 @@ mkdir $S/unzXTAG && cd $S/unzXTAG && unzip -q $R/dist/onecoat-viewer-X.zip
 cd onecoat-viewer-X/onecoat-viewer && git init -q && git add -A   # flakes only see tracked files
 ```
 
-## 6. Nix builds (they run the whole test suite inside)
-Run both from inside `$S/unzXTAG/onecoat-viewer-X/onecoat-viewer`. `flake.lock` pins the inputs
+## 6. Nix debug build (it runs the whole test suite inside)
+Run it from inside `$S/unzXTAG/onecoat-viewer-X/onecoat-viewer`. `flake.lock` pins the inputs
 (as git URLs the container can fetch), so no overrides are needed:
 ```bash
 nix build .#debug -L -o result-debug > $S/nixdbg.log 2>&1; echo debug $?
-nix build . -L > $S/nixrel.log 2>&1; echo release $?
-for f in $S/nixdbg.log $S/nixrel.log; do grep -oE "[0-9]+ passed; [0-9]+ failed" $f | awk '{p+=$1;f+=$3}END{print p,f}'; done
+grep -oE "[0-9]+ passed; [0-9]+ failed" $S/nixdbg.log | awk '{p+=$1;f+=$3}END{print p,f}'
 ```
-Each build takes a long time. Run each in the background (`run_in_background`) and wait for the
-notification. Do not poll with sleep. Both must exit 0, and both counts must show the same number
-passed with 0 failed. A test that fails only here: `grep -B5 -A30 "panicked" $S/nixrel.log`,
-then fix it (bugfix skill), commit, and **start again at step 4**, using the same version
-number with the zip rebuilt.
+It takes a long time. Run it in the background (`run_in_background`) and wait for the
+notification. Do not poll with sleep. It must exit 0 with 0 failed. The release build
+(`nix build .`) is the owner's, from the zip. A test that fails only here:
+`grep -B5 -A30 "panicked" $S/nixdbg.log`, then fix it (bugfix skill), commit, and **start again
+at step 4**, using the same version number with the zip rebuilt.
 
-## 7. Report (short)
-Give the version, the commit hash, the zip name, the test counts of both builds
-(`debug 753/0, release 753/0`), and the free disk space.
+## 7. Screenshots of every change (from the Nix debug binary)
+List every bullet of this release's CHANGES.md section. For each one, drive the app built in
+step 6 with the live-check harness (`skills/bugfix.md` §4) and take a screenshot that shows it
+working: a feature in use, a bug's old trigger now behaving right.
+```bash
+export ONECOAT_BIN=$PWD/result-debug/bin/onecoat-viewer
+export LC=$S/lcXTAG; mkdir -p $LC/vault; cp tests/fixtures/basic.xnote $LC/vault/
+. $V/tools/livecheck/env.sh; start $LC/vault   # drive it, then: shot ch1-<short-name>
+```
+Look at every screenshot with Read before you send it. A bullet that can't be seen (a speed-up,
+a file-format fix) gets a one-line note instead of a picture. Send all of them in one SendUserFile
+call, with a caption that maps each file to its CHANGES bullet. If one shows the change is not
+working, stop and fix it (bugfix skill), then start again at step 4. Use only test fixtures,
+never the owner's private notes. `stop` the app afterwards.
+
+## 8. Build and send the .deb
+From `$V` (needs Docker; start `dockerd` in the background if `docker info` fails):
+```bash
+tools/deb/build.sh > $S/deb.log 2>&1; echo deb $?     # → $V/dist/onecoat-viewer_X-1_amd64.deb
+tools/deb/test.sh dist/onecoat-viewer_X-1_amd64.deb > $S/debtest.log 2>&1; echo debtest $?
+```
+`test.sh` installs it in Debian 12, Debian 13 and Ubuntu 24.04 and starts it there. Both must exit
+0. Then send the .deb with SendUserFile (status `normal`, display `attach`).
+
+## 9. Report (short)
+Give the version, the commit hash, the zip and .deb names, the test count of the debug build
+(`debug 753/0`), the .deb check result, and the free disk space.
 
 ## Known traps
 - `nix build` "GitHub access … not enabled": `flake.lock` is missing or not `git add`ed, or you
@@ -123,7 +148,8 @@ Give the version, the commit hash, the zip name, the test counts of both builds
 - Nix ignores files git doesn't know about: always `git init && git add -A` in the unpacked copy.
 - `tests/about.rs` fails: the CHANGES heading doesn't match Cargo.toml exactly, or a bullet has
   no `de:` line.
-- Out of disk: delete `target/debug`, old `$S/unz*`, `$S/rel*` and `result*` links. Deletes still
+- Out of disk: build the tests with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0` (1.4 GB instead
+  of 13 GB for the 77 test binaries). Delete `target/debug`, `target/deb`, old `$S/unz*`, `$S/rel*` and `result*` links. Deletes still
   work while writes fail.
 - Don't edit files inside the unpacked copy to "fix" a build. Fix them in `$V`, commit, and
   repackage.
