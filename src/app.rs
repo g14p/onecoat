@@ -417,6 +417,9 @@ pub struct App {
     ink_pending: std::collections::VecDeque<crate::inkwork::Done>,
     /// Strokes drawn on the graphics card ("Use GPU for strokes").
     gpu: crate::gpupencil::GpuStrokes,
+    /// The toolbar pencil's stroke, drawn by the pencil (penicon): for which lead and scale, the
+    /// picture and where it lies on the icon's grid.
+    pencil_icon: Option<(([u8; 3], u32), egui::TextureHandle, Rect)>,
     /// The flow being typed into with the Text tool, the note it belongs to, the session's
     /// version after its last change (typing on joins that undo step), and a drag selecting.
     flow_typing: Option<crate::flowtype::FlowTyping>,
@@ -835,6 +838,7 @@ impl App {
             ink_gen: 0,
             ink_pending: Default::default(),
             gpu: Default::default(),
+            pencil_icon: None,
             flow_faces: Default::default(),
             flow_typing: None,
             flow_vim: crate::vimkeys::Vim::new(),
@@ -2244,7 +2248,25 @@ impl App {
                 Icon::Pencil => ([u(5.5, 22.0), u(7.0, 20.6), u(9.0, 23.6), u(12.0, 22.4)], 1.4, ink.gamma_multiply(0.8)),
                 _ => ([u(5.0, 22.6), u(7.0, 20.8), u(9.0, 24.0), u(12.0, 22.2)], 1.8, ink),
             };
-            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::new(width, color)));
+            if icon == Icon::Pencil {
+                // Drawn by the pencil itself, so it looks like a pencil line (INTENTIONS 170).
+                let scale = PEN_H / 24.0 * ui.ctx().pixels_per_point();
+                let key = ([ink.r(), ink.g(), ink.b()], scale.to_bits());
+                if self.pencil_icon.as_ref().map(|(k, _, _)| *k) != Some(key) {
+                    self.pencil_icon = crate::penicon::pencil_stroke(key.0, scale).map(|s| {
+                        let pixels: Vec<Color32> = s.rgba.iter().map(|&[r, g, b, a]| Color32::from_rgba_premultiplied(r, g, b, a)).collect();
+                        let tex = ui.ctx().load_texture("pencil-icon-stroke", egui::ColorImage::new([s.width, s.height], pixels), egui::TextureOptions::LINEAR);
+                        let r = Rect::from_min_size(Pos2::new(s.x0, s.y0), Vec2::new(s.width as f32, s.height as f32) / s.scale);
+                        (key, tex, r)
+                    });
+                }
+                if let Some((_, tex, r)) = &self.pencil_icon {
+                    let place = Rect::from_min_max(u(r.min.x, r.min.y), u(r.max.x, r.max.y));
+                    painter.image(tex.id(), place, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                }
+            } else {
+                painter.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::new(width, color)));
+            }
             self.draw_icon_on(&painter, ui.ctx(), at, icon, line, ink, enabled);
         } else {
             self.draw_icon(ui, at, icon, line, ink, enabled);
