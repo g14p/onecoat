@@ -3046,3 +3046,14 @@ The owner's words: "please merge every release into the main branch".
   GitHub Release.
 - All releases up to 0.44.0 are already on `main` (the 0.44.0 release was published on GitHub
   on Dec 14 with the .deb from the release, tag `v0.44.0` on a76cbcd).
+
+## 159. A short sync tutorial (Dec 14)
+
+- The owner asked for a short, punchy tutorial on syncing two devices, in English, in the
+  owner's own words: both devices use the same Nextcloud folder; on the phone, refresh the
+  xnotes vault now and then in the Nextcloud Android app (sync with its subfolders); OneCoat's
+  syncer takes care that no merge conflicts come out of it.
+- It lives in `md/setup-syncing.md`, with a mermaid diagram of the devices, the cloud folder,
+  the sync clients and the OneCoat viewer. It describes only what is implemented (`src/sync/`).
+- `md/tutorials.md` lists the tutorials; both READMEs (`README.md` and `md/LONG-README.md`)
+  link it.

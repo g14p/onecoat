@@ -69,6 +69,7 @@ is updated.
 | **rail** | The narrow bar at the far left with the book icon (show/hide the lists) and the magnifier (find notes). | |
 | **finder** | The magnifier's search: notes in the chosen folder (or the whole vault) by name, text, or PDF text. | **search** (Ctrl+F / `/`): inside the open note. |
 | **Live / smart sync** | Saving each change at once and merging changes another device made to the same file. | **manual saving**: Ctrl+S only. |
+| **Tutorial** | A short step-by-step guide in `md/`, listed in `md/tutorials.md` (e.g. `md/setup-syncing.md`: phone and PC on one Nextcloud folder). | **long README**: describes every feature. |
 | **conflict copy** | A copy a sync client (Nextcloud, Syncthing, …) made when two devices changed a note; OneCoat merges it. | |
 | **input log** | The debug recording of touchpad, wheel and view events (Settings → Debug). | |
 | **debug build** | The program compiled quickly without optimizing (Cargo's `dev` profile): `cargo run`, `cargo test`, `nix run .#debug`. Runs slower. | **release build**: optimized, what `nix run .` builds. |

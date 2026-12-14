@@ -47,6 +47,7 @@ Free software under the [GNU GPL v3](LICENSE). Notices for bundled third-party p
 
 ## More
 
+The [tutorials](md/tutorials.md) show how to [sync your phone and PC](md/setup-syncing.md).
 The [long README](md/LONG-README.md) covers building, running, syncing and every feature.
 [BUILD.md](md/BUILD.md) explains the tests, the builds, debugging, how long each takes and
 what can be deleted.
