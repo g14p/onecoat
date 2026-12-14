@@ -4957,7 +4957,10 @@ impl App {
         if vp[0] <= 0.0 || vp[1] <= 0.0 {
             return;
         }
-        if let Some((z, o)) = crate::pagefit::edge(&l, vp, last) {
+        // The first page with its page markers above it, when they are shown (owner's screenshot).
+        let markers = !last && self.settings.show_bookmarks && self.open.as_ref().is_some_and(|s| !s.note.canvas) && !l.pages.is_empty();
+        let to = if markers { Some(crate::pagefit::first_with_room(&l, vp, crate::markers::FREE)) } else { crate::pagefit::edge(&l, vp, last) };
+        if let Some((z, o)) = to {
             self.view.fly_to(z, o);
         }
     }
