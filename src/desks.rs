@@ -79,3 +79,11 @@ impl Desks {
         self.get(slot).map(|d| (root.join(&d.left), d.right.as_ref().map(|r| root.join(r))))
     }
 }
+
+/// Whether the note [shown] should now be fitted to the width because a desk was loaded for it
+/// ([waiting]), now that the page area is [width] points wide (INTENTIONS 160). Paths match also
+/// when only one of them is canonical.
+pub fn fit_due(waiting: Option<&Path>, shown: &Path, width: f32) -> bool {
+    let Some(w) = waiting else { return false };
+    width > 0.0 && (w == shown || std::fs::canonicalize(shown).ok().as_deref() == Some(w) || std::fs::canonicalize(w).ok().as_deref() == Some(shown))
+}

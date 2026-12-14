@@ -52,3 +52,22 @@ fn absolute_paths_written_by_hand_are_read_too() {
     d.slots.insert("2".into(), Desk { left: "/elsewhere/X.xnote".into(), right: None });
     assert_eq!(d.paths(2, Path::new("/v")), Some((Path::new("/elsewhere/X.xnote").to_path_buf(), None)));
 }
+
+// Loading a desk fits each note to the width (Ctrl+Shift+Plus) once it is shown (INTENTIONS 160).
+#[test]
+fn a_loaded_desk_fits_the_note_it_waits_for_once_there_is_room() {
+    use onecoat_viewer::desks::fit_due;
+    let d = tmp("fit");
+    let note = d.join("A.xnote");
+    std::fs::write(&note, b"x").unwrap();
+    let canon = note.canonicalize().unwrap();
+    // Waiting for this note, shown, with room: due (also when one path is canonical and one not).
+    assert!(fit_due(Some(&note), &note, 800.0));
+    assert!(fit_due(Some(&canon), &note, 800.0));
+    assert!(fit_due(Some(&note), &canon, 800.0));
+    // Nothing waiting, another note still shown, or no room yet: not due.
+    assert!(!fit_due(None, &note, 800.0));
+    assert!(!fit_due(Some(&d.join("B.xnote")), &note, 800.0));
+    assert!(!fit_due(Some(&note), &note, 0.0));
+    let _ = std::fs::remove_dir_all(&d);
+}
