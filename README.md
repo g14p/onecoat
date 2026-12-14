@@ -4,7 +4,7 @@
 
 ## What is OneCoat?
 
-OneCoat is a desktop client ,written in Rust,  for the [xnotes Android app](https://github.com/shardulvs/xnotes-android)
+OneCoat is a desktop client , vibecoded in Rust,  for the [xnotes Android app](https://github.com/shardulvs/xnotes-android)
 by shardulv.
 
 ## What does OneCoat focus on?
