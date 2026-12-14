@@ -79,7 +79,7 @@ is updated.
 | **request / accepted change** | The two parts of every entry in INTENTIONS.md: what the owner asked, and the change the owner accepted, with concrete values. A change not tried yet is marked "awaiting the owner's test". | |
 | **README / long README** | `README.md` in the root is the short README: what OneCoat is, what it focuses on and the demo GIF. `md/LONG-README.md` is the long README: building, running, syncing and every feature. All other Markdown files are in `md/`. | |
 | **repo** | g14p/onecoat, cloned at `/home/user/onecoat`; the crate is its root. Branches follow git flow (see below). | shardulvs/xnotes-android, the phone app; only a reference for porting, cloned into the scratchpad when needed. |
-| **develop** | The bleeding-edge branch of the repo. Finished features and fixes are merged into it; it may always be pushed. | `main`. |
+| **develop** | The bleeding-edge branch of the repo. Finished features and fixes are merged into it; after each such local merge it is pushed to g14p/onecoat without asking. | `main`. |
 | **main** | The release branch: only release (and hotfix) merges, each tagged `vX`. Pushed only with the owner's OK. | `develop`. |
 | **feature / bugfix branch** | A local branch `feature/<name>` or `bugfix/<name>` from `develop`, merged back with `--no-ff` when done. | A release branch. |
 | **release branch** | `release/X`, made from `develop` for one release (CHANGES, version, checks); merged into `main` (tagged) and back into `develop`. | A hotfix branch (`hotfix/X`, from `main`). |
@@ -161,7 +161,7 @@ is updated.
 | **shortcut tree** | `shortcut_tree.md`: how the default keys are grouped (tool letters, Ctrl commands, prefix families such as Ctrl+W for windows) and where new ones go. | The shortcut list in the settings; the printed shortcut PDF. |
 | **.deb** | The Debian package of a release (`onecoat-viewer_X-1_amd64.deb`), built in Debian 12 by `tools/deb/build.sh`; installs with `sudo apt install ./….deb` on Debian 12+, Ubuntu and Pop!_OS 24.04+. | A build from source with `make install`. |
 | **Nix build** | The reproducible build of a release from its zip: `nix build .#debug` (debug) and `nix build .` (release), each running the tests again. | A cargo build in the working folder. |
-| **release zip** | `dist/onecoat-viewer-X.zip`: the source of a release with its README "New in X", sent before the Nix builds start. | A pushed commit (nothing is pushed unless asked). |
+| **release zip** | `dist/onecoat-viewer-X.zip`: the source of a release with its README "New in X", sent before the Nix builds start. | A pushed commit (`develop` is pushed after each merge; `main` and tags only when asked). |
 | **Firefox harness** | Firefox 161 run in Xvfb on a test page that records its scroll position every frame into the window title, read with xdotool: the measure OneCoat's scrolling is compared with. | OneCoat's input log. |
 | **input log** | Settings → Debug: every pointer, wheel, button and touch event OneCoat gets and what it made of it. | The Firefox harness. |
 | **scratchpad** | The temporary folder of the work session where test homes, screenshots, release folders and logs live; not part of the project. | The vault; `dist/`. |

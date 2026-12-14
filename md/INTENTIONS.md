@@ -3025,3 +3025,13 @@ main branch that holds only releases. Basically use git flow model of Vincent Dr
   release merges. CI now also runs on pushes to `develop`.
 - The skills (`release.md` steps 0, 9, 10 and *Hotfix*; `feature.md`; `bugfix.md`), `ci.yml`
   and `md/BUILD.md` follow this.
+
+## 157. Push develop after every merge, only to g14p/onecoat (Dec 14)
+The owner's words: "you can always push whenever you locally merged a feature or bugfix branch
+into develop. but only push to this one repository g14p/onecoat never to another".
+- After every local merge of a feature, bugfix or release branch into `develop`, push `develop`
+  to g14p/onecoat right away, without asking (fast-forward only, never force).
+- Never push to any other repository (not shardulvs/xnotes-android, not a fork, not a mirror).
+- `main`, tags and other branches still need the owner's OK (156).
+- Written into `skills/feature.md`, `skills/bugfix.md`, `skills/release.md`, `skills/README.md`,
+  `md/BUILD.md` and `md/GLOSSARY.md`.

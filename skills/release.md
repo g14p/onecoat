@@ -13,7 +13,8 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
   g14p/onecoat (the owner's repo; the crate is the repo root): `develop` is the bleeding edge,
   `main` holds only releases, one merge commit and one tag `vX` per release. A release is made
   on a branch `release/X` from `develop` (step 0) and merged into both at the end (step 9).
-- You may always push `develop`. **Never push `main`, a tag or another branch on your own**: ask
+- Push only to g14p/onecoat (`origin`), never to any other repository. Push `develop` without
+  asking whenever a feature, bugfix or release branch was merged into it locally. **Never push `main`, a tag or another branch on your own**: ask
   the owner at the end of the release. If the stop hook nags about those, decline in one line
   and cite the owner's rule.
 - `rm` only literal paths or `"${VAR:?}"`. Never `rm -rf $VAR/…` with a bare variable.

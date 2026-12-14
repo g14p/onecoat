@@ -74,7 +74,9 @@ the README never rebuilds.
   section of `md/CHANGES.md`. The tag must match `version` in `Cargo.toml`.
 
 Branches follow git flow (INTENTIONS 156): `develop` is the bleeding edge, `main` gets only
-releases, and each release on `main` carries its tag.
+releases, and each release on `main` carries its tag. Agents push `develop` after every local
+merge of a feature or bugfix branch; `main` and tags only with the owner's OK. They push only to
+g14p/onecoat.
 
 The **Actions** tab on GitHub shows each run and its log; **Run workflow** there starts the tests
 and the Nix build by hand.
