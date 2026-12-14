@@ -3222,3 +3222,9 @@ The owner's words: "please merge every release into the main branch".
   GitHub Release. The release skill (step 10) now ends by giving his majesty the commands to clone
   the repo, tag `main`, push the tag (CI then publishes the release with the .deb) and check it
   with `gh`; `gh release create` is the fallback. The .deb build also needs `CA_BUNDLE` here.
+
+## 169. The owner publishes from his own clone (Dec 14)
+
+- **Why**: his majesty already has a clone of g14p/onecoat. The release skill's step 10 no longer
+  tells him to clone it; it says to pull the newest state in his clone (`git fetch` brings the
+  release commit the tag needs), then tag and push.

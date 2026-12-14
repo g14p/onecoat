@@ -198,10 +198,12 @@ space.
 (see *Known traps*), and a GitHub Release hangs on the tag. So end every release by asking the
 owner to publish it from his majesty's own machine, with these commands filled in (X, and the hash of
 `main` after step 9), each in its own `bash` block:
+His majesty already has a clone of g14p/onecoat; don't tell him to clone it again. Say: in your
+clone of the repo, pull the newest state (the fetch brings the release commit, without which the
+tag command fails with "not a valid object name"):
 ```bash
-git clone https://github.com/g14p/onecoat.git onecoat-release && cd onecoat-release
+cd onecoat && git fetch origin && git pull --ff-only
 ```
-(or, in a clone his majesty already has: `cd onecoat && git fetch origin`)
 ```bash
 git tag -a vX <main hash> -m "OneCoat X" && git push origin vX
 ```
