@@ -8,12 +8,14 @@ OneCoat is a desktop client , vibecoded in Rust,  for the [xnotes Android app](h
 by shardulv.
 
 ## What does OneCoat focus on?
-
-- **Being a good desktop client.** There will be no OneCoat android app: xnotes already is one.
-- **Smooth syncing through your own Nextcloud.** Other kinds of cloud folders should work as well.
-- **Compatibility.** When editing, OneCoat stays fully compatible with a subset of the xnotes
+- **Compatibility with .xnote format** When editing, OneCoat stays fully compatible with a subset of the xnotes
   format, and it opens every xnote file. There is no vendor lock-in by design: all note content
   is stored in the format of another open source app (xnotes Android).
+- **The feeling of full control and freedom on a desktop client.** There will be no OneCoat android app: xnotes already is one.
+  this is also reached by mimicking OneNote's UI
+- **Keyboard driven workflow as an option but not a must**
+- **Adding cloud syncing and change merging to the xnote experience** Other kinds of cloud folders should work as well.
+
 
 ## Look and profiles
 
