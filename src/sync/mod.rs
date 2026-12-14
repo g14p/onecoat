@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keeping an open note and its file in step: the editor's only way to load and save. Kept apart
 //! on purpose, so a later sync design can replace what is in here without touching the editor
-//! (README.md next to this file is the contract; ../../sync_concept.md the design).
+//! (README.md next to this file is the contract; ../../md/sync_concept.md the design).
 //!
 //! Smart mode: edits are saved shortly after they are made. Whenever the file turns out to have
 //! changed (another device, through the synced folder), the version it grew from is looked up in

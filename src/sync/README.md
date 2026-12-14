@@ -2,7 +2,7 @@
 
 This module is the editor's only way to load and save a note, and it stands apart on purpose:
 a different sync design replaces what is in here without touching the editor. The design is
-written down in `../../sync_concept.md`; `tests/sync.rs` and `tests/merge.rs` pin it down.
+written down in `../../md/sync_concept.md`; `tests/sync.rs` and `tests/merge.rs` pin it down.
 
 ## What the editor uses
 

@@ -17,9 +17,12 @@ export DISPLAY=:98
 X="$(_g xdotool)/bin/xdotool"
 ONECOAT_BIN=${ONECOAT_BIN:-$(cd "$LCDIR/../.." && pwd)/target/debug/onecoat-viewer}
 _libs="$(_g glibc)/lib"; for a in mesa libxkbcommon xorg.libXcursor xorg.libX11 xorg.libXrandr xorg.libXi wayland libglvnd; do _libs="$_libs:$(_g $a)/lib"; done
+# Started through ld-linux, the viewer cannot find its fonts next to itself; point it at a Nix
+# build's share/ folder or the source tree's fonts/. LC_HOME replaces the scratch home if set.
+_fonts=$(cd "$(dirname "$ONECOAT_BIN")/../share/onecoat-viewer/fonts" 2>/dev/null && pwd || echo "$LCDIR/../../fonts")
 viewer() {
-  __EGL_VENDOR_LIBRARY_FILENAMES="$(_g mesa)/share/glvnd/egl_vendor.d/50_mesa.json" __GLX_VENDOR_LIBRARY_NAME=mesa \
-  LIBGL_DRIVERS_PATH="$(_g mesa)/lib/dri" LIBGL_ALWAYS_SOFTWARE=1 HOME="$LC/home" ONECOAT_NO_PORTAL=1 \
+  ONECOAT_FONTS="${ONECOAT_FONTS:-$_fonts}" __EGL_VENDOR_LIBRARY_FILENAMES="$(_g mesa)/share/glvnd/egl_vendor.d/50_mesa.json" __GLX_VENDOR_LIBRARY_NAME=mesa \
+  LIBGL_DRIVERS_PATH="$(_g mesa)/lib/dri" LIBGL_ALWAYS_SOFTWARE=1 HOME="${LC_HOME:-$LC/home}" ONECOAT_NO_PORTAL=1 \
   "$(_g glibc)/lib/ld-linux-x86-64.so.2" --library-path "$_libs" "$ONECOAT_BIN" "$@"
 }
 shot() { "$(_g xorg.xwd)/bin/xwd" -root -silent > "$LC/$1.xwd" && python3 "$LCDIR/xwd2png.py" "$LC/$1.xwd" "$LC/$1.png" && rm "$LC/$1.xwd"; }

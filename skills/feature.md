@@ -15,11 +15,11 @@ what you can't decide yourself.
   depend on timing.
 - Don't extend the xnote format. Only `.xnote` files matter. A "page" is a page of an .xnote. If
   a feature seems to need new file data, stop and ask.
-- Every design choice the owner makes goes into `INTENTIONS.md` as a new `## N. Title (date)`
-  section. The next N is `grep -c "^## [0-9]" INTENTIONS.md` + 1, but check the last heading.
-  Add new words to `GLOSSARY.md`.
+- Every design choice the owner makes goes into `md/INTENTIONS.md` as a new `## N. Title (date)`
+  section. The next N is `grep -c "^## [0-9]" md/INTENTIONS.md` + 1, but check the last heading.
+  Add new words to `md/GLOSSARY.md`.
 - Every shortcut must be changeable. The settings keep their About tab.
-- OS-specific code goes only in `src/platform.rs` and is listed in `PLATFORMS.md`.
+- OS-specific code goes only in `src/platform.rs` and is listed in `md/platforms.md`.
 - Don't ask about edge cases. Decide them, build them, and list what you decided.
 - End every answer with the free disk space: `df -h /home | tail -1`.
 
@@ -29,7 +29,7 @@ continue a feature you were already building.
 1. Collect postponed features the owner mentioned but nobody built yet:
    - the session summary's pending/backlog lists;
    - pending tasks (TaskList);
-   - `grep -n -i "later\|postpone\|parked\|backlog" INTENTIONS.md`;
+   - `grep -n -i "later\|postpone\|parked\|backlog" md/INTENTIONS.md`;
    - `BACKLOG*` files.
 2. In plain text, ask: "Which feature would you like?" Under it, show a numbered list of those
    postponed features, one line each with their source (INTENTIONS N, task #N). Say they can pick
@@ -55,7 +55,7 @@ When the idea arrives (often a long, unstructured paste):
 ## 3. Does it exist already, or did it once, or is there something to build on?
 Run these before you design anything:
 ```bash
-grep -n -i "<words>" INTENTIONS.md GLOSSARY.md CHANGES.md common_errors.md
+grep -n -i "<words>" md/INTENTIONS.md md/GLOSSARY.md md/CHANGES.md md/common_errors.md
 grep -rn -i "<words>" src --include=*.rs | head -30
 git -C .. log --oneline -i --grep="<word>" | head
 ```
@@ -68,7 +68,7 @@ git -C .. log --oneline -i --grep="<word>" | head
   action copies the `List*` actions).
 
 ## 4. Choose the default shortcut
-Read `shortcut_tree.md` first. Then:
+Read `md/shortcut_tree.md` first. Then:
 1. Choose the **scope** (Page / Lists / Typing / Panes / Everywhere). It decides which modes the
    key works in.
 2. Choose the **family**: a page tool takes a plain letter or Shift+letter. An app or window
@@ -77,7 +77,7 @@ Read `shortcut_tree.md` first. Then:
 3. Check for clashes: `grep -n '"<Key>"\|Key::<K>' src/settings.rs`. The same key is fine only
    if the scopes never meet (`Action::meets`). `tests/settings.rs` fails on a real clash.
 4. Ask yourself: would a OneNote user expect this key to do something else? If so, pick another.
-5. If you changed or added a default, update `shortcut_tree.md`, including its changelog line.
+5. If you changed or added a default, update `md/shortcut_tree.md`, including its changelog line.
 
 ## 5. Menu place and button (for features you reach with the mouse)
 Skip this for tiny editing actions ("delete the last line"). Add it for anything a person would
@@ -141,9 +141,9 @@ cargo clippy --all-targets 2>&1 | grep -E "^(warning|error)" | sort | uniq -c
 ## 8. Check it live, document it, commit
 - Live check with `tools/livecheck/env.sh` (see `skills/bugfix.md` §4). Take a screenshot of the
   new button or behaviour and look at it.
-- `INTENTIONS.md`: a new section with the owner's words, the decisions and the defaults.
-  `GLOSSARY.md`: any new terms.
-- Don't add a CHANGES.md entry yet; that happens at release time (`skills/release.md`).
+- `md/INTENTIONS.md`: a new section with the owner's words, the decisions and the defaults.
+  `md/GLOSSARY.md`: any new terms.
+- Don't add a md/CHANGES.md entry yet; that happens at release time (`skills/release.md`).
 - Commit: `git -C .. add -A onecoat-viewer && git -C .. commit -m "<what the user can do now>"`,
   plus the attribution lines. No push.
 - Report briefly: what's new, the key, the place, the decided edge cases, the tests, a

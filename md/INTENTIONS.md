@@ -119,7 +119,7 @@ the direction, not current work.
 | Don't add menus for things that don't exist yet | Dec 4 | Followed |
 | Keep the sync logic separate and replaceable; the owner will bring a modular zip to take ideas from | Dec 4 | `src/sync/` with its own README |
 | When something looks wrong, check it with screenshots at different moments instead of guessing | Dec 3 | The app is driven in a virtual display (Xvfb + xdotool) and screenshotted |
-| The user-facing README explains the app, including how OneNote words map to OneCoat words | Dec 4 | `README.md`, "Folders and notes (coming from OneNote)" |
+| The user-facing README explains the app, including how OneNote words map to OneCoat words | Dec 4 | `md/LONG-README.md`, "Folders and notes (coming from OneNote)" |
 
 ---
 
@@ -866,7 +866,7 @@ the direction, not current work.
   pencil as a weighted sum of the paper's shape and bumps, the pencil's colour, the pressure
   (mountain tops only, or valleys too), and a stroke crossing itself in a new direction laying
   new graphite. Compare with recent research, model it, and show the result.
-- **Change (awaiting the owner's decision)**: a deposit model (PENCIL_MODEL.md, `src/tooth.rs`),
+- **Change (awaiting the owner's decision)**: a deposit model (pencil_model.md, `src/tooth.rs`),
   built beside the look model and switched off (`physical: false`) until the owner chooses.
 
 ## 31. The deposit model improved, a blend, valley shadow and highlights (Dec 5)
@@ -909,7 +909,7 @@ the direction, not current work.
 - **Request** (Dec 5): "a pencil that has not a lot of pressure is likely giving a thinner line
   then in your example. Build this into the aspects and make it so".
 - **Change (awaiting the owner's test)**:
-  - Aspect 5 in PENCIL_MODEL.md.
+  - Aspect 5 in pencil_model.md.
   - The line's half width is × (0.45 + 0.75 × pressure^0.7) in both models. That is 0.45 at no
     pressure, 0.91 at a mouse's 0.5, 1.2 at full; before it was 0.8 → 1.2.
   - A mouse's lines are a little thinner than before (0.91 instead of 1.0).
@@ -1537,7 +1537,7 @@ the direction, not current work.
   default folder should be the home folder."
 - **Change (awaiting the owner's test)**:
   - Everything that depends on the operating system goes into `src/platform.rs`;
-    `PLATFORMS.md` lists it and every other Linux-only place, with what macOS and Windows need.
+    `platforms.md` lists it and every other Linux-only place, with what macOS and Windows need.
   - **Print shortcuts**: the PDF goes into Downloads (the folder `user-dirs.dirs` names, else
     `~/Downloads`) as "OneCoat Tastenkürzel.pdf" / "OneCoat shortcuts.pdf" ("… 2.pdf" next to an
     older one), and opens in the default web browser (the `https` handler's desktop entry),
@@ -2932,3 +2932,36 @@ The owner said that "execute the feature skill" means: ask which new feature the
   the version and the CHANGES heading, runs every test and clippy, and commits only if all pass;
   otherwise it prints "NOT COMMITTED". Checked: with a failing test it refused and HEAD stayed.
 - Other commits during a release run `cargo test` first and check its exit code on its own.
+
+## 153. A short README and the md folder (Dec 14)
+- **Owner**: every Markdown file except the license moves into `md/`. The old README becomes
+  `md/LONG-README.md`. `PENCIL_MODEL.md` and `PLATFORMS.md` become lowercase. LICENSE and
+  THIRD-PARTY-NOTICES.txt stay in the root.
+- **Owner**: the new root README is really small. It has these parts:
+  - "What is OneCoat?": a desktop client for xnotes Android by shardulv, with a link to it.
+  - "What does OneCoat focus on?":
+    - being a good desktop client, with no phone app because xnotes exists;
+    - smooth syncing through your own Nextcloud; other cloud folders should work too;
+    - full compatibility with a subset of the xnote format when editing; every xnote file opens;
+      no vendor lock-in.
+  - It also says that OneCoat:
+    - is written in Rust and is free (GPLv3);
+    - looks like OneNote and has three profiles; Developer is vim-like through the shortcut
+      tree, which is not perfectly organized yet;
+    - runs on Linux only, with the supported platforms and desktops;
+    - is already usable for university notes and usually snappy, but has missing features and
+      bugs, such as stroke drag and drop missing before 0.43.
+- **Owner**: the README shows a small looping GIF (`md/demo.gif`) of OneCoat in use.
+  - Its notes are made-up but nice-looking .xnote files, not scribbles.
+  - It shows, in order:
+    1. roaming the folders;
+    2. importing a PDF into a new note;
+    3. split view;
+    4. swapping the notes;
+    5. strokes on the PDF;
+    6. typing in the blank note;
+    7. moving strokes;
+    8. a closing banner, "See you in OneCoat".
+  - A screenkey-like row at the bottom shows every shortcut used.
+- The GIF lives in `md/`, not `assets/`. `assets/` is in the Nix fileset, so a GIF there
+  would make Nix rebuild OneCoat.

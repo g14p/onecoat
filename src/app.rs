@@ -5191,7 +5191,7 @@ impl App {
     }
 
     /// The conflict panel: items both devices changed are on the page twice (theirs just above
-    /// yours); here the user can keep one of them, or both (sync_concept.md §8.4). Editing goes on
+    /// yours); here the user can keep one of them, or both (md/sync_concept.md §8.4). Editing goes on
     /// meanwhile.
     fn conflict_panel(&mut self, root: &mut egui::Ui) {
         let Some(shown) = self.open.as_ref() else { return };

@@ -6,7 +6,7 @@ fn this_version_says_what_changed_in_both_languages() {
     let v = env!("CARGO_PKG_VERSION");
     let en = about::changes(v, false);
     let de = about::changes(v, true);
-    assert!(!en.is_empty(), "CHANGES.md needs a \"## {v}\" section");
+    assert!(!en.is_empty(), "md/CHANGES.md needs a \"## {v}\" section");
     assert_eq!(en.len(), de.len(), "the German list matches the English one");
     assert!(en.iter().chain(&de).all(|l| !l.trim().is_empty() && !l.starts_with('-')));
 }

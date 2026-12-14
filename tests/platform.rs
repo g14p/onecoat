@@ -1,4 +1,4 @@
-//! What depends on the operating system (only Linux for now; PLATFORMS.md lists what changes
+//! What depends on the operating system (only Linux for now; md/platforms.md lists what changes
 //! for macOS and Windows): the Downloads folder and handing a file to the default browser.
 
 use onecoat_viewer::platform::{browser_argv, desktop_file, downloads_in, file_url};

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Earlier versions of a note, for finding the version another device edited (sync_concept.md
+//! Earlier versions of a note, for finding the version another device edited (md/sync_concept.md
 //! §5). Only manifests are kept (with their entries' hashes), outside the synced folder, in
 //! `$XDG_DATA_HOME/onecoat/history/<hash of the note's path>/`, thinned out as they age.
 

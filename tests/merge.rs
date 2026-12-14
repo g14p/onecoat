@@ -1,4 +1,4 @@
-//! The three-way merge of sync_concept.md §4 and §6: what an ancestor, the other device's file
+//! The three-way merge of md/sync_concept.md §4 and §6: what an ancestor, the other device's file
 //! ("theirs") and the note as edited here ("mine") merge into.
 
 use onecoat_viewer::doc::{translated, Doc, Entry};

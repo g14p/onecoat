@@ -1,4 +1,4 @@
-//! The sync session of an open note (src/sync/mod.rs, sync_concept.md §3 and §8): smart sync saves
+//! The sync session of an open note (src/sync/mod.rs, md/sync_concept.md §3 and §8): smart sync saves
 //! on its own and merges what other devices change; manual saving writes only when asked, over
 //! whatever the file holds.
 

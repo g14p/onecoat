@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../.."                  # the crate
 R=$(git rev-parse --show-toplevel)
 
 grep -qx "version = \"$X\"" <(sed -n 3p Cargo.toml) || { echo "Cargo.toml line 3 is not version = \"$X\""; exit 1; }
-grep -qx "## $X" CHANGES.md || { echo "CHANGES.md has no '## $X' section"; exit 1; }
+grep -qx "## $X" md/CHANGES.md || { echo "md/CHANGES.md has no '## $X' section"; exit 1; }
 
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
 LOG=$(mktemp)

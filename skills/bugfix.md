@@ -1,6 +1,6 @@
 ---
 name: bugfix
-description: Fix a bug in OneCoat (onecoat-viewer, the Rust/egui .xnote editor). Use when the owner reports something broken, odd or different from what they expected. Pins the bug down with the owner first, then fixes it test-first and records it in common_errors.md.
+description: Fix a bug in OneCoat (onecoat-viewer, the Rust/egui .xnote editor). Use when the owner reports something broken, odd or different from what they expected. Pins the bug down with the owner first, then fixes it test-first and records it in md/common_errors.md.
 ---
 
 # Fix a OneCoat bug
@@ -18,10 +18,10 @@ the start, not at the end.
 - Only `.xnote` files matter (not Saber files). Do not extend the xnote format. A "page" is a
   page of an .xnote.
 - `rm` only literal paths or `"${VAR:?}"`.
-- If the owner gives a design decision while you fix, record it in `INTENTIONS.md` as a new
+- If the owner gives a design decision while you fix, record it in `md/INTENTIONS.md` as a new
   numbered section with the date. If you reference a screenshot there, say in a sentence what it
-  showed. Add new terms to `GLOSSARY.md`.
-- OS-specific code goes only in `src/platform.rs` and is listed in `PLATFORMS.md`. Linux only.
+  showed. Add new terms to `md/GLOSSARY.md`.
+- OS-specific code goes only in `src/platform.rs` and is listed in `md/platforms.md`. Linux only.
 - The note "C2 Math" is the owner's private data. Delete any copy of it from test vaults when
   you're done.
 - End every answer with the free disk space: `df -h /home | tail -1`.
@@ -52,10 +52,10 @@ Ask for evidence if it would settle the question faster than more words would:
 - the note itself, only if the owner is happy to share it. Never keep a copy of "C2 Math".
 
 ## 2. Look it up before you read code
-1. `grep -n -i "<keyword>" common_errors.md`. Use words from the error text, the feature, or the key.
-2. `grep -n -i "<feature>" INTENTIONS.md`. The "bug" may be an earlier deliberate decision. If
+1. `grep -n -i "<keyword>" md/common_errors.md`. Use words from the error text, the feature, or the key.
+2. `grep -n -i "<feature>" md/INTENTIONS.md`. The "bug" may be an earlier deliberate decision. If
    so, say which section, and ask the owner whether the decision changes.
-3. `GLOSSARY.md` for the owner's words (folder, note, page, pane, Parked, page marker, …).
+3. `md/GLOSSARY.md` for the owner's words (folder, note, page, pane, Parked, page marker, …).
 
 ## 3. Where things live (saves a lot of grepping)
 | Area | Files |
@@ -110,7 +110,7 @@ stop
 Settings for the run are in `$LC/home/.config/onecoat/settings.json`. Write one there before
 `start` to set a profile or keys. Look at every screenshot before you claim a fix works.
 
-## 5. Record it in `common_errors.md` (always, newest first)
+## 5. Record it in `md/common_errors.md` (always, newest first)
 Use the entry format at the top of that file. Write what the user saw, the mode, keywords
 (error text, function names), the cause, the fix, the files, the test (`tests/x.rs::name`), and a
 lesson if there is one. Keep it to about 8 lines.
@@ -118,7 +118,7 @@ lesson if there is one. Keep it to about 8 lines.
 ## 6. Commit and report
 - `git -C .. add -A onecoat-viewer && git -C .. commit -m "<what the user now sees working>"`,
   with the attribution lines from the system reminder. No push.
-- The CHANGES.md bullet (English + `de:`) is written at release time. If it's useful, mention the
+- The md/CHANGES.md bullet (English + `de:`) is written at release time. If it's useful, mention the
   bullet text in your report.
 - Report briefly: the cause in one sentence, what changed, the test name, whether it was checked
   live (with a screenshot if it's visual), and the free disk space.
@@ -130,7 +130,7 @@ lesson if there is one. Keep it to about 8 lines.
   `modes::reaches`), or egui widget focus ate it (Tab, arrows, Space on a focused button).
 - **Two shortcuts on one key** are allowed only if their scopes never meet (`Action::meets`).
   Check `tests/settings.rs` when you change a default.
-- **The owner's words** map to code names through GLOSSARY.md: note = an .xnote file, page = a
+- **The owner's words** map to code names through md/GLOSSARY.md: note = an .xnote file, page = a
   page inside it, folder = OneNote's section.
 - **Undo:** every change must go through an `Op` with an exact inverse, or Ctrl+Z breaks quietly.
 - **Saving** is delayed by 800 ms (`SAVE_DELAY`), and exit must flush it. A test should call the

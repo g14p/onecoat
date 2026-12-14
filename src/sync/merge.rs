@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The three-way merge of sync_concept.md: recognising the same item and page on two sides (§4)
+//! The three-way merge of md/sync_concept.md: recognising the same item and page on two sides (§4)
 //! and merging an ancestor, the other device's version ("theirs") and the version shown here
 //! ("mine") by the rules of §6.
 //!
@@ -471,7 +471,7 @@ fn inverse(map: &[Option<usize>], len: usize) -> Vec<Option<usize>> {
 
 // ---------------------------------------------------------------- the merge
 
-/// What an ancestor of a note keeps: its manifest, and its entries by hash (sync_concept.md §5.1).
+/// What an ancestor of a note keeps: its manifest, and its entries by hash (md/sync_concept.md §5.1).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Base {
     pub manifest: Value,
@@ -664,7 +664,7 @@ struct OutPage {
     theirs_items: Vec<bool>,
 }
 
-/// Merge [theirs] and [mine], which both grew from [base] (sync_concept.md §6).
+/// Merge [theirs] and [mine], which both grew from [base] (md/sync_concept.md §6).
 pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
     let (pa, pm, pt) = (base.pages(), mine.pages(), theirs.pages());
     let am = align(pa, pm);

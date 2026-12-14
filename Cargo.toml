@@ -70,5 +70,5 @@ assets = [
     ["assets/onecoat-viewer.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["assets/onecoat-viewer.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
     ["THIRD-PARTY-NOTICES.txt", "usr/share/doc/onecoat-viewer/", "644"],
-    ["CHANGES.md", "usr/share/doc/onecoat-viewer/", "644"],
+    ["md/CHANGES.md", "usr/share/doc/onecoat-viewer/", "644"],
 ]

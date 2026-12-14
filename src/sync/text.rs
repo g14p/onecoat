@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Three-way merge of a text box's text, word by word (sync_concept.md §6.4): diff3 over words
+//! Three-way merge of a text box's text, word by word (md/sync_concept.md §6.4): diff3 over words
 //! and the spaces between them. Edits to different words combine; edits that overlap and differ
 //! are a conflict (None).
 

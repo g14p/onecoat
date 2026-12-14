@@ -1,5 +1,5 @@
 //! The About tab of the settings window (INTENTIONS 103): the version, what changed in it (from
-//! `CHANGES.md`) and the licences (OneCoat's and those of the works it contains).
+//! `md/CHANGES.md`) and the licences (OneCoat's and those of the works it contains).
 
 /// OneCoat's licence, as Cargo.toml names it.
 pub const LICENSE_ID: &str = env!("CARGO_PKG_LICENSE");
@@ -7,7 +7,7 @@ pub const LICENSE_ID: &str = env!("CARGO_PKG_LICENSE");
 pub const LICENSE_TEXT: &str = include_str!("../LICENSE");
 /// The notices and licence texts of the works OneCoat contains.
 pub const NOTICES: &str = include_str!("../THIRD-PARTY-NOTICES.txt");
-const CHANGES: &str = include_str!("../CHANGES.md");
+const CHANGES: &str = include_str!("../md/CHANGES.md");
 
 /// What changed in [version], one line per change, in German if [de].
 pub fn changes(version: &str, de: bool) -> Vec<String> {

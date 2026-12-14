@@ -40,7 +40,7 @@ is updated.
 | **blend** | Mixing the deposit model and the look model: each pixel is w × deposit + (1 − w) × look. | |
 | **tilt / hand / lean** | A pencil is held tilted towards the hand, so its lead wears a flat on one side. Away from the hand that flat leaves a **crisp edge**; on the hand's side the rounded flank leaves a **frayed (ausgefranst) edge**. `hand` says where the hand is seen from the tip (225° = up-left, a left-hander's hold from the top left); `lean` how strongly it shows. | |
 | **width with pressure** | A pencil line widens the harder it is pressed: lightly only the lead's tip touches, pressed hard its cone sinks into the paper. In OneCoat 0.45 → 1.2 of the stroke's half width (`thin`, `thick`, `width_power`). | |
-| **look model / deposit model** | Two ways OneCoat draws pencil. Look model: tuned layers of noise and photo grain that look right. Deposit model: the physics, with paper as a height field, a lead that wears onto it by load and direction, and passes that add up (see PENCIL_MODEL.md). | |
+| **look model / deposit model** | Two ways OneCoat draws pencil. Look model: tuned layers of noise and photo grain that look right. Deposit model: the physics, with paper as a height field, a lead that wears onto it by load and direction, and passes that add up (see pencil_model.md). | |
 | **highlighter** | Draw tool: an xnotes `highlighter` stroke, 35 % strong. | |
 | **eraser** / **stroke eraser** | Tool: removes whole strokes, shapes and tape its circle touches, as on the phone. Not a pen tool. | Deleting a selection. |
 | **hand** | Tool: drags the page to move around; the default tool. | The *lasso*, which selects. |
@@ -77,6 +77,7 @@ is updated.
 | **preloading** | Rendering the first pages of notes before they are clicked (4 pages of each note in the folder shown; 1 page of every note when a vault is opened). | **kept notes**: notes already opened, held as they were. |
 | **kept notes** | The last 8 notes opened, held in memory so going back to one is instant. | |
 | **request / accepted change** | The two parts of every entry in INTENTIONS.md: what the owner asked, and the change the owner accepted, with concrete values. A change not tried yet is marked "awaiting the owner's test". | |
+| **README / long README** | `README.md` in the root is the short README: what OneCoat is, what it focuses on and the demo GIF. `md/LONG-README.md` is the long README: building, running, syncing and every feature. All other Markdown files are in `md/`. | |
 | **GPU / graphics card** | The chip that draws the window. "Use GPU for strokes" (Settings) has it draw pencil strokes too; off by default. | The **processor** (CPU), which draws them otherwise. |
 | **shader** | A small program the graphics card runs once per pixel. OneCoat's pencil shader repeats the processor's pencil steps. | |
 | **plan** (of a pencil stroke) | What is worked out once per stroke before its pixels are drawn: its centre line's segments, its image's size and place, the look's numbers. The processor or the card then draws the pixels from it. | |

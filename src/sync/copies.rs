@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Conflict copies that sync clients leave next to a note (sync_concept.md §7).
+//! Conflict copies that sync clients leave next to a note (md/sync_concept.md §7).
 
 use std::path::{Path, PathBuf};
 

@@ -8,7 +8,7 @@
 //! left half-way is taken up again from the "Neu hier" tab ([Wizard::resume]).
 //!
 //! Which profile gets which features, shortcuts and tutorial steps, and why, is decided in
-//! `profile.md`. How to add a profile is described there too; in short:
+//! `md/profile.md`. How to add a profile is described there too; in short:
 //! 1. add a [Profile] to [PROFILES] (an id for settings.json, a mascot, a preset, its steps);
 //! 2. give an option of [WELCOME] (or of a question below it) `Goto::Profile("<id>")`;
 //! 3. draw its mascot in `mascot.rs` if it has a new one;
@@ -89,12 +89,12 @@ pub enum Step {
     Video { text: Text, video: &'static str },
 }
 
-/// Who uses OneCoat, and how it is set up for them. See `profile.md`.
+/// Who uses OneCoat, and how it is set up for them. See `md/profile.md`.
 #[derive(Debug)]
 pub struct Profile {
     /// Its id in settings.json.
     pub id: &'static str,
-    /// The short name (GLOSSARY.md).
+    /// The short name (md/GLOSSARY.md).
     pub name: &'static str,
     pub mascot: Mascot,
     /// What the shortcuts become (from the defaults).
@@ -274,7 +274,7 @@ fn winlover_preset(s: &mut Settings) {
     bind(s, Action::FindNotes, "Ctrl+E");
 }
 
-/// Vim keys while typing, and on the page (h j k l, /), both on (see profile.md).
+/// Vim keys while typing, and on the page (h j k l, /), both on (see md/profile.md).
 fn developer_preset(s: &mut Settings) {
     base(s);
     s.vim_editing = true;

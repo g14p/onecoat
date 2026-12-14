@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What depends on the operating system. OneCoat runs on Linux only for now; everything here
-//! follows the freedesktop.org specifications. PLATFORMS.md lists this and every other place
+//! follows the freedesktop.org specifications. md/platforms.md lists this and every other place
 //! that changes once macOS or Windows are supported.
 //!
 //! The parts that read files or run programs are kept apart from the parts that only work on

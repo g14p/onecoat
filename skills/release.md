@@ -44,7 +44,7 @@ The single-thread `/dev/shm` run copies how the Nix sandbox runs the tests. A te
 here but fails there depends on timing or order. Fix the test (see `skills/bugfix.md`). Never
 add sleeps.
 
-## 2. CHANGES.md (enforced by `tests/about.rs`)
+## 2. md/CHANGES.md (enforced by `tests/about.rs`)
 Add `## X` at the top, above `## PREV`. List one bullet per change that a user can notice,
 written for a user: what they can do now, not how it works inside. Under each bullet put a `de:`
 line with the same sentence in German (use du, not Sie). Read `git log --oneline vPREV..` or the
@@ -125,11 +125,11 @@ notification. Do not poll with sleep. It must exit 0 with 0 failed. The release 
 at step 4**, using the same version number with the zip rebuilt.
 
 ## 7. Screenshots of every change (from the Nix debug binary)
-List every bullet of this release's CHANGES.md section. For each one, drive the app built in
+List every bullet of this release's md/CHANGES.md section. For each one, drive the app built in
 step 6 with the live-check harness (`skills/bugfix.md` §4) and take a screenshot that shows it
 working: a feature in use, a bug's old trigger now behaving right.
 ```bash
-export ONECOAT_BIN=$PWD/result-debug/bin/onecoat-viewer
+export ONECOAT_BIN=$PWD/result-debug/bin/.onecoat-viewer-wrapped   # the ELF; bin/onecoat-viewer is a shell wrapper the harness loader cannot run
 export LC=$S/lcXTAG; mkdir -p $LC/vault; cp tests/fixtures/basic.xnote $LC/vault/
 . $V/tools/livecheck/env.sh; start $LC/vault   # drive it, then: shot ch1-<short-name>
 ```

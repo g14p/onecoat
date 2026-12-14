@@ -8,8 +8,8 @@ Step-by-step guides that an AI agent (or a person) follows for recurring work:
 | `bugfix.md` | something is broken or behaves unexpectedly |
 | `feature.md` | the owner wants something new or a behaviour changed |
 
-Shared files they read and write: `../common_errors.md` (fixed bugs, newest first),
-`../shortcut_tree.md` (how default keys are organised), `../INTENTIONS.md`, `../GLOSSARY.md`.
+Shared files they read and write: `../md/common_errors.md` (fixed bugs, newest first),
+`../md/shortcut_tree.md` (how default keys are organised), `../md/INTENTIONS.md`, `../md/GLOSSARY.md`.
 The live-check harness (screenshots of the real app in a virtual X server) is in
 `../tools/livecheck/env.sh`.
 
