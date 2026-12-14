@@ -14,8 +14,10 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
   `main` holds only releases, one merge commit and one tag `vX` per release. A release is made
   on a branch `release/X` from `develop` (step 0) and merged into both at the end (step 9).
 - Push only to g14p/onecoat (`origin`), never to any other repository. Push `develop` without
-  asking whenever a feature, bugfix or release branch was merged into it locally. **Never push `main`, a tag or another branch on your own**: ask
-  the owner at the end of the release. If the stop hook nags about those, decline in one line
+  asking whenever a feature, bugfix or release branch was merged into it locally. **Every
+  release is merged into `main`** and `main` is pushed without asking at the end of the release
+  (step 9; INTENTIONS 158). Never push another branch on your own. The tag `vX` is pushed as part
+  of the release; if the container refuses it (see *Known traps*), give the owner the commands. If the stop hook nags about those, decline in one line
   and cite the owner's rule.
 - `rm` only literal paths or `"${VAR:?}"`. Never `rm -rf $VAR/…` with a bare variable.
 - Order (the owner's): **1. send the zip** (the owner builds from it), **2. build the Nix debug
@@ -179,14 +181,19 @@ git switch main && git merge --no-ff release/X -m "Release X" -m "<attribution l
 git tag -a vX -m "OneCoat X"
 git switch develop && git merge --no-ff release/X -m "Merge release/X into develop" -m "<attribution lines>"
 git branch -d release/X
-git push origin develop                 # allowed without asking
+git fetch origin && git merge-base --is-ancestor origin/main main && git merge-base --is-ancestor origin/develop develop
+git push origin main develop            # both without asking (INTENTIONS 158)
+git push origin vX                      # refused from the cloud container: then see Known traps
 ```
 `main` only ever gets these merges (and hotfix merges), so its tree is exactly the tested release.
 
 ## 10. Report (short)
 Give the version, the commit hash, the zip and .deb names, the test count of the debug build
-(`debug 753/0`), the .deb check result, and the free disk space. End with the question whether to
-push `main` and the tag `vX` (`git push origin main vX`), which also publishes the GitHub Release.
+(`debug 753/0`), the .deb check result, that `main` and `develop` are pushed, and the free disk
+space. If the tag push was refused, give the owner the tag command; once the tag is on GitHub, CI
+builds the .deb and publishes the GitHub Release. Check it with
+`gh api repos/g14p/onecoat/releases/tags/vX` (gh's GraphQL commands such as `gh release view` are
+refused from the container; use the REST API).
 
 ## Hotfix (a bug in the released version that can't wait)
 `git switch -c hotfix/X main` (X = patch bump, e.g. 0.45.1), fix it test-first (bugfix skill), add
