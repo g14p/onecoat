@@ -33,6 +33,7 @@ pub mod sync;
 pub mod pdfwork;
 pub mod pagepool;
 pub mod pencil;
+pub mod penicon;
 pub mod tooth;
 pub mod gpupencil;
 pub mod layering;

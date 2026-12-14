@@ -3228,3 +3228,12 @@ The owner's words: "please merge every release into the main branch".
 - **Why**: his majesty already has a clone of g14p/onecoat. The release skill's step 10 no longer
   tells him to clone it; it says to pull the newest state in his clone (`git fetch` brings the
   release commit the tag needs), then tag and push.
+
+## 170. The pencil in use draws a real pencil line in the toolbar (Dec 14)
+
+- **Why**: his majesty wants the short stroke under the lowered pencil (INTENTIONS 114) to look
+  like a real pencil stroke, not a smooth grey wiggle.
+- **How**: `penicon.rs` draws the squiggle with the pencil renderer itself (pencil.rs: graphite on
+  the paper's tooth), in the lead's grade, at the screen's pixel density; the app keeps the picture
+  until the lead or the scale changes. The lead is drawn broad (about 3 points) and the paper coarse
+  enough that the grain still shows at icon size. Pen and highlighter keep their smooth strokes.
