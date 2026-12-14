@@ -13,11 +13,15 @@ Shared files they read and write: `../md/common_errors.md` (fixed bugs, newest f
 The live-check harness (screenshots of the real app in a virtual X server) is in
 `../tools/livecheck/env.sh`.
 
+**Pushing (all skills):** only to g14p/onecoat, never to another repository. `develop` is pushed
+without asking after every local merge of a feature or bugfix branch into it; every release is
+merged into `main`, which is then pushed too (git flow, INTENTIONS 156 to 158).
+
 **Keeping them right:** when the owner criticises something an agent did because a skill said
 so, fix the skill in the same turn. Then tell the owner which file changed and what changed.
 
 To load them as Claude Code skills, link each one in (the `.claude/` folder is git-ignored):
 ```bash
-for n in release bugfix feature; do mkdir -p ../../.claude/skills/$n && ln -sf ../../../onecoat-viewer/skills/$n.md ../../.claude/skills/$n/SKILL.md; done
+for n in release bugfix feature; do mkdir -p .claude/skills/$n && ln -sf ../../../skills/$n.md .claude/skills/$n/SKILL.md; done
 ```
-(run it from `onecoat-viewer/skills`).
+(run it from the repo root).

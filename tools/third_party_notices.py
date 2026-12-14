@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes THIRD-PARTY-NOTICES.txt: the copyright notices and license texts of everything OneCoat
-is made from that is not its own (GPL-3.0-or-later). Run from onecoat-viewer/ after changing
+is made from that is not its own (GPL-3.0-or-later). Run from the repo root after changing
 dependencies:  python3 tools/third_party_notices.py
 
 Covers: the xnotes app (code ported from it), the icon outlines (Lucide, Feather), the fonts egui

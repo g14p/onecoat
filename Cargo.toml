@@ -1,6 +1,6 @@
 [package]
 name = "onecoat-viewer"
-version = "0.44.0"
+version = "0.45.0"
 edition = "2021"
 description = "A native editor for xnotes .xnote files that keeps in step with the folder as it changes"
 license = "GPL-3.0-or-later"
@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["clipboard", "default_fonts", "glow", "wayland", "x11"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 notify = "9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }

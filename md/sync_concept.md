@@ -139,6 +139,35 @@ edited what the editor saved.
 When the history is empty, for example for a note opened for the first time with unsaved
 edits, the ancestor is the version the editor loaded.
 
+### 5.4 Lineage: where a version came from
+
+The history alone cannot tell two cases apart. An old version coming back (another device saw
+little) must keep what was added here since. A version that went on and removed something must
+remove it here too. Between two OneCoats on one vault this guess made them write their own
+versions back and forth.
+
+So every OneCoat writes, for each version of a note it saves, one line: the new file's hash,
+then the hashes of the file versions it grew from (read, merged in, or taken from copies). The
+lines go into the device's **own** file, `.onecoat/lineage/<device>`, in the vault. One file per
+device: two devices never write the same file, so the sync client never makes a conflict copy
+of it. The device name is 16 random hex digits, picked once and kept in the settings (a host
+name repeats too easily: two laptops called `laptop`).
+
+For an incoming file whose hash is in some device's lineage, the ancestor is the newest version
+it grew from that this device also knows. Without a line (a version written by xnotes, or the
+line not synced yet), the search of §5.3 is used.
+
+* **Stranded versions.** A version that comes back as a conflict copy lost to another device's
+  version. It never was the file the others had, so it is no ancestor of theirs: what it has
+  and theirs lacks would look removed. It is left out of the §5.3 search, and with it the
+  versions this device wrote in a row before it (its **local run**, read from the own lineage).
+  A version that did come in as the file is never stranded, even when the same bytes also turn
+  up as a copy (two devices merged alike).
+* **A conflict copy deletes nothing.** It may come from a version older than any ancestor found.
+  What it lacks it may never have had. So it is merged against only what it still has of the
+  ancestor: it adds and changes, it does not remove. Better an erased stroke back than a drawn
+  one lost.
+
 ## 6. The merge
 
 `merge(ancestor A, theirs T, mine M) → result R, conflicts, notices`
@@ -183,10 +212,17 @@ sides kept both versions of an item, theirs goes right above mine.
   it stays, with that side's changes, and a notice.
 * Pages kept on both sides are merged item by item (§6.1), and their own fields (size, style,
   rooms, PDF page) field by field, three-way. A field both sides changed differently takes
-  mine, with a notice.
+  one fixed side, with a notice (below).
 * Top-level fields (`style`, `margins`, `new_page_size`, `created`, …) are merged three-way
-  per field the same way. `bookmarks` are mapped to the merged pages and joined. `writer`
-  stays mine.
+  per field the same way. `bookmarks` are mapped to the merged pages and merged three-way by
+  name, so a bookmark removed on one side stays removed. `writer` comes from the fixed side.
+* **The merge is symmetric.** Merging A into B gives the same note as merging B into A. Two
+  devices that merge the same two versions write the same bytes, and the sync settles instead
+  of going back and forth. Where a choice must be made (a field changed differently, pages
+  inserted at the same place, an asset name used for two pictures, ids picked on both sides),
+  the side whose content sorts first by a canonical key wins, not "mine". The notices still
+  say which side is "here" and which is "there".
+* A merge whose result is exactly the file as it is writes nothing.
 
 ### 6.4 Text inside a text box
 
@@ -339,7 +375,41 @@ elsewhere does not send an undo to the wrong page.
 * Conflict copies of notes that are not open are listed in the library as notes until they
   are opened.
 
-## 11. Where it lives
+## 11. Several versions on one vault
+
+The vault may be used by OneCoats of different versions and by xnotes, which can be newer than
+OneCoat. What each promises the others:
+
+* **A newer format is read-only.** A note whose manifest names a format version above the one
+  OneCoat knows (`FORMAT_VERSION`) is shown but never written. The status line says why.
+* **Unknown things survive a round trip.** Fields OneCoat does not know (in the manifest, a
+  page or an item) and files in the zip it does not know are written back unchanged.
+* **A foreign flow is locked.** When the note's text (`flow.xml`) holds elements OneCoat does
+  not know, writing it back would lose them. The text is shown but not changed; the ink can
+  still be edited.
+* **An upgrade elsewhere moves unsaved edits to a copy.** When a newer xnotes writes the note
+  in a newer format while OneCoat has unsaved edits, theirs is shown and the edits go to a copy
+  next to the note.
+* **A clean diff.** The manifest keeps the key order the phone wrote, through edits and merges
+  (field order of the note, of pages and of items; a canvas keeps `items` where it was). A note
+  opened and saved without a change, or merged to what the file already is, is not written. The
+  other files of the zip keep their bytes. An asset renamed by a merge is named after its
+  content, so both devices pick the same name.
+* **Sidecars merge.** Files under `.onecoat/` are shared by the devices too:
+  * `lineage/<device>`: one per device, never shared (§5.4);
+  * `note-display-order.json`: saved over what another device wrote since it was loaded, per
+    folder: a folder changed here goes as here, one left alone takes the file's;
+  * `split-view-slots.json`: read, changed in one slot and written at once;
+  * `.xnote/colors.json` (xnotes' own file): read, changed in one name and written at once,
+    other fields kept.
+
+`tests/syncsim.rs` checks the whole: a synced folder in memory (a cloud, one local folder per
+device, sync clients that move one file at a time and make conflict copies), two OneCoats and
+an xnotes that keeps the note in memory and writes it whole, random edits from many seeds. Every
+device ends with the same note, no conflict copy is left, and nothing added is lost.
+`tests/compat.rs` and `tests/cleandiff.rs` check the promises above.
+
+## 12. Where it lives
 
 | File | What |
 |---|---|
@@ -349,9 +419,11 @@ elsewhere does not send an undo to the wrong page.
 | `src/sync/history.rs` | §5: versions, retention, the ancestor search |
 | `src/sync/copies.rs` | §7: conflict copy names |
 | `src/sync/store.rs` | atomic writes, stamps |
+| `src/sync/lineage.rs` | §5.4: the lineage files |
 | `tests/merge.rs`, `tests/sync.rs`, `tests/history.rs` | the rules above as tests |
+| `tests/syncsim.rs`, `tests/compat.rs`, `tests/cleandiff.rs` | §11 as tests |
 
-## 12. Notes from implementing it
+## 13. Notes from implementing it
 
 * **A version enters the history only once the note is based on it.** The file read by a check
   is recorded *after* it is merged: recorded before, it would be the closest ancestor of itself,

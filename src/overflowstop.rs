@@ -8,6 +8,8 @@
 //! go, the lowest first, until the page's last line fits again. With none left (the blank lines
 //! are above the caret, or the caret is on the last line), the text overflows as before.
 //!
+//! Enter never eats a blank line when that harms a drawing (md/stroke-text-overlap.md).
+//!
 //! Pure: the flow before and after the Enter and a layout function in, the paragraphs eaten out.
 
 use crate::flow::{ListKind, Paragraph, TextFlow};
@@ -26,6 +28,14 @@ fn page_of(frame: &FlowFrame, para: usize) -> Option<usize> {
 /// (the paragraph split is [caret] - 1). Removes from [after] the blank paragraphs that make room
 /// for the new line on its page, and returns how many it removed.
 pub fn eat_blanks(before: &TextFlow, after: &mut TextFlow, caret: usize, lay: &dyn Fn(&TextFlow) -> FlowFrame) -> usize {
+    eat_blanks_guarded(before, after, caret, lay, &|_| 0)
+}
+
+/// [eat_blanks], but [harm] tells how many drawings a flow harms (the stroke-text overlap handler,
+/// md/stroke-text-overlap.md): a blank line is eaten only if that harms no more drawings than the
+/// plain Enter does; one that harms none is preferred, the lowest first. With none such left,
+/// the text overflows.
+pub fn eat_blanks_guarded(before: &TextFlow, after: &mut TextFlow, caret: usize, lay: &dyn Fn(&TextFlow) -> FlowFrame, harm: &dyn Fn(&TextFlow) -> usize) -> usize {
     if caret == 0 || after.paragraphs.len() != before.paragraphs.len() + 1 {
         return 0;
     }
@@ -48,8 +58,24 @@ pub fn eat_blanks(before: &TextFlow, after: &mut TextFlow, caret: usize, lay: &d
             None => true,
         }
     };
+    let mut baseline: Option<usize> = None;
     while !fits(after, &eaten) {
-        let Some(a) = candidates.pop() else { break };
+        let base = *baseline.get_or_insert_with(|| harm(after));
+        // The candidates, lowest first, with the harm eating each does.
+        let mut best: Option<(usize, usize)> = None; // (position in candidates, harm)
+        for k in (0..candidates.len()).rev() {
+            let mut trial = after.clone();
+            trial.paragraphs.remove(index(candidates[k], &eaten));
+            let h = harm(&trial);
+            if best.is_none_or(|(_, b)| h < b) {
+                best = Some((k, h));
+            }
+            if h == 0 {
+                break;
+            }
+        }
+        let Some((k, _)) = best.filter(|&(_, h)| h <= base) else { break };
+        let a = candidates.remove(k);
         after.paragraphs.remove(index(a, &eaten));
         eaten.push(a);
     }

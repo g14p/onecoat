@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Commit the release, but only when every test passes (release skill, step 3).
 # Usage: tools/release/commit.sh X "<attribution lines>"
-# It stages onecoat-viewer, runs the whole test suite and clippy on exactly that tree, and
+# It stages the whole repo (the crate is the repo root), runs the whole test suite and clippy on exactly that tree, and
 # commits only if cargo exits 0, clippy is clean and the version in Cargo.toml is X.
 # Never wrap the test run in a pipe before `&&`: a pipe takes the exit code of its last part
 # (e.g. grep), so a failing test would still lead to a commit.
@@ -25,7 +25,7 @@ if cargo clippy --all-targets 2>&1 | grep -qE "^(warning|error)"; then
 fi
 grep -E "^test result" "$LOG" | awk '{p+=$4;f+=$6}END{print "tests:",p,"passed,",f,"failed"}'
 
-git -C "$R" add -A onecoat-viewer
+git -C "$R" add -A
 git -C "$R" commit -q -m "Release $X
 
 $ATTR"

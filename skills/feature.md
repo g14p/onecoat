@@ -11,8 +11,16 @@ The owner explains things once. Your job is to turn that into decisions quickly,
 what you can't decide yourself.
 
 ## 0. Hard rules (the owner's), same as the bugfix skill
-- Never `git push`. Commit locally on `xnote-smart-sync`. Write the test first. Tests never
-  depend on timing.
+- Branches follow git flow (Vincent Driessen; INTENTIONS 156) in `/home/user/onecoat`
+  (g14p/onecoat): `develop` is the bleeding edge, `main` holds only releases. Work on a local
+  `feature/<short-name>` branch made from `develop` (a one-commit fix may go straight onto
+  `develop`). Never commit on `main` directly.
+- Push only to g14p/onecoat (`origin` of `/home/user/onecoat`), never to any other repository.
+  Whenever you have merged a feature or bugfix branch into `develop` locally (after the full
+  check passed), push `develop` without asking: `git push origin develop`, fast-forward only,
+  never force. `main` is pushed only at the end of a release (`skills/release.md`); never push a tag or any
+  other branch without the owner's OK in this conversation.
+- Write the test first. Tests never depend on timing.
 - Don't extend the xnote format. Only `.xnote` files matter. A "page" is a page of an .xnote. If
   a feature seems to need new file data, stop and ask.
 - Every design choice the owner makes goes into `md/INTENTIONS.md` as a new `## N. Title (date)`
@@ -132,7 +140,7 @@ Build test-first: put the decision in a pure function in a module (as `keyseq`, 
 `usage` and `clip` do) and test it in `tests/<module>.rs`. Keep `app.rs` as glue only. Then run
 the full check:
 ```bash
-cd /home/user/xnotes-android/onecoat-viewer && export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+cd /home/user/onecoat && export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 cargo test --no-fail-fast 2>&1 | grep -E "FAILED|panicked|^test result: F"
 mkdir -p /dev/shm/oc-tmp && TMPDIR=/dev/shm/oc-tmp cargo test --no-fail-fast -- --test-threads=1 2>&1 | grep -E "FAILED|panicked"
 cargo clippy --all-targets 2>&1 | grep -E "^(warning|error)" | sort | uniq -c
@@ -144,7 +152,10 @@ cargo clippy --all-targets 2>&1 | grep -E "^(warning|error)" | sort | uniq -c
 - `md/INTENTIONS.md`: a new section with the owner's words, the decisions and the defaults.
   `md/GLOSSARY.md`: any new terms.
 - Don't add a md/CHANGES.md entry yet; that happens at release time (`skills/release.md`).
-- Commit: `git -C .. add -A onecoat-viewer && git -C .. commit -m "<what the user can do now>"`,
-  plus the attribution lines. No push.
+- Commit on the feature branch: `git add -A && git commit -m "<what the user can do now>"`, plus
+  the attribution lines, only after the full check passed (exit code checked on its own).
+- Finish the branch (git flow): `git merge develop` into it, run the full check again, then
+  `git switch develop && git merge --no-ff feature/<name>` (message plus attribution lines),
+  `git branch -d feature/<name>` and `git push origin develop`.
 - Report briefly: what's new, the key, the place, the decided edge cases, the tests, a
   screenshot if it's visual, and the free disk space.

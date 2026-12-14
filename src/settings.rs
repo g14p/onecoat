@@ -829,6 +829,9 @@ impl Binding {
 pub struct Settings {
     /// Smart sync (merging changes from other devices, saving on its own) or manual saving.
     pub smart_sync: bool,
+    /// This device's name for the lineage file in the vault (md/sync_concept.md §5.4): random
+    /// hex, made once by [Settings::name_device]; never the user's name or address.
+    pub device: String,
     /// Wheel, touchpad and keys scroll this many times as far.
     pub scroll_speed: f32,
     /// The pen (xnotes' Speed pen): its thinning, smoothing and top speed, as in xnotes' pen menu.
@@ -841,6 +844,11 @@ pub struct Settings {
     pub touchpad_zoom: bool,
     /// Strokes on a line of typed text move with it when an edit here moves it (INTENTIONS 122).
     pub ink_follows_text: bool,
+    /// The stroke-text overlap handler's clearance: how far drawings keep from the text, in mm
+    /// (negative: they may come that far into it). md/stroke-text-overlap.md.
+    pub drawing_clearance_mm: f32,
+    /// Debug mode only: frame the detected drawings and their keep-out zones on the page.
+    pub show_drawings: bool,
     /// Enter on a full page eats blank lines below the caret before text overflows (INTENTIONS 123).
     pub smart_overflow: bool,
     /// On a touchpad, a tap then a move draws, no button held (INTENTIONS 102). Off by default.
@@ -891,12 +899,15 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             smart_sync: true,
+            device: String::new(),
             scroll_speed: 1.0,
             speed_pen: crate::draw::SpeedPen::default(),
             pen_width: 3.0,
             debug: false,
             touchpad_zoom: false,
             ink_follows_text: true,
+            drawing_clearance_mm: 2.0,
+            show_drawings: false,
             smart_overflow: true,
             tap_drag_draw: false,
             tap_arm_ms: crate::tapdraw::ARM_MS,
@@ -923,6 +934,8 @@ impl Default for Settings {
 }
 
 /// The scroll speed's range (owner: "currently maximum is 4x please make it 10").
+/// The range of [Settings::drawing_clearance_mm].
+pub const CLEARANCE_RANGE: std::ops::RangeInclusive<f32> = -2.0..=10.0;
 pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=10.0;
 /// The range of both tap-draw delays (ms).
 pub const TAP_DELAY_RANGE: std::ops::RangeInclusive<f64> = 100.0..=3000.0;
@@ -983,6 +996,7 @@ impl Settings {
         json!({
             "version": 1,
             "smart_sync": self.smart_sync,
+            "device": self.device,
             "scroll_speed": self.scroll_speed,
             // xnotes' names for a tool's settings (Settings.toolConfigJson).
             "speed_pen": {
@@ -997,6 +1011,8 @@ impl Settings {
             "notes_width": self.notes_width,
             "touchpad_zoom": self.touchpad_zoom,
             "ink_follows_text": self.ink_follows_text,
+            "drawing_clearance_mm": self.drawing_clearance_mm,
+            "show_drawings": self.show_drawings,
             "smart_overflow": self.smart_overflow,
             "tap_drag_draw": self.tap_drag_draw,
             "tap_arm_ms": self.tap_arm_ms,
@@ -1024,6 +1040,9 @@ impl Settings {
         if let Some(b) = v.get("smart_sync").and_then(Value::as_bool) {
             s.smart_sync = b;
         }
+        if let Some(d) = v.get("device").and_then(Value::as_str) {
+            s.device = d.to_string();
+        }
         if let Some(b) = v.get("debug").and_then(Value::as_bool) {
             s.debug = b;
         }
@@ -1032,6 +1051,9 @@ impl Settings {
         }
         if let Some(b) = v.get("ink_follows_text").and_then(Value::as_bool) {
             s.ink_follows_text = b;
+        }
+        if let Some(b) = v.get("show_drawings").and_then(Value::as_bool) {
+            s.show_drawings = b;
         }
         if let Some(b) = v.get("smart_overflow").and_then(Value::as_bool) {
             s.smart_overflow = b;
@@ -1085,6 +1107,9 @@ impl Settings {
         if let Some(x) = f("tap_pause_ms") {
             s.tap_pause_ms = x.clamp(*TAP_DELAY_RANGE.start(), *TAP_DELAY_RANGE.end());
         }
+        if let Some(x) = f("drawing_clearance_mm") {
+            s.drawing_clearance_mm = (x as f32).clamp(*CLEARANCE_RANGE.start(), *CLEARANCE_RANGE.end());
+        }
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());
         }
@@ -1108,6 +1133,15 @@ impl Settings {
             }
         }
         s
+    }
+
+    /// Give this device a random name unless it has a good one. True when it got one (save then).
+    pub fn name_device(&mut self) -> bool {
+        if self.device.len() == 16 && self.device.chars().all(|c| c.is_ascii_hexdigit()) {
+            return false;
+        }
+        self.device = format!("{:016x}", crate::doc::random());
+        true
     }
 
     pub fn load(path: &Path) -> Settings {

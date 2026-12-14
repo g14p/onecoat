@@ -27,7 +27,7 @@ fn main() {
         let c = Instant::now();
         let new_frame = layout_note(&t.flow, &note, fonts);
         let d = Instant::now();
-        let moves = onecoat_viewer::inkfollow::ops(s.doc(), (&old_flow, &old_frame), (&t.flow, &new_frame));
+        let moves = onecoat_viewer::inkfollow::ops(s.doc(), &[], 2.0 * onecoat_viewer::inkfollow::PX_PER_MM, (&old_flow, &old_frame), (&t.flow, &new_frame));
         let e = Instant::now();
         s.edit_flow_with(Some(bytes), true, moves).unwrap();
         let f = Instant::now();

@@ -323,6 +323,8 @@ pub struct App {
     picks: crate::notepick::Picks,
     /// The notes list's own order and subnotes, `.onecoat/note-display-order.json` (INTENTIONS 66).
     display: crate::noteorder::DisplayOrder,
+    /// [display] as last loaded or saved: what another device's changes are told apart from.
+    display_base: crate::noteorder::DisplayOrder,
     /// The notes-list row being dragged (an index into all rows, folded ones too).
     note_drag: Option<usize>,
     /// The folder list has the keyboard (INTENTIONS 85).
@@ -349,6 +351,8 @@ pub struct App {
     canvas_rect: Rect,
     /// A new upright note waiting to be zoomed to its width once shown (INTENTIONS 120).
     fit_new: Option<PathBuf>,
+    /// A desk was loaded: this note is fitted to the width (Ctrl+Shift+Plus) once shown (INTENTIONS 160).
+    fit_desk: Option<PathBuf>,
     /// Where the first page's white paper was drawn this frame.
     paper_top: f32,
     /// The white papers drawn this frame, as screen rects (for the markers between pages).
@@ -384,6 +388,9 @@ pub struct App {
     /// The scale (pixels per PDF unit) the pages on screen were last drawn at, while not zooming:
     /// the pages around the one in view are rendered ahead at it ([App::render_ahead]).
     ahead_px: Option<f32>,
+    /// Debug mode's "Show detected drawings": the drawings of the shown note, for its path, its
+    /// version and the clearance (md/stroke-text-overlap.md).
+    drawings_seen: Option<((PathBuf, u64, u32), Vec<crate::inkfollow::Drawing>)>,
     /// What the pages ahead were last asked for: (note's PDF key, page in view, scale).
     ahead_for: Option<(u64, usize, u32)>,
     /// Pages on screen asked for a quick low-res render, not done yet: (key, note page).
@@ -764,6 +771,7 @@ impl App {
             selected: None,
             picks: Default::default(),
             display: if o.chosen { crate::noteorder::DisplayOrder::load(&o.root) } else { Default::default() },
+            display_base: if o.chosen { crate::noteorder::DisplayOrder::load(&o.root) } else { Default::default() },
             note_drag: None,
             folder_focus: false,
             key_seq: Default::default(),
@@ -777,6 +785,7 @@ impl App {
             view: View::new(),
             canvas_rect: Rect::NOTHING,
             fit_new: None,
+            fit_desk: None,
             paper_top: 0.0,
             papers: Vec::new(),
             new_marker: None,
@@ -798,6 +807,7 @@ impl App {
             pdf_pool: crate::pagepool::Pool::new(PDF_MEMORY),
             pdf_inflight: Default::default(),
             ahead_px: None,
+            drawings_seen: None,
             ahead_for: None,
             pdf_low_asked: Default::default(),
             pdf_on_screen: Default::default(),
@@ -981,6 +991,7 @@ impl App {
         self.root = dir.clone();
         self.lib = scan(&dir);
         self.display = crate::noteorder::DisplayOrder::load(&dir);
+        self.display_base = self.display.clone();
         self.open = None;
         self.selected = None;
         self.status.clear();
@@ -1204,13 +1215,20 @@ impl App {
     fn install_prepared(&mut self, path: &Path, opened: Result<Session, String>, ready: Option<Box<dyn std::any::Any + Send>>) {
         match opened {
             Ok(mut session) => {
+                // Which version grew from which, kept in the vault for every device (§5.4).
+                if self.settings.name_device() {
+                    self.save_settings();
+                }
+                session.set_lineage(crate::sync::Lineage::in_vault(&self.root, &self.settings.device));
                 // Conflict copies a sync client left next to the note are merged in (§7).
                 let merged = if session.mode() == SyncMode::Smart { session.merge_copies() } else { vec![] };
                 self.ink_gen += 1;
                 // What the thread made is of the note before conflict copies were merged in.
                 let ready = if merged.is_empty() { ready } else { None };
+                // A note OneCoat must not change says so when it opens (§11).
+                let locked = session.read_only().or_else(|| session.flow_locked());
                 self.open = Some(Shown::prepared(path, session, self.ink_gen, ready));
-                self.status.clear();
+                self.status = locked.unwrap_or_default();
                 self.retry_at = None;
                 self.sel = None;
                 if !merged.is_empty() {
@@ -1248,6 +1266,7 @@ impl App {
         }
         // Another computer's order arrives with the vault.
         self.display = crate::noteorder::DisplayOrder::load(&self.root);
+        self.display_base = self.display.clone();
         // Kept current even while the magnifier is closed (only changed notes are read again).
         self.finder.update(&self.root);
         self.refreshed = clock();
@@ -2558,8 +2577,12 @@ impl App {
     }
 
     fn save_display(&mut self) {
-        if let Err(e) = self.display.save(&self.root) {
-            self.status = format!("Cannot keep the order of the notes: {e}");
+        match self.display.save_over(&self.display_base, &self.root) {
+            Ok(saved) => {
+                self.display = saved;
+                self.display_base = self.display.clone();
+            }
+            Err(e) => self.status = format!("Cannot keep the order of the notes: {e}"),
         }
     }
 
@@ -3483,6 +3506,14 @@ impl App {
                     self.view.fly_to(z, o);
                 }
             }
+            // A desk was loaded: as Ctrl+Shift+Plus, after the jump back to its last place (INTENTIONS 160).
+            if crate::desks::fit_due(self.fit_desk.as_deref(), &shown.path, area.width()) && self.resume_at.is_none() {
+                self.fit_desk = None;
+                if let Some(l) = self.page_layout() {
+                    let (z, o) = crate::pagefit::fit_width(&l, self.view.rest(), [area.width(), area.height()]);
+                    self.view.fly_to(z, o);
+                }
+            }
             // Editing: selecting, moving, resizing, typing. Decides whether a drag scrolls.
             let passive = self.passive;
             let pan = if passive {
@@ -3884,6 +3915,23 @@ impl App {
                 let drag_painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("dragged-items"))).with_clip_rect(ui.ctx().content_rect());
                 let sel_page = self.sel.as_ref().map(|x| x.page);
                 self.ahead_px = (!zooming).then_some(s * ppp);
+                // Debug mode: the drawings the stroke-text overlap handler sees.
+                let show_drawings = debug() && self.settings.show_drawings;
+                if show_drawings {
+                    let clearance = self.settings.drawing_clearance_mm;
+                    let key = (shown.path.clone(), shown.session.version(), clearance.to_bits());
+                    if self.drawings_seen.as_ref().is_none_or(|(k, _)| *k != key) {
+                        let (marks, pictures) = crate::inkfollow::ink_of(shown.session.doc());
+                        let sheets = crate::inkfollow::sheets_of(&shown.note);
+                        let lines = shown.flow.as_deref().map(crate::inkfollow::lines_of).unwrap_or_default();
+                        let ink = crate::inkfollow::Ink { marks: &marks, pictures: &pictures, sheets: &sheets, clearance: clearance as f64 * crate::inkfollow::PX_PER_MM };
+                        self.drawings_seen = Some((key, crate::inkfollow::drawings(&lines, &ink)));
+                    }
+                }
+                let seen_drawings: &[crate::inkfollow::Drawing] = match (&self.drawings_seen, show_drawings) {
+                    (Some((_, d)), true) => d,
+                    _ => &[],
+                };
                 for (pi, page) in shown.note.pages.iter().enumerate() {
                     // The paper (the page and its margins) and, inside it, the page's own content box,
                     // where its content and its PDF page are (PageMargins.kt: margins add paper outside).
@@ -4112,6 +4160,19 @@ impl App {
                         _ => None,
                     };
                     chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.live().filter(|_| !passive), &self.draw_clock, self.hot_conflict, pi, page_rect, s);
+                    for d in seen_drawings.iter().filter(|d| d.page == pi) {
+                        let r = |b: [f64; 4]| Rect::from_min_size(page_rect.min + Vec2::new(b[0] as f32 * s, b[1] as f32 * s), Vec2::new(b[2] as f32 * s, b[3] as f32 * s));
+                        let (line, fill) = if d.fixed {
+                            (Color32::from_gray(130), Color32::from_black_alpha(18))
+                        } else if d.relation == crate::inkfollow::Relation::OnText {
+                            (Color32::from_rgb(235, 120, 0), Color32::from_rgba_unmultiplied(255, 150, 0, 30))
+                        } else {
+                            (Color32::from_rgb(30, 100, 230), Color32::from_rgba_unmultiplied(60, 140, 255, 30))
+                        };
+                        page_painter.rect_filled(r(d.zone), 0.0, fill);
+                        page_painter.rect_stroke(r(d.zone), 0.0, Stroke::new(1.0, fill.gamma_multiply(3.0)), StrokeKind::Inside);
+                        page_painter.rect_stroke(r(d.rect), 0.0, Stroke::new(1.5, line), StrokeKind::Inside);
+                    }
                     if let Some(search) = &self.search {
                         for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
                             let r = Rect::from_min_max(page_rect.min + Vec2::new(h.rect[0] as f32 * s, h.rect[1] as f32 * s), page_rect.min + Vec2::new(h.rect[2] as f32 * s, h.rect[3] as f32 * s)).expand(2.0);
@@ -4896,7 +4957,10 @@ impl App {
         if vp[0] <= 0.0 || vp[1] <= 0.0 {
             return;
         }
-        if let Some((z, o)) = crate::pagefit::edge(&l, vp, last) {
+        // The first page with its page markers above it, when they are shown (owner's screenshot).
+        let markers = !last && self.settings.show_bookmarks && self.open.as_ref().is_some_and(|s| !s.note.canvas) && !l.pages.is_empty();
+        let to = if markers { Some(crate::pagefit::first_with_room(&l, vp, crate::markers::FREE)) } else { crate::pagefit::edge(&l, vp, last) };
+        if let Some((z, o)) = to {
             self.view.fly_to(z, o);
         }
     }
@@ -7438,7 +7502,11 @@ impl App {
         // Laid out once per change: for the ink and then for showing it.
         let new_frame = crate::flowview::layout_note(&t.flow, &shown.note, crate::flowview::shared_fonts());
         let moves = match (self.settings.ink_follows_text, shown.flow.clone(), shown.flow_text.clone()) {
-            (true, Some(old_frame), Some(old_flow)) => crate::inkfollow::ops(shown.session.doc(), (&old_flow, &old_frame), (&t.flow, &new_frame)),
+            (true, Some(old_frame), Some(old_flow)) => {
+                let sheets = crate::inkfollow::sheets_of(&shown.note);
+                let clearance = self.settings.drawing_clearance_mm as f64 * crate::inkfollow::PX_PER_MM;
+                crate::inkfollow::ops(shown.session.doc(), &sheets, clearance, (&old_flow, &old_frame), (&t.flow, &new_frame))
+            }
             _ => Vec::new(),
         };
         let moved = !moves.is_empty();
@@ -7519,6 +7587,10 @@ impl App {
         let smart_overflow = self.settings.smart_overflow;
         let settings = self.settings.clone();
         let note = self.open.as_ref().map(|s| &s.note);
+        // The ink Enter must not push text into (the stroke-text overlap handler), read at the
+        // first Enter.
+        let shown_doc = self.open.as_ref().filter(|_| settings.ink_follows_text).map(|s| s.session.doc());
+        let mut ink_now: Option<(Vec<crate::inkfollow::Mark>, Vec<crate::inkfollow::Mark>, Vec<crate::inkfollow::Sheet>)> = None;
         let Some(t) = self.flow_typing.as_mut() else { return };
         t.rules.format_whole_part = whole_part;
         use crate::flowtype::Key as K;
@@ -7583,7 +7655,19 @@ impl App {
                         if let (Some(before), Some(note)) = (before, note) {
                             let lay = |f: &crate::flow::TextFlow| crate::flowview::layout_note(f, note, crate::flowview::shared_fonts());
                             let caret = t.caret.para;
-                            if crate::overflowstop::eat_blanks(&before, &mut t.flow, caret, &lay) > 0 {
+                            // Not when eating a blank line pushes text into a drawing
+                            // (md/stroke-text-overlap.md).
+                            let (marks, pictures, sheets) = ink_now.get_or_insert_with(|| match shown_doc {
+                                Some(doc) => {
+                                    let (m, p) = crate::inkfollow::ink_of(doc);
+                                    (m, p, crate::inkfollow::sheets_of(note))
+                                }
+                                None => Default::default(),
+                            });
+                            let ink = crate::inkfollow::Ink { marks, pictures, sheets, clearance: settings.drawing_clearance_mm as f64 * crate::inkfollow::PX_PER_MM };
+                            let old = lay(&before);
+                            let harm = |f: &crate::flow::TextFlow| if ink.marks.is_empty() { 0 } else { crate::inkfollow::harm(&ink, (&before, &old), (f, &lay(f))) };
+                            if crate::overflowstop::eat_blanks_guarded(&before, &mut t.flow, caret, &lay, &harm) > 0 {
                                 t.mark_changed();
                             }
                         }

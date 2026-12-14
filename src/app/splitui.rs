@@ -70,6 +70,8 @@ parked! { ctx;
     ahead_px: Option<f32> = None,
     ahead_for: Option<(u64, usize, u32)> = None,
     retry_at: Option<Instant> = None,
+    // A desk was loaded: fit this note to the width once it is shown (INTENTIONS 160).
+    fit_desk: Option<PathBuf> = None,
 }
 
 impl App {

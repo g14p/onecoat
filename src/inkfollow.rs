@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Ink that marks a line of typed text moves with the line (INTENTIONS 122).
+//! The stroke-text overlap handler (INTENTIONS 122, 162; the spec is md/stroke-text-overlap.md):
+//! handwritten ink follows the typed text when an edit in OneCoat moves it, as whole drawings
+//! that keep their distance from the text.
 //!
-//! The note does not say which strokes belong to which text, so this guesses, cautiously: a
-//! stroke or shape lies on a line when it is not much taller than the line, its middle is on the
-//! line and most of its width is over the line's words (a circle round a word, an underline, a
-//! highlight). When an edit made in OneCoat moves that line on its page, the ink moves by as
-//! much. Ink taller than that, beside the words, on an empty line, or on a line that went to
-//! another page stays where it was drawn. The moved ink is saved like any edit, so the phone
-//! shows it where OneCoat put it.
+//! The note does not say which strokes belong together or to which text, so this guesses,
+//! cautiously. Ink chained by nearness is one *drawing*, moved whole or not at all. A drawing
+//! follows the lines it covers (empty ones too) when they all moved alike and it stays on its
+//! page. A drawing that was clear of the words stays clear: if the text comes closer than the
+//! clearance, it goes a little up, down or sideways. Ink on PDF pages or touching a picture never
+//! moves. The moved ink is saved like any edit, so the phone shows it where OneCoat put it.
 //!
 //! Pure: lines and ink boxes in, moves out.
 
@@ -31,12 +32,6 @@ pub struct Mark {
     pub index: usize,
     pub rect: [f64; 4],
 }
-
-/// How much of the ink's width must lie over the line's words (widened by half a line height
-/// each side). Up and down, its middle must be on the line.
-const ON_LINE: f64 = 0.6;
-/// Ink taller than this many line heights is a drawing, not a mark on a line.
-const MAX_LINES: f64 = 1.8;
 
 /// For each old paragraph, the new paragraph it became, or None. Paragraphs with the same text
 /// pair in order (longest common subsequence); between two such pairs, the paragraphs left over
@@ -88,30 +83,320 @@ fn pair_middle(old: &[String], new: &[String]) -> Vec<Option<usize>> {
     out
 }
 
-/// The moves: (page, item index, dy) for each mark that lies on an old line whose paragraph
-/// ([pairs]) still has that line on the same page, at another height.
-pub fn follow(old: &[Line], new: &[Line], pairs: &[Option<usize>], marks: &[Mark]) -> Vec<(usize, usize, f64)> {
-    let mut out = Vec::new();
-    for m in marks {
-        let [_, y, _, h] = m.rect;
-        let Some(line) = old.iter().filter(|l| l.page == m.page).find(|l| {
+/// A page: its size in content px; [fixed]: it shows a PDF page, so its ink never moves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sheet {
+    pub width: f64,
+    pub height: f64,
+    pub fixed: bool,
+}
+
+/// The ink of a note and what holds it in place: its strokes and shapes ([marks]), its pictures,
+/// its pages (a page with no sheet has no edges and isn't fixed) and the clearance, the space in
+/// content px a drawing keeps from the words (negative: into the drawing).
+#[derive(Debug, Clone, Copy)]
+pub struct Ink<'a> {
+    pub marks: &'a [Mark],
+    pub pictures: &'a [Mark],
+    pub sheets: &'a [Sheet],
+    pub clearance: f64,
+}
+
+/// How a drawing lies to the text before an edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Relation {
+    /// Its box touches words: a circle round a word, an underline, a drawing over text.
+    OnText,
+    /// Not on the words, but closer to them than the clearance.
+    Near,
+    /// Its keep-out zone touches no words.
+    Clear,
+}
+
+/// Ink chained by nearness on [page]: the item indices of its [members], its box, its keep-out
+/// zone (the box grown by the clearance), how it lies to the text, and whether it is [fixed] (on a
+/// PDF page or touching a picture).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawing {
+    pub page: usize,
+    pub members: Vec<usize>,
+    pub rect: [f64; 4],
+    pub zone: [f64; 4],
+    pub relation: Relation,
+    pub fixed: bool,
+}
+
+/// A move of item [index] on [page] by (dx, dy) content px.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Move {
+    pub page: usize,
+    pub index: usize,
+    pub dx: f64,
+    pub dy: f64,
+}
+
+/// What an edit does to the ink: the [moves], and how many drawings are [harmed] (brought closer
+/// to the text than they were allowed: a clear one into its zone, a near one onto the words).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Plan {
+    pub moves: Vec<Move>,
+    pub harmed: usize,
+}
+
+/// A text mark is ink not taller than this many lines (with its middle on a line, over its words).
+const MAX_LINES: f64 = 1.8;
+/// ... and with this much of its width over the line's words (widened by half a line each side).
+const ON_LINE: f64 = 0.6;
+/// Two pieces of ink are near when their boxes grown by this overlap (half a line, 2.5 mm).
+pub const JOIN: f64 = 15.0;
+/// A line is covered by a drawing that overlaps this much of its height (or holds its middle).
+const COVER: f64 = 0.4;
+/// How far a drawing may go sideways to keep its distance: 5 mm, in steps of 1 mm.
+pub const SIDEWAYS: f64 = 30.0;
+const STEP: f64 = 150.0 / 25.4;
+
+fn overlaps(a: [f64; 4], b: [f64; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+/// [r] grown by [by] on every side; shrinking stops at its middle.
+fn grown(r: [f64; 4], by: f64) -> [f64; 4] {
+    let (w, h) = ((r[2] + 2.0 * by).max(0.0), (r[3] + 2.0 * by).max(0.0));
+    let (cx, cy) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    [cx - w / 2.0, cy - h / 2.0, w, h]
+}
+
+fn union(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    let (x0, y0) = (a[0].min(b[0]), a[1].min(b[1]));
+    let (x1, y1) = ((a[0] + a[2]).max(b[0] + b[2]), (a[1] + a[3]).max(b[1] + b[3]));
+    [x0, y0, x1 - x0, y1 - y0]
+}
+
+fn shifted(r: [f64; 4], dx: f64, dy: f64) -> [f64; 4] {
+    [r[0] + dx, r[1] + dy, r[2], r[3]]
+}
+
+/// The words of a line as a box; None for a line with no visible character.
+fn words(l: &Line) -> Option<[f64; 4]> {
+    (l.right > l.left && l.bottom > l.top).then_some([l.left, l.top, l.right - l.left, l.bottom - l.top])
+}
+
+fn on_words(r: [f64; 4], lines: &[&Line]) -> bool {
+    lines.iter().filter_map(|l| words(l)).any(|w| overlaps(r, w))
+}
+
+/// The line (index into [lines]) that ink with box [r] marks, if it is a text mark: not taller
+/// than [MAX_LINES] lines, its middle on a line with words, most of its width over them.
+fn marked_line(r: [f64; 4], lines: &[&Line]) -> Option<usize> {
+    let [x, y, w, h] = r;
+    lines.iter().position(|l| {
+        let lh = l.bottom - l.top;
+        let mid = y + h / 2.0;
+        let (a, b) = (l.left - lh / 2.0, l.right + lh / 2.0);
+        let over = (x + w).min(b) - x.max(a);
+        lh > 0.0 && l.right > l.left && h <= lh * MAX_LINES && mid >= l.top && mid < l.bottom && over >= ON_LINE * w.max(1.0)
+    })
+}
+
+/// The lines of [lines] a drawing with box [r] covers: overlapping [COVER] of their height, or
+/// holding its vertical middle. Empty lines count; where they are across does not.
+fn covered<'a>(r: [f64; 4], lines: &[&'a Line]) -> Vec<&'a Line> {
+    let mid = r[1] + r[3] / 2.0;
+    lines
+        .iter()
+        .filter(|l| {
             let lh = l.bottom - l.top;
-            let mid = y + h / 2.0;
-            let (x, w) = (m.rect[0], m.rect[2]);
-            let (a, b) = (l.left - lh / 2.0, l.right + lh / 2.0);
-            let over = (x + w).min(b) - x.max(a);
-            lh > 0.0 && l.right > l.left && h <= lh * MAX_LINES && mid >= l.top && mid < l.bottom && over >= ON_LINE * w.max(1.0)
-        }) else {
-            continue;
-        };
-        let Some(Some(para)) = pairs.get(line.para) else { continue };
-        let Some(to) = new.iter().find(|l| l.para == *para && l.nth == line.nth) else { continue };
-        let dy = to.top - line.top;
-        if to.page == line.page && dy.abs() > 0.01 {
-            out.push((m.page, m.index, dy));
+            let over = (r[1] + r[3]).min(l.bottom) - r[1].max(l.top);
+            lh > 0.0 && (over >= COVER * lh || (mid >= l.top && mid < l.bottom))
+        })
+        .copied()
+        .collect()
+}
+
+fn find(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    i
+}
+
+/// The drawings of [ink], with [lines] (the text before an edit) telling how they lie to the text
+/// (md/stroke-text-overlap.md, "What a drawing is"). Page after page, each from the top.
+pub fn drawings(lines: &[Line], ink: &Ink) -> Vec<Drawing> {
+    let mut out = Vec::new();
+    let mut pages: Vec<usize> = ink.marks.iter().map(|m| m.page).collect();
+    pages.sort_unstable();
+    pages.dedup();
+    for page in pages {
+        let on: Vec<&Line> = lines.iter().filter(|l| l.page == page).collect();
+        let marks: Vec<&Mark> = ink.marks.iter().filter(|m| m.page == page).collect();
+        let text_mark: Vec<Option<usize>> = marks.iter().map(|m| marked_line(m.rect, &on)).collect();
+        let boxes: Vec<[f64; 4]> = marks.iter().map(|m| grown(m.rect, JOIN)).collect();
+        // Sorted by their left edge, so only boxes reaching each other across are compared.
+        let mut by_x: Vec<usize> = (0..marks.len()).collect();
+        by_x.sort_by(|&a, &b| boxes[a][0].total_cmp(&boxes[b][0]));
+        let mut parent: Vec<usize> = (0..marks.len()).collect();
+        for (k, &a) in by_x.iter().enumerate() {
+            let right = boxes[a][0] + boxes[a][2];
+            for &b in &by_x[k + 1..] {
+                if boxes[b][0] >= right {
+                    break;
+                }
+                let apart = matches!((text_mark[a], text_mark[b]), (Some(la), Some(lb)) if la != lb);
+                if !apart && overlaps(boxes[a], boxes[b]) {
+                    let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+                    parent[ra.max(rb)] = ra.min(rb);
+                }
+            }
         }
+        let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+        for i in 0..marks.len() {
+            let root = find(&mut parent, i);
+            groups.entry(root).or_default().push(i);
+        }
+        let sheet = ink.sheets.get(page);
+        let mut here: Vec<Drawing> = groups
+            .into_values()
+            .map(|g| {
+                let rect = g.iter().map(|&i| marks[i].rect).reduce(union).unwrap_or_default();
+                let zone = grown(rect, ink.clearance);
+                let relation = if on_words(rect, &on) {
+                    Relation::OnText
+                } else if on_words(zone, &on) {
+                    Relation::Near
+                } else {
+                    Relation::Clear
+                };
+                let fixed = sheet.is_some_and(|s| s.fixed) || ink.pictures.iter().any(|p| p.page == page && overlaps(p.rect, rect));
+                let mut members: Vec<usize> = g.iter().map(|&i| marks[i].index).collect();
+                members.sort_unstable();
+                Drawing { page, members, rect, zone, relation, fixed }
+            })
+            .collect();
+        here.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]).then(a.rect[0].total_cmp(&b.rect[0])));
+        out.extend(here);
     }
     out
+}
+
+/// Whether drawing [d], moved by (dx, dy), keeps its distance from the words of [after] (the
+/// lines of its page after the edit).
+fn keeps_distance(d: &Drawing, dx: f64, dy: f64, after: &[&Line]) -> bool {
+    match d.relation {
+        Relation::Clear => !on_words(shifted(d.zone, dx, dy), after),
+        Relation::Near => !on_words(shifted(d.rect, dx, dy), after),
+        Relation::OnText => true,
+    }
+}
+
+/// Whether going from [from] to [to] passes over words of [lines] that [from] did not touch.
+fn jumps_text(from: [f64; 4], to: [f64; 4], lines: &[&Line]) -> bool {
+    let swept = union(from, to);
+    lines.iter().filter_map(|l| words(l)).any(|w| overlaps(swept, w) && !overlaps(from, w) && !overlaps(to, w))
+}
+
+fn on_sheet(r: [f64; 4], sheet: Option<&Sheet>) -> bool {
+    sheet.is_none_or(|s| r[0] >= -0.01 && r[1] >= -0.01 && r[0] + r[2] <= s.width + 0.01 && r[1] + r[3] <= s.height + 0.01)
+}
+
+/// What an edit that took the lines from [old] to [new] does to the ink ([pairs]: for each old
+/// paragraph, the new one it became): each drawing follows the lines it covers when they all
+/// moved alike on its page, stays on its page, and keeps its distance from the text, going a
+/// little up, down or sideways if it must (md/stroke-text-overlap.md, "How a drawing moves").
+pub fn plan(old: &[Line], new: &[Line], pairs: &[Option<usize>], ink: &Ink) -> Plan {
+    let all = drawings(old, ink);
+    // Step 2 and 3: follow the covered lines, on the page.
+    let mut at: Vec<(f64, f64)> = all
+        .iter()
+        .map(|d| {
+            if d.fixed {
+                return (0.0, 0.0);
+            }
+            let on: Vec<&Line> = old.iter().filter(|l| l.page == d.page).collect();
+            let mut dy: Option<f64> = None;
+            for l in covered(d.rect, &on) {
+                let to = pairs.get(l.para).copied().flatten().and_then(|p| new.iter().find(|n| n.para == p && n.nth == l.nth));
+                let Some(to) = to.filter(|t| t.page == l.page) else { return (0.0, 0.0) };
+                let this = to.top - l.top;
+                match dy {
+                    Some(d) if (d - this).abs() > 0.5 => return (0.0, 0.0),
+                    _ => dy = Some(this),
+                }
+            }
+            let dy = dy.unwrap_or(0.0);
+            if on_sheet(shifted(d.rect, 0.0, dy), ink.sheets.get(d.page)) { (0.0, dy) } else { (0.0, 0.0) }
+        })
+        .collect();
+    // Step 4: keep the distance.
+    let mut harmed = 0;
+    for k in 0..all.len() {
+        let d = &all[k];
+        let after: Vec<&Line> = new.iter().filter(|l| l.page == d.page).collect();
+        let (dx0, dy0) = at[k];
+        if keeps_distance(d, dx0, dy0, &after) {
+            continue;
+        }
+        if d.fixed {
+            harmed += 1;
+            continue;
+        }
+        let mut dys = vec![dy0, 0.0];
+        let before: Vec<&Line> = old.iter().filter(|l| l.page == d.page).collect();
+        dys.extend(covered(d.rect, &before).iter().filter_map(|l| {
+            let p = pairs.get(l.para).copied().flatten()?;
+            let to = new.iter().find(|n| n.para == p && n.nth == l.nth && n.page == l.page)?;
+            Some(to.top - l.top)
+        }));
+        let need = if d.relation == Relation::Clear { d.zone } else { d.rect };
+        let moved = shifted(need, 0.0, dy0);
+        // Away from the words that came too close, on the side of them it is on: a drawing
+        // never jumps over a line of text.
+        for w in after.iter().filter_map(|l| words(l)).filter(|w| overlaps(moved, *w)) {
+            if moved[1] + moved[3] / 2.0 >= w[1] + w[3] / 2.0 {
+                dys.push(w[1] + w[3] - need[1]);
+            } else {
+                dys.push(w[1] - (need[1] + need[3]));
+            }
+        }
+        let steps = (SIDEWAYS / STEP).floor() as i32;
+        let mut tries: Vec<(f64, f64, f64)> = Vec::new();
+        for &dy in &dys {
+            for s in -steps..=steps {
+                let dx = s as f64 * STEP;
+                tries.push((2.0 * dx.abs() + (dy - dy0).abs(), dx, dy));
+            }
+        }
+        tries.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let others: Vec<[f64; 4]> = (0..all.len()).filter(|&j| j != k && all[j].page == d.page).map(|j| shifted(all[j].rect, at[j].0, at[j].1)).collect();
+        let found = tries.into_iter().find(|&(_, dx, dy)| {
+            let r = shifted(d.rect, dx, dy);
+            keeps_distance(d, dx, dy, &after) && on_sheet(r, ink.sheets.get(d.page)) && !others.iter().any(|o| overlaps(*o, r)) && !jumps_text(shifted(d.rect, dx0, dy0), r, &after)
+        });
+        match found {
+            Some((_, dx, dy)) => at[k] = (dx, dy),
+            None => harmed += 1,
+        }
+    }
+    let mut moves = Vec::new();
+    for (d, (dx, dy)) in all.iter().zip(at) {
+        if dx.abs() > 0.01 || dy.abs() > 0.01 {
+            moves.extend(d.members.iter().map(|&index| Move { page: d.page, index, dx, dy }));
+        }
+    }
+    Plan { moves, harmed }
+}
+
+/// The plan for an edit from [old] to [new] (flow and its layout).
+pub fn plan_flows(ink: &Ink, old: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), new: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame)) -> Plan {
+    let texts = |f: &crate::flow::TextFlow| f.paragraphs.iter().map(crate::flow::Paragraph::plain_text).collect::<Vec<_>>();
+    let pairs = pair_paragraphs(&texts(old.0), &texts(new.0));
+    plan(&lines_of(old.1), &lines_of(new.1), &pairs, ink)
+}
+
+/// How many drawings an edit from [old] to [new] harms (for Enter eating blank lines).
+pub fn harm(ink: &Ink, old: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), new: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame)) -> usize {
+    plan_flows(ink, old, new).harmed
 }
 
 /// The lines of a laid-out flow, each with its place in its paragraph.
@@ -129,31 +414,48 @@ pub fn lines_of(frame: &crate::flowlayout::FlowFrame) -> Vec<Line> {
     out
 }
 
-/// The strokes and shapes of [doc]: the ink that can mark a line.
-pub fn marks_of(doc: &crate::doc::Doc) -> Vec<Mark> {
-    let mut out = Vec::new();
+/// The ink of [doc]: its strokes and shapes (the ink that moves) and its pictures (which hold
+/// ink in place).
+pub fn ink_of(doc: &crate::doc::Doc) -> (Vec<Mark>, Vec<Mark>) {
+    let (mut marks, mut pictures) = (Vec::new(), Vec::new());
     for page in 0..doc.page_count() {
         for (index, it) in doc.items(page).iter().enumerate() {
-            if matches!(crate::doc::kind(it), "stroke" | "shape") {
-                if let Some(rect) = crate::doc::bbox(it) {
-                    out.push(Mark { page, index, rect });
-                }
+            let to = match crate::doc::kind(it) {
+                "stroke" | "shape" => &mut marks,
+                "image" => &mut pictures,
+                _ => continue,
+            };
+            if let Some(rect) = crate::doc::bbox(it) {
+                to.push(Mark { page, index, rect });
             }
         }
     }
-    out
+    (marks, pictures)
 }
 
-/// The edits that move the ink of [doc] with the text, from [old] to [new] (flow and layout).
-pub fn ops(doc: &crate::doc::Doc, old: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), new: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame)) -> Vec<crate::ops::Op> {
-    let texts = |f: &crate::flow::TextFlow| f.paragraphs.iter().map(crate::flow::Paragraph::plain_text).collect::<Vec<_>>();
-    let pairs = pair_paragraphs(&texts(old.0), &texts(new.0));
-    follow(&lines_of(old.1), &lines_of(new.1), &pairs, &marks_of(doc))
+/// The pages of [note] as sheets.
+pub fn sheets_of(note: &crate::note::Note) -> Vec<Sheet> {
+    note.pages.iter().map(|p| Sheet { width: p.width, height: p.height, fixed: p.pdf_page.is_some() }).collect()
+}
+
+/// Content px per mm (150 per inch).
+pub const PX_PER_MM: f64 = 150.0 / 25.4;
+
+/// The edits that move the ink of [doc] with the text, from [old] to [new] (flow and layout),
+/// keeping [clearance] content px between drawings and words.
+pub fn ops(doc: &crate::doc::Doc, sheets: &[Sheet], clearance: f64, old: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), new: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame)) -> Vec<crate::ops::Op> {
+    let (marks, pictures) = ink_of(doc);
+    if marks.is_empty() {
+        return Vec::new();
+    }
+    let ink = Ink { marks: &marks, pictures: &pictures, sheets, clearance };
+    plan_flows(&ink, old, new)
+        .moves
         .into_iter()
-        .filter_map(|(page, at, dy)| {
-            let it = doc.items(page).get(at)?.clone();
-            let moved = crate::doc::translated(&it, 0.0, dy);
-            Some(crate::ops::Op::Replace { page, at, old: it, new: moved })
+        .filter_map(|m| {
+            let it = doc.items(m.page).get(m.index)?.clone();
+            let moved = crate::doc::translated(&it, m.dx, m.dy);
+            Some(crate::ops::Op::Replace { page: m.page, at: m.index, old: it, new: moved })
         })
         .collect()
 }

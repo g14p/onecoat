@@ -445,3 +445,44 @@ fn arrow_keys_are_shown_by_name() {
     assert_eq!(Binding::parse("Shift+Down").unwrap().label(), "Shift+Down");
     assert_eq!(Binding::parse("Ctrl+W ⏴").unwrap(), Binding::parse("Ctrl+W Left").unwrap(), "the old way still reads");
 }
+
+/// The stroke-text overlap handler (md/stroke-text-overlap.md): on, a clearance of 2 mm kept and
+/// clamped to -2..10 mm, and the debug view of the drawings off until switched on.
+#[test]
+fn the_stroke_text_overlap_handler_settings_are_kept_and_clamped() {
+    let d = Settings::default();
+    assert!(d.ink_follows_text);
+    assert_eq!(d.drawing_clearance_mm, 2.0);
+    assert!(!d.show_drawings);
+    let mut s = d.clone();
+    s.drawing_clearance_mm = -1.5;
+    s.show_drawings = true;
+    s.ink_follows_text = false;
+    let back = Settings::from_json(&s.to_json());
+    assert_eq!((back.drawing_clearance_mm, back.show_drawings, back.ink_follows_text), (-1.5, true, false));
+    assert_eq!(Settings::from_json(&json!({"drawing_clearance_mm": 40})).drawing_clearance_mm, 10.0);
+    assert_eq!(Settings::from_json(&json!({"drawing_clearance_mm": -9})).drawing_clearance_mm, -2.0);
+    assert_eq!(Settings::from_json(&json!({"drawing_clearance_mm": "far"})).drawing_clearance_mm, 2.0);
+}
+
+#[test]
+fn this_device_gets_a_random_name_once_and_keeps_it() {
+    // The lineage file's name in the vault (md/sync_concept.md §5.4): random, never the user's
+    // name or address, and the same on every run.
+    let mut s = Settings::default();
+    assert!(s.device.is_empty());
+    assert!(s.name_device(), "a name is made");
+    let name = s.device.clone();
+    assert_eq!(name.len(), 16);
+    assert!(name.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(!s.name_device(), "and kept");
+    let back = Settings::from_json(&s.to_json());
+    assert_eq!(back.device, name);
+    let mut other = Settings::default();
+    other.name_device();
+    assert_ne!(other.device, name);
+    // A hand-edited name that would leave the lineage folder is replaced.
+    let mut bad = Settings::from_json(&json!({"device": "../x"}));
+    assert!(bad.name_device());
+    assert_ne!(bad.device, "../x");
+}

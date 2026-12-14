@@ -187,7 +187,25 @@ fn merge_item(a: &Value, m: &Value, t: &Value) -> Option<Value> {
             out.insert(name.clone(), v);
         }
     }
-    Some(unfields(out))
+    Some(in_order_of(unfields(out), m, t))
+}
+
+/// [v]'s fields in the order [m], then [t], wrote them (a clean diff, §11).
+fn in_order_of(v: Value, m: &Value, t: &Value) -> Value {
+    let Value::Object(mut o) = v else { return v };
+    let mut ordered = Map::new();
+    for k in obj(m).keys().chain(obj(t).keys()) {
+        if let Some(x) = o.shift_remove(k) {
+            let x = match (m.get(k), t.get(k)) {
+                (Some(a), Some(b)) if a.is_object() => in_order_of(x, a, b),
+                (Some(a), _) if a.is_object() => in_order_of(x, a, &Value::Null),
+                _ => x,
+            };
+            ordered.insert(k.clone(), x);
+        }
+    }
+    ordered.extend(o);
+    Value::Object(ordered)
 }
 
 /// Three-way merge of plain fields (a page's or the note's own): returns the merged map and the
@@ -195,9 +213,13 @@ fn merge_item(a: &Value, m: &Value, t: &Value) -> Option<Value> {
 fn merge_map(a: Option<&Map<String, Value>>, m: &Map<String, Value>, t: &Map<String, Value>, skip: &[&str]) -> (Map<String, Value>, Vec<String>) {
     let empty = Map::new();
     let a = a.unwrap_or(&empty);
-    let mut names: Vec<&String> = m.keys().chain(t.keys()).chain(a.keys()).filter(|k| !skip.contains(&k.as_str())).collect();
-    names.sort();
-    names.dedup();
+    // In the order the fields were written (mine first), so a merged note diffs cleanly (§11).
+    let mut names: Vec<&String> = vec![];
+    for k in m.keys().chain(t.keys()).chain(a.keys()) {
+        if !skip.contains(&k.as_str()) && !names.contains(&k) {
+            names.push(k);
+        }
+    }
     let mut out = Map::new();
     let mut clashes = vec![];
     for name in names {
@@ -490,6 +512,27 @@ impl Base {
     fn pages(&self) -> &[Value] {
         self.manifest.get("pages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
     }
+
+    /// Only what [other] still has of this ancestor (pages and items, changed or not): merged
+    /// against it, [other] removes nothing, it only adds and changes. For a conflict copy, which
+    /// may come from a version older than the ancestor found: what it lacks it may never have
+    /// had (INTENTIONS 163; better an erased stroke back than a drawn one lost).
+    pub fn seen_by(&self, other: &Doc) -> Base {
+        let (pa, pt) = (self.pages(), other.pages());
+        let at = align(pa, pt);
+        let mut pages = vec![];
+        for (i, k) in at.iter().enumerate() {
+            let Some(k) = k else { continue };
+            let side = match_items(page_items(&pa[i]), page_items(&pt[*k]));
+            let mut p = pa[i].clone();
+            let kept: Vec<Value> = page_items(&pa[i]).iter().zip(&side.pair).filter(|(_, j)| j.is_some()).map(|(v, _)| v.clone()).collect();
+            p["items"] = Value::Array(kept);
+            pages.push(p);
+        }
+        let mut manifest = self.manifest.clone();
+        manifest["pages"] = Value::Array(pages);
+        Base { manifest, entries: self.entries.clone() }
+    }
 }
 
 /// Both sides changed the same item differently: both are on the page now, theirs just above.
@@ -522,7 +565,36 @@ struct Out {
     theirs_only: bool,
 }
 
-fn merge_page_items(a: &[Value], m: &[Value], t: &[Value], notices: &mut Vec<String>, conflicts: &mut Vec<(Value, Value, Value)>) -> Vec<Out> {
+/// The notices' wording. [flip]: the merge runs with the sides swapped (see [merge3]), so "mine"
+/// is the other device's version.
+#[derive(Clone, Copy)]
+struct Say {
+    flip: bool,
+}
+
+impl Say {
+    fn changed_here_deleted_there(self) -> String {
+        if self.flip { "An item you deleted was changed on the other device; their version is kept." } else { "An item you changed was deleted on the other device; your version is kept." }.into()
+    }
+    fn deleted_here_changed_there(self) -> String {
+        Say { flip: !self.flip }.changed_here_deleted_there()
+    }
+    fn page_kept_mine(self, page: usize) -> String {
+        if self.flip {
+            format!("A page you deleted was changed on the other device, so it is kept (page {page}).")
+        } else {
+            format!("Page {page} was deleted on the other device, but you changed it, so it is kept.")
+        }
+    }
+    fn page_kept_theirs(self, page: usize) -> String {
+        Say { flip: !self.flip }.page_kept_mine(page)
+    }
+    fn clash(self, what: &str) -> String {
+        format!("{what} was changed on both devices; {} is kept.", if self.flip { "the other device's version" } else { "yours" })
+    }
+}
+
+fn merge_page_items(a: &[Value], m: &[Value], t: &[Value], say: Say, notices: &mut Vec<String>, conflicts: &mut Vec<(Value, Value, Value)>) -> Vec<Out> {
     let (sm, st) = (match_items(a, m), match_items(a, t));
     let inv_m = {
         let mut v = vec![None; m.len()];
@@ -558,7 +630,7 @@ fn merge_page_items(a: &[Value], m: &[Value], t: &[Value], notices: &mut Vec<Str
         match st.pair[i] {
             None if !sm.changed[i] => {} // deleted there, untouched here
             None => {
-                notices.push("An item you changed was deleted on the other device; your version is kept.".into());
+                notices.push(say.changed_here_deleted_there());
                 out.push(Out { v: mv.clone(), t: None, theirs_only: false });
             }
             Some(k) if !st.changed[i] => out.push(Out { v: mv.clone(), t: Some(k), theirs_only: false }),
@@ -577,7 +649,7 @@ fn merge_page_items(a: &[Value], m: &[Value], t: &[Value], notices: &mut Vec<Str
     for (i, p) in sm.pair.iter().enumerate() {
         if p.is_none() && st.changed[i] {
             if let Some(k) = st.pair[i] {
-                notices.push("An item you deleted was changed on the other device; their version is kept.".into());
+                notices.push(say.deleted_here_changed_there());
                 theirs_new.push(k);
             }
         }
@@ -643,12 +715,12 @@ fn obj(v: &Value) -> Map<String, Value> {
 }
 
 /// A page merged: its own fields three-way, its items by §6.1.
-fn merge_page(a: &Value, m: &Value, t: &Value, notices: &mut Vec<String>, conflicts: &mut Vec<(Value, Value, Value)>) -> (Value, Vec<bool>) {
+fn merge_page(a: &Value, m: &Value, t: &Value, say: Say, notices: &mut Vec<String>, conflicts: &mut Vec<(Value, Value, Value)>) -> (Value, Vec<bool>) {
     let (mut fields, clashes) = merge_map(a.as_object(), &obj(m), &obj(t), &["items"]);
     for c in clashes {
-        notices.push(format!("The page setting \"{c}\" was changed on both devices; yours is kept."));
+        notices.push(say.clash(&format!("The page setting \"{c}\"")));
     }
-    let items = merge_page_items(page_items(a), page_items(m), page_items(t), notices, conflicts);
+    let items = merge_page_items(page_items(a), page_items(m), page_items(t), say, notices, conflicts);
     let flags = items.iter().map(|o| o.theirs_only).collect();
     fields.insert("items".into(), Value::Array(items.into_iter().map(|o| o.v).collect()));
     (Value::Object(fields), flags)
@@ -664,8 +736,39 @@ struct OutPage {
     theirs_items: Vec<bool>,
 }
 
+/// A total order on versions, the same on every device.
+fn doc_key(d: &Doc) -> (u64, Vec<(String, u64)>) {
+    let mut e: Vec<(String, u64)> = d.entries.iter().map(|e| (e.name.clone(), fnv(&e.data))).collect();
+    e.sort();
+    (key(&d.manifest), e)
+}
+
 /// Merge [theirs] and [mine], which both grew from [base] (md/sync_concept.md §6).
+///
+/// Symmetric (INTENTIONS 163): both devices get the same note, whichever side they are on, or two
+/// OneCoats would each keep their own order, names and settings and write them back forever. So
+/// the merge always runs with the two versions in one fixed order; only the notices' wording,
+/// the conflicts' sides and the page map follow the caller's side.
 pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
+    if doc_key(mine) <= doc_key(theirs) {
+        return merge3_sided(base, theirs, mine, Say { flip: false }).0;
+    }
+    let (mut r, theirs_map) = merge3_sided(base, mine, theirs, Say { flip: true });
+    if r.failed {
+        r.doc = theirs.clone();
+        r.page_map = vec![None; mine.pages().len()];
+        return r;
+    }
+    for c in &mut r.conflicts {
+        std::mem::swap(&mut c.mine, &mut c.theirs);
+    }
+    r.page_map = theirs_map;
+    r
+}
+
+/// [merge3] with [mine]'s order, names and settings first. Also returns each page of theirs →
+/// where it is in the merged note.
+fn merge3_sided(base: &Base, theirs: &Doc, mine: &Doc, say: Say) -> (Merge, Vec<Option<usize>>) {
     let (pa, pm, pt) = (base.pages(), mine.pages(), theirs.pages());
     let am = align(pa, pm);
     let at = align(pa, pt);
@@ -682,14 +785,14 @@ pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
         match at[i] {
             Some(k) => {
                 let mut conflicts = vec![];
-                let (v, theirs_items) = merge_page(&pa[i], page, &pt[k], &mut notices, &mut conflicts);
+                let (v, theirs_items) = merge_page(&pa[i], page, &pt[k], say, &mut notices, &mut conflicts);
                 out_of_mine[j] = Some(out.len());
                 out.push(OutPage { v, t: Some(k), mine_added: false, conflicts, theirs_items });
             }
             None => {
                 let mine_changed = !match_items(page_items(&pa[i]), page_items(page)).untouched() || !close(&strip_items(&pa[i]), &strip_items(page));
                 if mine_changed {
-                    notices.push(format!("Page {} was deleted on the other device, but you changed it, so it is kept.", j + 1));
+                    notices.push(say.page_kept_mine(j + 1));
                     out_of_mine[j] = Some(out.len());
                     out.push(OutPage { v: page.clone(), t: None, mine_added: false, conflicts: vec![], theirs_items: vec![] });
                 }
@@ -703,7 +806,7 @@ pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
             if let Some(k) = at[i] {
                 let changed = !match_items(page_items(&pa[i]), page_items(&pt[k])).untouched() || !close(&strip_items(&pa[i]), &strip_items(&pt[k]));
                 if changed {
-                    notices.push(format!("A page you deleted was changed on the other device, so it is kept (page {}).", k + 1));
+                    notices.push(say.page_kept_theirs(k + 1));
                     theirs_new.push(k);
                 }
             }
@@ -727,7 +830,7 @@ pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
     // The note's own fields.
     let (mut top, clashes) = merge_map(base.manifest.as_object(), &obj(&mine.manifest), &obj(&theirs.manifest), &["pages", "bookmarks", "writer"]);
     for c in clashes {
-        notices.push(format!("The note setting \"{c}\" was changed on both devices; yours is kept."));
+        notices.push(say.clash(&format!("The note setting \"{c}\"")));
     }
     if let Some(w) = mine.manifest.get("writer") {
         top.insert("writer".into(), w.clone());
@@ -750,11 +853,18 @@ pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
                 all.push(b.clone());
             }
         }
-        // OneCoat's own bookmarks are one of each per note, and the phone never sets them: this
-        // device's one is kept (INTENTIONS 128).
+        // OneCoat's own bookmarks are one of each per note, and the phone never sets them: the
+        // side that moved it since the ancestor wins, so this device's one is kept (INTENTIONS
+        // 128); when both moved it, one fixed side, or two OneCoats would trade them forever (163).
         for label in RECENT_BOOKMARKS {
-            if let Some(m) = bm.iter().rev().find(|(_, l)| l.as_str() == Some(label)) {
-                all.retain(|b| b.1.as_str() != Some(label) || b == m);
+            let last = |v: &[(usize, Value)]| v.iter().rev().find(|(_, l)| l.as_str() == Some(label)).cloned();
+            let (la, lm, lt) = (last(&in_base), last(&bm), last(&bt));
+            let keep = if lm == la && lt.is_some() { lt } else { lm.or(lt) };
+            if let Some(k) = keep {
+                all.retain(|b| b.1.as_str() != Some(label) || *b == k);
+                if !all.contains(&k) {
+                    all.push(k);
+                }
             }
         }
         top.insert("bookmarks".into(), Value::Array(all.into_iter().map(|(p, l)| json!({"page": p, "label": l})).collect()));
@@ -776,17 +886,20 @@ pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
             Some(p) => {
                 if is_media(&e.name) {
                     let ext = e.name.rsplit('.').next().unwrap_or("png");
-                    let new = doc.fresh_asset_name(ext);
-                    doc.entries.push(Entry { name: new.clone(), data: e.data.clone(), stored: e.stored });
+                    let new = doc.content_asset_name(ext, &e.data);
+                    if doc.asset(&new).is_none() {
+                        doc.entries.push(Entry { name: new.clone(), data: e.data.clone(), stored: e.stored });
+                    }
                     renamed.insert(e.name.clone(), new);
                 } else if base.entries.get(&e.name) == Some(&fnv(&doc.entries[p].data)) {
                     doc.entries[p] = e.clone();
                 } else if base.entries.get(&e.name) != Some(&h) {
-                    notices.push(format!("{} was changed on both devices; yours is kept.", e.name));
+                    notices.push(say.clash(&e.name));
                 }
             }
         }
     }
+    let theirs_map: Vec<Option<usize>> = (0..pt.len()).map(|k| out.iter().position(|o| o.t == Some(k))).collect();
     let mut conflicts = vec![];
     let mut pages = Vec::with_capacity(out.len());
     for (n, mut p) in out.into_iter().enumerate() {
@@ -808,15 +921,23 @@ pub fn merge3(base: &Base, theirs: &Doc, mine: &Doc) -> Merge {
         pages.push(p.v);
     }
     top.insert("pages".into(), Value::Array(pages));
-    doc.manifest = Value::Object(top);
+    // The note's fields in mine's order, then any new ones (§11: a clean diff).
+    let mut ordered = Map::new();
+    for k in obj(&mine.manifest).keys() {
+        if let Some(v) = top.shift_remove(k) {
+            ordered.insert(k.clone(), v);
+        }
+    }
+    ordered.extend(top);
+    doc.manifest = Value::Object(ordered);
 
     // Safety net (§6.7).
     let assets = doc.entries.iter().map(|e| (e.name.clone(), e.data.clone())).collect();
     if crate::note::Note::from_parts(&doc.manifest, assets).is_err() {
-        return Merge { doc: theirs.clone(), conflicts: vec![], notices: vec!["The two versions could not be merged.".into()], page_map: vec![None; pm.len()], failed: true };
+        return (Merge { doc: theirs.clone(), conflicts: vec![], notices: vec!["The two versions could not be merged.".into()], page_map: vec![None; pm.len()], failed: true }, theirs_map);
     }
     notices.dedup();
-    Merge { doc, conflicts, notices, page_map: out_of_mine, failed: false }
+    (Merge { doc, conflicts, notices, page_map: out_of_mine, failed: false }, theirs_map)
 }
 
 /// Pictures and recordings: a name holds one picture, so two different ones under one name are
@@ -828,7 +949,7 @@ fn is_media(name: &str) -> bool {
 fn strip_items(p: &Value) -> Value {
     let mut p = p.clone();
     if let Some(o) = p.as_object_mut() {
-        o.remove("items");
+        o.shift_remove("items");
     }
     p
 }

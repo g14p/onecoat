@@ -21,9 +21,9 @@ Words are used as in [GLOSSARY.md](GLOSSARY.md): a **folder** is what OneNote ca
 *inside* a note. Sizes are in egui **points** (1 point = 1 pixel at 100 % display scale; 96 points
 = 1 inch).
 
-The code is in `onecoat-viewer/` on the branch `xnote-smart-sync` of the local repository (never
-pushed). Earlier stages are on the branches `onecoat` (the first, full design), `xnote-viewer` (the
-stripped-down viewer) and `xnote-editor`.
+The code is in g14p/onecoat (local clone `/home/user/onecoat`, branch `main`). Until Dec 14 it was
+the subfolder `onecoat-viewer/` of a local clone of shardulvs/xnotes-android (branch
+`xnote-smart-sync`; earlier stages `onecoat`, `xnote-viewer`, `xnote-editor`), see 155.
 
 ---
 
@@ -2497,6 +2497,8 @@ the direction, not current work.
   and zero-width characters carry no ink (`visible` in `src/inkfollow.rs`).
 - **Decided** (by me): edits on the phone do not move ink (xnotes is unchanged); a handwritten
   letter lying right on a single typed letter counts as marking it.
+- **Extended by 162** (Dec 14): now part of the stroke-text overlap handler; whole drawings move,
+  not single strokes, and drawings near text keep their distance. The setting was renamed.
 
 ## 123. Enter on a full page eats blank lines before text overflows (Dec 10)
 - **Request**: "it doesnt make sense that when i edit flow text in page 3 that can mess up the flow
@@ -2592,6 +2594,7 @@ the direction, not current work.
 **Change (awaiting the owner's test):**
 - Setting "Open notes where I left off" (default on): leaving a note or quitting stores the current page as the bookmark "Most Recent View"; each stroke stores its page as "Most Recent Edit". One bookmark per label, no undo step, saved with the note (normal xnote bookmarks, no format change). Opening the note scrolls to the "Most Recent View" page.
 - Merge: for these two labels, my copy wins, so they never double up.
+  - Changed with 163: these two are now merged three-way like the note's other fields, with the symmetric tiebreak, so two OneCoats on one vault do not write them back and forth.
 - Setting "Show bookmarks" (default off): red eye tab and blue pen tab with the page number; clicking one scrolls to that page.
 - Owner: "it is essential that they are "docked" to the white page top (or right side) lets get both versions to compare or as a switchable setting." The tabs stick to the page in view; setting "Bookmarks on the page's right side" (default off = top). When the page's edge is out of view they wait at the pane's edge.
 - Owner: "the page markers should also not have such a strong border." A thin edge in a darker shade of the marker's colour (replaced by the owner's sketch below).
@@ -2995,3 +2998,214 @@ asked for a Build.md that explains:
     version's CHANGES section;
   - the tag must match `Cargo.toml`.
 - Screenshots of CHANGES bullets and live checks stay local: they need someone to look at them.
+
+## 155. Develop directly in g14p/onecoat (Dec 14)
+- The owner asked to develop directly in a clone of g14p/onecoat (`/home/user/onecoat`, branch
+  `main`) instead of the subfolder `onecoat-viewer/` of the local xnotes-android clone. The
+  `git subtree split` step is gone; pushing is a plain fast-forward `git push origin main`, still
+  only when the owner says so.
+- When the xnotes app is needed as a reference, clone it again, shallow or full, into the
+  scratchpad. Nothing is ever committed or pushed there.
+- The skills (`release.md`, `feature.md`, `bugfix.md`, `skills/README.md`) and
+  `tools/release/commit.sh` were updated for the new layout. Release zips keep their layout
+  (`onecoat-viewer-X/onecoat-viewer/`).
+
+## 156. Git flow: develop and main (Dec 14)
+The owner's words: "Use a develop branch for the bleeding edge where you always can push and a
+main branch that holds only releases. Basically use git flow model of Vincent Driessen."
+- `develop`: the bleeding edge. Agents may always push it (fast-forward only, never force).
+- `main`: only releases. Each release is a `--no-ff` merge of `release/X` and carries the tag
+  `vX`, which makes CI build the .deb and the GitHub Release.
+- Features and fixes go on local `feature/<name>` or `bugfix/<name>` branches from `develop`
+  and are merged back with `--no-ff` (a one-commit fix may go straight onto `develop`).
+- Releases: `release/X` from `develop`, then CHANGES, version bump, `tools/release/commit.sh` and
+  the checks, then a merge into `main` with the tag and a merge back into `develop`.
+- Hotfixes: `hotfix/X` from `main`, merged into both the same way.
+- Decided by the agent (the owner only allowed `develop`): `main`, tags and other branches are
+  pushed only with the owner's OK, asked at the end of each release. Feature branches stay local.
+- `main` already held commits after 0.44.0 when this started (docs, CI). They stay, since
+  rewriting a pushed `main` would need a force push. From 0.45.0 on, `main` moves only by
+  release merges. CI now also runs on pushes to `develop`.
+- The skills (`release.md` steps 0, 9, 10 and *Hotfix*; `feature.md`; `bugfix.md`), `ci.yml`
+  and `md/BUILD.md` follow this.
+
+## 157. Push develop after every merge, only to g14p/onecoat (Dec 14)
+The owner's words: "you can always push whenever you locally merged a feature or bugfix branch
+into develop. but only push to this one repository g14p/onecoat never to another".
+- After every local merge of a feature, bugfix or release branch into `develop`, push `develop`
+  to g14p/onecoat right away, without asking (fast-forward only, never force).
+- Never push to any other repository (not shardulvs/xnotes-android, not a fork, not a mirror).
+- `main`, tags and other branches still need the owner's OK (156).
+- Written into `skills/feature.md`, `skills/bugfix.md`, `skills/release.md`, `skills/README.md`,
+  `md/BUILD.md` and `md/GLOSSARY.md`.
+
+## 158. Every release is merged into main (Dec 14)
+The owner's words: "please merge every release into the main branch".
+- At the end of every release (`skills/release.md` step 9), `release/X` is merged into `main`
+  with `--no-ff`, tagged `vX`, and `main` is pushed to g14p/onecoat without asking, together
+  with `develop`. This replaces the "only with the owner's OK" for `main` from 156.
+- The tag is pushed too. The cloud container's git proxy refuses tag pushes (HTTP 403), so the
+  owner then runs the tag command; once the tag is on GitHub, CI builds the .deb and the
+  GitHub Release.
+- All releases up to 0.44.0 are already on `main` (the 0.44.0 release was published on GitHub
+  on Dec 14 with the .deb from the release, tag `v0.44.0` on a76cbcd).
+
+## 159. A short sync tutorial (Dec 14)
+
+- The owner asked for a short, punchy tutorial on syncing two devices, in English, in the
+  owner's own words: both devices use the same Nextcloud folder; on the phone, refresh the
+  xnotes vault now and then in the Nextcloud Android app (sync with its subfolders); OneCoat's
+  syncer takes care that no merge conflicts come out of it.
+- It lives in `md/setup-syncing.md`, with a mermaid diagram of the devices, the cloud folder,
+  the sync clients and the OneCoat viewer. It describes only what is implemented (`src/sync/`).
+- `md/tutorials.md` lists the tutorials; both READMEs (`README.md` and `md/LONG-README.md`)
+  link it.
+
+## 160. Loading a desk fits both notes to the width (Dec 14)
+
+- The owner, on loading a desk: "make that when i load a desk it always loads both notes with
+  the 'fit width' option that i otherwise have to manually invoke using ctrl shift +".
+- `Ctrl+W <digit>` (and View → Desks) now fits each note of the desk, once it is shown, exactly
+  as Ctrl+Shift+Plus would: the page in view fills its pane's width. It happens after the jump
+  back to the note's "Most Recent View" (128), so it is that page that fills the width. A desk
+  with one note fits that one.
+- Each side waits for its own note (`fit_desk`, kept per side in `Parked`); `desks::fit_due`
+  decides when, tested in `tests/desks.rs`.
+
+## 161. Planned next: several OneCoats and xnotes, on different versions, on one vault (Dec 14, planned)
+
+- The owner asked what it would take for two OneCoats (on two PCs) and the xnotes app, all on
+  different versions, to sync on one vault, and asked to note the answer down as the next planned
+  feature. What already holds: each OneCoat keeps its own history outside the synced folder;
+  merging and editing work on the raw JSON item by item (items have no ids, they are matched by
+  value), so fields OneCoat doesn't know should survive; conflict copies are merged by whichever
+  OneCoat sees them first. xnotes needs nothing new: it stays a writer that does not merge.
+- Planned, in this order:
+  1. **A simulation test** (start here): a synced folder in memory with a simulated clock,
+     delayed delivery and conflict copies; two OneCoat sessions and an "xnotes" writer that
+     overwrites whole files; random edits on all three. Every device must end with the same
+     content and nothing may be lost. No real timing. Version skew simulated with switches or with
+     fixtures written by older releases.
+  2. **Two mergers agree**: today the merge is lopsided (my order is the backbone; in a conflict
+     theirs goes right above mine). Make the result independent of which side is "mine" (order
+     and conflict placement), and never write when the merged result equals the file
+     (`Outcome::Unchanged`), so two PCs merging at once cannot flip back and forth.
+  3. **Format versions**: notes carry `"version": 1`. A OneCoat that meets a newer version opens
+     the note read-only and says so. Check that unknown `flow.xml` elements and unknown files
+     inside a note survive a round trip through OneCoat.
+  4. **Sidecar files**: `.onecoat/` files such as `note-display-order.json` are written whole by
+     every OneCoat; merge them like notes, or keep one file per device and combine them on reading.
+  5. **Clean diffs across versions**: a newer OneCoat never rewrites items it didn't touch (the
+     operations already ensure it); pin it with a test.
+  6. **A written compatibility promise** in `md/sync_concept.md`: which version gaps are supported
+     (e.g. the current release and the one before) and what an older version does with a newer
+     file.
+
+## 162. Stroke-text overlap handler: drawings move whole and keep their distance (Dec 14)
+
+- **Request**: "the feature where strokes are moved when underlying text is moved has to be
+  refined: it happens often that drawings of mine are meddled with when i insert or remove
+  newlines." Of the options offered (group strokes into drawings that move whole; move all ink
+  below the edit; keep the old rule) the owner chose the drawing groups: "okay that sounds
+  sensible. also make sure that drawings that had a good distance from text keep this distance
+  from text whenever they are repositioned. It is allowed for that sake to move them right or
+  left a little as well if that serves the purpose. Everything related to this topic will go under
+  the stroke-text-overlap-handler feature and should be able to be toggled off. The top priorities
+  for the stroke-text-overlap-handler are: Never destroy drawings. Well define what makes a
+  drawing in the specs. In debug mode make it possible to highlight detected drawings in a note
+  for better debugging. also highlight the region within the drawing is never allowed to touch
+  text and make that region shrinkable or expandable in the settings. highlight in another color
+  drawings or strokes that where detected to already overlap with text. The feature in the text
+  where newlines are swallowed on pressing enter should not work when it destroys drawings or
+  makes those overlap that did not before."
+- **Change**: the spec is `md/stroke-text-overlap.md` (what a drawing is, how it moves, the Enter
+  rule, the debug view). In short:
+  - ink chained by nearness (15 px) is one drawing and moves whole or not at all;
+  - it follows the lines it covers, empty lines included, when they all move alike and it stays on
+    its page;
+  - a drawing that was clear of the text stays clear (keep-out zone = box + clearance), going a
+    little up, down or sideways (up to 5 mm) if needed;
+  - Enter eats a blank line (INTENTIONS 123) only if no more drawings are harmed than without
+    eating;
+  - Settings, Typing: "Stroke-text overlap handler" (the old "Ink follows the typed text", same
+    key) and "Space kept between drawings and text" (2 mm, −2 to 10 mm);
+  - Settings, Debug (debug mode only): "Show detected drawings": blue drawings with their zone,
+    orange those on text already, grey fixed ones.
+- **Decided** (by me):
+  - handwriting beside a line and ink on empty lines now follow the lines (as whole drawings),
+    unlike INTENTIONS 122;
+  - text marks on different lines don't join, so highlights on consecutive lines still follow their
+    own lines;
+  - drawings on PDF pages or touching a picture never move;
+  - a drawing that would leave the page stays;
+  - when no place keeps the distance, the drawing stays where the lines took it.
+
+## 163. Several OneCoats and xnotes, on different versions, on one vault: built (Dec 14)
+
+- **Request**: "please can you build that afterwards as a new feature?" (the plan in 161, its six
+  points, "start with 5, then 1").
+- **Order**: the simulation test first (`tests/syncsim.rs`): a synced folder in memory (a cloud
+  and one local folder per device, each with a sync client that up- and downloads one file at a
+  time and makes a conflict copy when both sides changed), a step clock instead of time, two
+  OneCoat sessions and an xnotes writer that keeps the note in memory and writes it whole (so it
+  can overwrite newer content), random edits from a seed. It checks that every device ends with
+  the same note, no conflict copy is left and nothing added and not deleted is lost. Then the
+  merge is made symmetric, then the other points.
+- **Built** (feature/multi-version-sync), all six points:
+  1. **Symmetric merge** (`merge3` orders the two sides by a canonical key, `merge3_sided` does
+     the work, `Say` words the notices for the caller): two devices merging the same versions
+     write the same bytes. A merge that ends with the file as it is writes nothing.
+  2. **Format versions** (`FORMAT_VERSION`): a newer note opens read-only, unknown fields and
+     files survive, a flow with unknown elements is locked (ink still editable), an upgrade
+     elsewhere moves unsaved edits to a copy (`tests/compat.rs`).
+  3. **Sidecars**: lineage per device; the display order is saved over what another device
+     wrote (165); desks and `colors.json` are read, changed and written at once.
+  4. **Clean diff** (`tests/cleandiff.rs`, 164).
+  5. **Simulation** (`tests/syncsim.rs`, 150 seeds). It counts xnotes writing its stale copy
+     whole over a newer file as xnotes' own erase: that is xnotes' behaviour, not a loss the
+     merge can prevent.
+  6. **Promise** written down in `md/sync_concept.md` §11; the lineage in §5.4.
+- **Lineage** (`src/sync/lineage.rs`, `.onecoat/lineage/<device>`): each OneCoat notes, for
+  each version it saves, what it grew from, in its own file. The device name is 16 random hex
+  digits kept in the settings (host names repeat).
+- **A conflict copy deletes nothing** (`Base::seen_by`): it may come from a version older than
+  the ancestor found, so what it lacks it may never have had. "Better an erased stroke back than
+  a drawn one lost." A version that turned up as a conflict copy (and the run of versions this
+  device wrote before it) is no ancestor: it never was the file the others had.
+
+## 164. A clean diff: notes keep the phone's key order (Dec 14)
+
+- **Why**: point 4 of 163. A note written by OneCoat should differ from the phone's only where
+  something changed, so the history of a vault in git (or a sync client's delta transfer) shows
+  the change and nothing else.
+- **Built**: serde_json's `preserve_order`. The manifest keeps the key order it was read in,
+  through edits and merges: a merged note takes mine's field order, then new fields; items and
+  pages keep their fields' order; a canvas keeps `items` where it was. Removing a key uses
+  `shift_remove` (`remove` would move the last key into its place). A note opened and saved
+  without a change is not written; the other files of the zip keep their bytes.
+- **Asset renames are named after the content** (`Doc::content_asset_name`): when both sides
+  used one asset name for two different pictures, the renamed one is called
+  `assets/image-<hash>.<ext>`, so both devices pick the same name (a random name made the
+  symmetric merge differ, found by the both-ways test in `tests/merge.rs`).
+
+## 165. Sidecar files shared by several devices (Dec 14)
+
+- **Why**: point 3 of 163. Files under `.onecoat/` travel with the vault, so two devices write
+  them. Written whole from what was loaded at the start, one device's save dropped the other's
+  changes, and both saving made a sync conflict copy.
+- **Built**: `DisplayOrder::save_over(base, root)` reads the file again and merges per folder
+  (notes' order, folder order, sort): a folder changed here since `base` goes as here, one left
+  alone takes the file's. The app keeps `display_base`, the order as last loaded or saved.
+  The desks file and xnotes' `.xnote/colors.json` were already read, changed in one place and
+  written at once; the lineage is one file per device and never shared.
+- **Not done**: a sync client's conflict copy of a sidecar is not merged in (it holds only
+  orders and slots; the next save brings the newer one back).
+
+## 166. gg shows the page markers whole (Dec 14)
+
+- **Why**: owner's screenshot: in paging mode gg went to page 1 but cut off the marker row (+ and
+  the Most Recent View eye) standing on its top edge. gg should scroll that much further up.
+- **Built**: `pagefit::first_with_room(layout, viewport, top)` fits the first page whole into
+  the window less `top` screen points and centres it below them. `page_edge` uses it with
+  `markers::FREE` when the markers are shown (Settings → bookmarks on, not a canvas); otherwise
+  gg fits as before. G and counts (5G) are unchanged.
