@@ -28,8 +28,9 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
   Any other commit during a release (a fix from step 6 or 7) runs `cargo test` first and is
   made only if its exit code is 0, checked on its own, not through a pipe.
 - Every push is a fast-forward (`git fetch origin`, then `git merge-base --is-ancestor
-  origin/<branch> <branch>`); never force. Pushing the tag `vX` makes GitHub Actions build the
-  .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
+  origin/<branch> <branch>`); never force. If `origin` moved because the owner edited on
+  GitHub, follow "When the owner changed something too" in `AGENTS.md`.
+  Pushing the tag `vX` makes GitHub Actions build the .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
 - The xnotes app (shardulvs/xnotes-android, not the owner's) is only a reference for porting.
   When you need it, clone it into the scratchpad (`git clone --depth 1
   https://github.com/shardulvs/xnotes-android.git $S/xnotes`; drop `--depth 1` for history).
@@ -167,12 +168,14 @@ never the owner's private notes. `stop` the app afterwards.
 ## 8. Build and send the .deb
 From `$V` (needs Docker; start `dockerd` in the background if `docker info` fails):
 ```bash
-tools/deb/build.sh > $S/deb.log 2>&1; echo deb $?     # → $V/dist/onecoat-viewer_X-1_amd64.deb
+CA_BUNDLE=/root/.ccr/ca-bundle.crt tools/deb/build.sh > $S/deb.log 2>&1; echo deb $?     # → $V/dist/onecoat-viewer_X-1_amd64.deb
 CA_BUNDLE=/root/.ccr/ca-bundle.crt tools/deb/test.sh dist/onecoat-viewer_X-1_amd64.deb > $S/debtest.log 2>&1; echo debtest $?
 ```
 `test.sh` installs it in Debian 12, Debian 13 and Ubuntu 24.04 and starts it there. Both must exit
-0. In this container, `CA_BUNDLE` (the proxy's CA) is needed, or apt in the test images fails on
-certificates and every image reports FAIL. Then send the .deb with SendUserFile (status `normal`, display `attach`).
+0. In this container both need `CA_BUNDLE` (the proxy's CA): without it cargo in the build image
+cannot fetch crates ("self-signed certificate in certificate chain") and apt in the test images
+fails, so every image reports FAIL. A failed build can leave an empty *directory* named like the
+.deb in `dist/`; the next build then fails with "Is a directory": `rmdir` it (seen in 0.45.0). Then send the .deb with SendUserFile (status `normal`, display `attach`).
 
 ## 9. Finish the release (git flow)
 Only after steps 6 to 8 passed. Both merges carry the attribution lines.
@@ -187,13 +190,41 @@ git push origin vX                      # refused from the cloud container: then
 ```
 `main` only ever gets these merges (and hotfix merges), so its tree is exactly the tested release.
 
-## 10. Report (short)
+## 10. Report (short), then hand the publishing to the owner
 Give the version, the commit hash, the zip and .deb names, the test count of the debug build
 (`debug 753/0`), the .deb check result, that `main` and `develop` are pushed, and the free disk
-space. If the tag push was refused, give the owner the tag command; once the tag is on GitHub, CI
-builds the .deb and publishes the GitHub Release. Check it with
-`gh api repos/g14p/onecoat/releases/tags/vX` (gh's GraphQL commands such as `gh release view` are
-refused from the container; use the REST API).
+space.
+
+**The agent cannot publish the release.** The cloud container's git proxy refuses tag pushes
+(see *Known traps*), and a GitHub Release hangs on the tag. So end every release by asking the
+owner to publish it from his majesty's own machine, with these commands filled in (X, and the hash of
+`main` after step 9), each in its own `bash` block:
+His majesty already has a clone of g14p/onecoat; don't tell him to clone it again, and don't put
+a `cd` in front of the commands (his folder's name and place are his). Introduce the commands with
+exactly: "go into the onecoat git folder and there run the command:", then give them. The first
+pulls the newest state (the fetch brings the release commit, without which the tag command fails
+with "not a valid object name"):
+```bash
+git fetch origin && git pull --ff-only
+```
+```bash
+git tag -a vX <main hash> -m "OneCoat X" && git push origin vX
+```
+Pushing the tag starts CI (`.github/workflows/ci.yml`), which runs the tests, the Nix debug
+build, builds and checks the .deb and publishes the GitHub Release with the CHANGES notes:
+```bash
+gh run watch --repo g14p/onecoat
+```
+```bash
+gh release view vX --repo g14p/onecoat
+```
+Only if CI did not publish it, his majesty publishes it by hand with the .deb sent in step 8:
+```bash
+awk '/^## X$/{f=1;next} /^## /{f=0} f' md/CHANGES.md > notes.md && gh release create vX onecoat-viewer_X-1_amd64.deb --repo g14p/onecoat --title "OneCoat X" --notes-file notes.md
+```
+Never try to push the tag or create the release through the API from the container instead. Later
+you can check the result with `gh api repos/g14p/onecoat/releases/tags/vX` (REST; gh's GraphQL
+commands such as `gh release view` are refused from the container).
 
 ## Hotfix (a bug in the released version that can't wait)
 `git switch -c hotfix/X main` (X = patch bump, e.g. 0.45.1), fix it test-first (bugfix skill), add
@@ -203,8 +234,8 @@ the CHANGES section, bump the version and commit with `tools/release/commit.sh`,
 ## Known traps
 - `git push origin vX` from the cloud container fails with `HTTP 403` / "unexpected disconnect":
   the session's git proxy lets branches through but refuses tags (seen Dec 14 with v0.44.0). Don't
-  work around it through the GitHub API. Give the owner the tag commands to run on their own
-  machine (`git fetch origin && git tag -a vX <release commit> -m "OneCoat X" && git push origin vX`).
+  work around it through the GitHub API. Step 10 gives the owner the commands to run on
+  his majesty's own machine.
   CI builds the .deb and the GitHub Release only for commits that contain `.github/workflows/ci.yml`
   (0.45.0 on); for older ones, send the .deb so the owner can attach it to the release by hand.
 - `nix build` "GitHub access … not enabled": `flake.lock` is missing or not `git add`ed, or you

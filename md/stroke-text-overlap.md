@@ -41,9 +41,10 @@ All lengths are content pixels: 150 per inch, so 5.9 px per mm. A typed line is 
    - has its middle on a line that has words, and
    - has at least 60 % of its width over that line's words.
 
-   Two text marks on **different** lines are not joined by "near", so highlights on consecutive
-   lines stay separate drawings. They can still end up in one drawing through other ink that is
-   near both.
+   A text mark is joined by "near" only to text marks on the **same** line, never to other
+   ink (INTENTIONS 173). So highlights on consecutive lines stay separate drawings, and a
+   strikethrough or a circle round a word inside a bigger sketch round the text stays with its
+   words when Enter moves the text out of the sketch.
 5. **The drawing's box** is the rectangle round all of its ink.
 6. **The keep-out zone** is the drawing's box grown by the *clearance* on every side.
    - The clearance is set in Settings → Typing → "Space kept between drawings and text": 2 mm by
@@ -68,7 +69,12 @@ For each drawing, after an edit typed in OneCoat:
 
 1. **Fixed drawings never move.** A drawing is fixed when its page shows a PDF page, or when its
    box touches a picture.
-2. **Follow the covered lines.**
+2. **Text marks follow their characters** (INTENTIONS 174, `md/text-parents-ink.md`). A drawing
+   made only of text marks moves as its first kept anchor character moves (also when its word
+   wraps to the next line). If a pure deletion removed all its characters, it is removed too, in
+   the same undo step. A drawing whose anchors are all gone after a replacement, or whose
+   character went to another page, falls through to the next rule.
+3. **Follow the covered lines.**
    - If every covered line is still on the same page and moved by the same amount, the drawing
      moves by that amount.
    - If they moved by different amounts, the edit happened inside the drawing. A covered line that
@@ -77,10 +83,12 @@ For each drawing, after an edit typed in OneCoat:
 
    Lines are matched between before and after through their paragraphs (by their text) and their
    place in the paragraph.
-3. **Stay on the page.** A move that would push any part of the drawing off its page is not made;
+4. **Stay on the page.** A move that would push any part of the drawing off its page is not made;
    the drawing stays.
-4. **Keep the distance.** Afterwards, check whether the drawing still keeps its distance from the
-   text:
+5. **Keep the distance.** A drawing that has had text on or in it during the session (a *home*)
+   is never pushed: text may leave it and come back. A drawing pushed earlier first tries to
+   spring back, the whole way, then 3/4, 1/2 and 1/4 of the push. Otherwise, check whether the
+   drawing still keeps its distance from the text:
    - a drawing that was **clear** must still be clear;
    - a drawing that was **near text** must still not be on text;
    - a drawing that was **on text** has nothing to keep.
@@ -94,9 +102,9 @@ For each drawing, after an edit typed in OneCoat:
 
    A place is taken only if it satisfies the check, keeps the drawing on its page, and doesn't
    touch any other drawing's box, and the way there passes over no words the drawing didn't
-   already touch (it never jumps over text). If no place works, the drawing keeps the result of step 2. It
+   already touch (it never jumps over text). If no place works, the drawing keeps the result of step 3. It
    then counts as **harmed**.
-5. All ink of the drawing moves by the same amount, in the same undo step as the typing. The moved
+6. All ink of the drawing moves by the same amount, in the same undo step as the typing. The moved
    ink is saved like any edit, so the phone shows it where OneCoat put it. Edits made on the phone
    don't move ink.
 
@@ -117,6 +125,9 @@ With debug mode on, Settings → Debug → "Show detected drawings" draws over t
 - a **grey** frame for drawings that are fixed (PDF page or touching a picture).
 
 Shrinking or growing the clearance in the settings changes the zones at once.
+
+"Show what ink belongs to" draws a green line from each text mark to the character it follows and
+a dashed green frame round each home (`md/text-parents-ink.md`).
 
 ## Limits (known, accepted)
 

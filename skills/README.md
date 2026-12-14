@@ -15,7 +15,8 @@ The live-check harness (screenshots of the real app in a virtual X server) is in
 
 **Pushing (all skills):** only to g14p/onecoat, never to another repository. `develop` is pushed
 without asking after every local merge of a feature or bugfix branch into it; every release is
-merged into `main`, which is then pushed too (git flow, INTENTIONS 156 to 158).
+merged into `main`, which is then pushed too (git flow, INTENTIONS 156 to 158). The rules every agent
+follows, including what to do when the owner's edits block a push, are in `../AGENTS.md`.
 
 **Keeping them right:** when the owner criticises something an agent did because a skill said
 so, fix the skill in the same turn. Then tell the owner which file changed and what changed.

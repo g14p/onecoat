@@ -3,7 +3,10 @@
 //! (INTENTIONS 122), as whole drawings that keep their distance from the text (INTENTIONS 162,
 //! md/stroke-text-overlap.md).
 
-use onecoat_viewer::inkfollow::{drawings, pair_paragraphs, plan, Ink, Line, Mark, Relation, Sheet};
+use onecoat_viewer::flow::{read_into, TextFlow};
+use onecoat_viewer::flowfonts::Fonts;
+use onecoat_viewer::flowlayout::{layout, FlowFrame, LayoutOptions, PageBox};
+use onecoat_viewer::inkfollow::{drawings, glyphs_of, lines_of, pair_paragraphs, plan, plan_edit, plan_flows, Ink, Line, Mark, Memory, Relation, Sheet};
 
 /// The moves of [plan] with no page edges, PDF pages or pictures and no clearance:
 /// (page, item, dx, dy).
@@ -158,6 +161,22 @@ fn four_after_enter() -> (Vec<Line>, Vec<Option<usize>>) {
 /// drawing stays whole, where it is.
 #[test]
 fn a_drawing_is_never_torn_apart() {
+    // Two strokes beside the text, touching each other, across lines that move differently.
+    let old = four();
+    let (new, pairs) = four_after_enter();
+    let marks = vec![
+        Mark { page: 0, index: 0, rect: [600.0, 104.0, 40.0, 20.0] },
+        Mark { page: 0, index: 1, rect: [645.0, 100.0, 200.0, 85.0] },
+    ];
+    let ink = Ink { marks: &marks, pictures: &[], sheets: &[a4()], clearance: 0.0 };
+    assert_eq!(drawings(&old, &ink).len(), 1, "one drawing");
+    assert!(plan(&old, &new, &pairs, &ink).moves.is_empty());
+}
+
+/// A strikethrough touching a bigger sketch still belongs to its words (INTENTIONS 173): it
+/// follows its line, the sketch decides on its own.
+#[test]
+fn a_mark_on_text_is_not_glued_to_the_sketch_it_touches() {
     let old = four();
     let (new, pairs) = four_after_enter();
     let marks = vec![
@@ -165,7 +184,8 @@ fn a_drawing_is_never_torn_apart() {
         Mark { page: 0, index: 1, rect: [195.0, 100.0, 200.0, 85.0] },
     ];
     let ink = Ink { marks: &marks, pictures: &[], sheets: &[a4()], clearance: 0.0 };
-    assert_eq!(drawings(&old, &ink).len(), 1, "one drawing");
+    assert_eq!(drawings(&old, &ink).len(), 2, "the mark on text is its own drawing");
+    // Its line stays, so it stays; the sketch spans lines that move apart, so it stays too.
     assert!(plan(&old, &new, &pairs, &ink).moves.is_empty());
 }
 
@@ -288,4 +308,247 @@ fn drawings_know_how_they_lie_to_the_text() {
     let small = drawings(&old, &ink(-30.0));
     let far = small.iter().find(|d| d.members == [2]).unwrap();
     assert_eq!(far.zone, [620.0, 410.0, 0.0, 0.0], "shrunk no further than its middle");
+}
+
+// --- typing round trips on real layouts ---
+
+
+fn fonts() -> Fonts {
+    Fonts::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts"))
+}
+
+fn flow(paras: &[&str]) -> TextFlow {
+    let body: String = paras.iter().map(|p| format!("<text:p>{p}</text:p>")).collect();
+    let xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" office:version=\"1.2\"><office:body><office:text>{body}</office:text></office:body></office:document-content>");
+    let mut f = TextFlow::default();
+    assert!(read_into(&mut f, xml.as_bytes()));
+    f
+}
+
+const W: f64 = 1240.0;
+const H: f64 = 1754.0;
+
+fn lay(f: &TextFlow, fonts: &Fonts) -> FlowFrame {
+    layout(f, &[PageBox { width: W, height: H }, PageBox { width: W, height: H }], 150, fonts, &LayoutOptions::default())
+}
+
+fn enter_before(f: &TextFlow, at: usize) -> TextFlow {
+    let mut g = f.clone();
+    g.paragraphs.insert(at, flow(&[""]).paragraphs.remove(0));
+    g
+}
+
+fn backspace_before(f: &TextFlow, at: usize) -> TextFlow {
+    let mut g = f.clone();
+    assert_eq!(g.paragraphs[at - 1].plain_text(), "");
+    g.paragraphs.remove(at - 1);
+    g
+}
+
+/// Runs the edits, applying the moves; returns the marks after each step.
+fn run(start: &TextFlow, marks: &[Mark], edits: &[bool], text_at: usize, clearance: f64) -> Vec<(TextFlow, Vec<Mark>)> {
+    let fonts = fonts();
+    let sheets = [Sheet { width: W, height: H, fixed: false }, Sheet { width: W, height: H, fixed: false }];
+    let mut f = start.clone();
+    let mut m = marks.to_vec();
+    let mut at = text_at;
+    let mut out = vec![(f.clone(), m.clone())];
+    for &down in edits {
+        let g = if down { enter_before(&f, at) } else { backspace_before(&f, at) };
+        let ink = Ink { marks: &m, pictures: &[], sheets: &sheets, clearance };
+        let p = plan_flows(&ink, (&f, &lay(&f, &fonts)), (&g, &lay(&g, &fonts)));
+        for mv in p.moves {
+            let k = m.iter().position(|x| x.page == mv.page && x.index == mv.index).unwrap();
+            m[k].rect[0] += mv.dx;
+            m[k].rect[1] += mv.dy;
+        }
+        at = if down { at + 1 } else { at - 1 };
+        f = g;
+        out.push((f.clone(), m.clone()));
+    }
+    out
+}
+
+fn text_top(f: &TextFlow, para: usize) -> f64 {
+    let fr = lay(f, &fonts());
+    fr.pages[0].lines.iter().find(|l| l.para_index == para).unwrap().top
+}
+
+/// The owner's test (Dec 14): typed text with a strikethrough and a circle round a word, inside a
+/// big drawing round it; Enter N times before the text, then Backspace N times. The marks on the
+/// text stay on it at every step, even when the text leaves the drawing (they were glued to it).
+#[test]
+fn marks_on_text_stay_on_it_while_it_leaves_a_drawing_round_it() {
+    let mut paras = vec![""; 6];
+    paras.push("Hello world strikethrough");
+    paras.push("second line with a circle");
+    paras.extend(vec![""; 20]);
+    let start = flow(&paras);
+    let ls = lines_of(&lay(&start, &fonts()));
+    let (l6, l7) = (ls.iter().find(|l| l.para == 6).unwrap(), ls.iter().find(|l| l.para == 7).unwrap());
+    let lh = l6.bottom - l6.top;
+    let strike = Mark { page: 0, index: 0, rect: [l6.left, l6.top + lh * 0.45, l6.right - l6.left, 4.0] };
+    let circle = Mark { page: 0, index: 1, rect: [l7.left - 5.0, l7.top - 4.0, 80.0, lh + 8.0] };
+    // A sketch from two lines above the text to two below, as wide as the page's text.
+    let sketch = Mark { page: 0, index: 2, rect: [l6.left - 30.0, l6.top - 2.0 * lh, 700.0, 6.0 * lh] };
+    for n in [2, 4, 6] {
+        let mut edits = vec![true; n];
+        edits.extend(vec![false; n]);
+        for (step, (f, m)) in run(&start, &[strike, circle, sketch], &edits, 6, 2.0 * 150.0 / 25.4).iter().enumerate() {
+            let at = f.paragraphs.iter().position(|p| p.plain_text().starts_with("Hello")).unwrap();
+            let t = text_top(f, at);
+            assert!((m[0].rect[1] - t - (strike.rect[1] - l6.top)).abs() < 0.5, "n {n} step {step}: the strikethrough left its line");
+            assert!((m[1].rect[1] - t - (circle.rect[1] - l6.top)).abs() < 0.5, "n {n} step {step}: the circle left its word");
+        }
+    }
+}
+
+// --- text parents ink (INTENTIONS 174, md/text-parents-ink.md) ---
+
+fn sheets2() -> [Sheet; 2] {
+    [Sheet { width: W, height: H, fixed: false }, Sheet { width: W, height: H, fixed: false }]
+}
+
+/// The box of the characters [from]..[to] of the flow text (one line).
+fn chars_box(f: &TextFlow, from: usize, to: usize) -> [f64; 4] {
+    let g = glyphs_of(f, &lay(f, &fonts()));
+    let on: Vec<_> = g.iter().filter(|g| g.at >= from && g.at < to).collect();
+    assert!(!on.is_empty(), "no glyphs {from}..{to}");
+    assert!(on.iter().all(|g| g.top == on[0].top), "the word is on one line");
+    let (l, r) = (on.iter().map(|g| g.left).fold(f64::INFINITY, f64::min), on.iter().map(|g| g.right).fold(f64::NEG_INFINITY, f64::max));
+    [l, on[0].top, r - l, on[0].bottom - on[0].top]
+}
+
+fn apply(marks: &mut Vec<Mark>, p: &onecoat_viewer::inkfollow::Plan) {
+    for mv in &p.moves {
+        let k = marks.iter().position(|x| x.page == mv.page && x.index == mv.index).unwrap();
+        marks[k].rect[0] += mv.dx;
+        marks[k].rect[1] += mv.dy;
+    }
+    marks.retain(|m| !p.removed.contains(&(m.page, m.index)));
+}
+
+/// Gap A: typing at the start of a paragraph moves a struck word to the next line; the strike goes
+/// with its word, not with the line it was on.
+#[test]
+fn a_strike_follows_its_word_when_the_word_wraps_to_the_next_line() {
+    let words: String = (0..80).map(|i| format!("word{i} ")).collect();
+    let old = flow(&["", words.trim_end()]);
+    // The last word of the first line: typing before it wraps it to the next line.
+    let g = glyphs_of(&old, &lay(&old, &fonts()));
+    let first_top = g[0].top;
+    let last = g.iter().filter(|g| g.top == first_top).map(|g| g.at).max().unwrap();
+    let text: Vec<char> = old.plain_text().chars().collect();
+    let start = (0..=last).rev().find(|&i| text[i] == ' ').unwrap() + 1;
+    let word: String = text[start..=last].iter().collect();
+    let w = chars_box(&old, start, last + 1);
+    let strike = Mark { page: 0, index: 0, rect: [w[0], w[1] + w[3] * 0.45, w[2], 4.0] };
+    let typed = format!("inserted {}", words.trim_end());
+    let new = flow(&["", &typed]);
+    let at2 = 1 + typed.find(&format!(" {word} ")).unwrap() + 1;
+    let w2 = chars_box(&new, at2, at2 + word.len());
+    assert!(w2[1] > w[1] + 1.0, "the test needs the word to wrap down");
+    let fonts = fonts();
+    let sheets = sheets2();
+    let ink = Ink { marks: &[strike], pictures: &[], sheets: &sheets, clearance: 12.0 };
+    let p = plan_edit(&ink, (&old, &lay(&old, &fonts)), (&new, &lay(&new, &fonts)), &Memory::default());
+    let mut m = vec![strike];
+    apply(&mut m, &p);
+    assert!((m[0].rect[0] - w2[0]).abs() < 0.5 && (m[0].rect[1] - (w2[1] + w2[3] * 0.45)).abs() < 0.5, "strike at {:?}, word at {w2:?}", m[0].rect);
+}
+
+/// Gap C: deleting a struck word deletes its strike (it would strike the next word otherwise); a
+/// frame round the paragraph is drawing, not a mark, and stays.
+#[test]
+fn deleting_a_struck_word_takes_its_strike_along_but_not_a_frame() {
+    let old = flow(&["", "", "Hello world here"]);
+    let base = 2;
+    let w = chars_box(&old, base + 6, base + 11);
+    let all = chars_box(&old, base, base + 16);
+    let strike = Mark { page: 0, index: 0, rect: [w[0], w[1] + w[3] * 0.45, w[2], 4.0] };
+    let frame = Mark { page: 0, index: 1, rect: [all[0] - 40.0, all[1] - 40.0, all[2] + 80.0, all[3] + 80.0] };
+    let new = flow(&["", "", "Hello here"]);
+    let fonts = fonts();
+    let sheets = sheets2();
+    let ink = Ink { marks: &[strike, frame], pictures: &[], sheets: &sheets, clearance: 12.0 };
+    let p = plan_edit(&ink, (&old, &lay(&old, &fonts)), (&new, &lay(&new, &fonts)), &Memory::default());
+    assert_eq!(p.removed, vec![(0, 0)]);
+    assert!(p.moves.is_empty(), "{:?}", p.moves);
+    // Replacing the word (typing over it) keeps the strike.
+    let typed = flow(&["", "", "Hello earth here"]);
+    let p = plan_edit(&ink, (&old, &lay(&old, &fonts)), (&typed, &lay(&typed, &fonts)), &Memory::default());
+    assert!(p.removed.is_empty());
+}
+
+/// Runs Enter/Backspace before paragraph [text_at] with the parenting memory kept between edits.
+fn run_kept(start: &TextFlow, marks: &[Mark], edits: &[bool], text_at: usize, clearance: f64) -> Vec<Vec<Mark>> {
+    let fonts = fonts();
+    let sheets = sheets2();
+    let (mut f, mut m, mut at, mut mem) = (start.clone(), marks.to_vec(), text_at, Memory::default());
+    let mut out = vec![m.clone()];
+    for &down in edits {
+        let g = if down { enter_before(&f, at) } else { backspace_before(&f, at) };
+        let ink = Ink { marks: &m, pictures: &[], sheets: &sheets, clearance };
+        let p = plan_edit(&ink, (&f, &lay(&f, &fonts)), (&g, &lay(&g, &fonts)), &mem);
+        apply(&mut m, &p);
+        mem = p.memory;
+        at = if down { at + 1 } else { at - 1 };
+        f = g;
+        out.push(m.clone());
+    }
+    out
+}
+
+/// The owner's round trip (Dec 14): the text was inside a big sketch, Enter moves it out, Backspace
+/// moves it back in. The sketch had the text inside, so the text may come back: it is never
+/// pushed away and ends where it started.
+#[test]
+fn text_that_was_inside_a_sketch_may_come_back_without_pushing_it() {
+    let mut paras = vec![""; 6];
+    paras.push("Hello world strikethrough");
+    paras.extend(vec![""; 20]);
+    let start = flow(&paras);
+    let ls = lines_of(&lay(&start, &fonts()));
+    let l6 = ls.iter().find(|l| l.para == 6).unwrap();
+    let lh = l6.bottom - l6.top;
+    let sketch = Mark { page: 0, index: 0, rect: [l6.left - 30.0, l6.top - 2.0 * lh, 700.0, 4.0 * lh] };
+    for n in [2, 4, 6] {
+        let mut edits = vec![true; n];
+        edits.extend(vec![false; n]);
+        let steps = run_kept(&start, &[sketch], &edits, 6, 2.0 * 150.0 / 25.4);
+        let end = steps.last().unwrap();
+        assert!((end[0].rect[1] - sketch.rect[1]).abs() < 0.5 && (end[0].rect[0] - sketch.rect[0]).abs() < 0.5, "n {n}: the sketch went from {:?} to {:?}", sketch.rect, end[0].rect);
+    }
+}
+
+/// A sketch below the text that the text pushed away goes back home once the text has gone back.
+#[test]
+fn a_pushed_sketch_springs_back_when_the_text_goes_back() {
+    let start = flow(&["", "", "Hello world"]);
+    let ls = lines_of(&lay(&start, &fonts()));
+    let l2 = ls.iter().find(|l| l.para == 2).unwrap();
+    let lh = l2.bottom - l2.top;
+    let sketch = Mark { page: 0, index: 0, rect: [l2.left, l2.bottom + 1.5 * lh, 200.0, 2.0 * lh] };
+    let edits = [true, true, true, false, false, false];
+    let steps = run_kept(&start, &[sketch], &edits, 2, 2.0 * 150.0 / 25.4);
+    assert!(steps[3][0].rect != sketch.rect, "the test needs the sketch to be pushed");
+    let end = &steps.last().unwrap()[0];
+    assert!((end.rect[1] - sketch.rect[1]).abs() < 0.5 && (end.rect[0] - sketch.rect[0]).abs() < 0.5, "the sketch went from {:?} to {:?}", sketch.rect, end.rect);
+}
+
+/// The memory is never saved and holds only while the ink is where the last edit left it: ink
+/// dragged, erased or undone in between is forgotten.
+#[test]
+fn the_memory_forgets_ink_that_was_moved_by_other_means() {
+    let mut m = Memory::default();
+    m.homes.insert((0, 0));
+    m.homes.insert((0, 1));
+    m.pushed.insert((0, 1), (0.0, 30.0));
+    m.rects.insert((0, 0), [10.0, 10.0, 50.0, 50.0]);
+    m.rects.insert((0, 1), [100.0, 10.0, 50.0, 50.0]);
+    let marks = [Mark { page: 0, index: 0, rect: [10.0, 10.0, 50.0, 50.0] }, Mark { page: 0, index: 1, rect: [140.0, 10.0, 50.0, 50.0] }];
+    let still = m.still(&marks);
+    assert_eq!(still.homes.into_iter().collect::<Vec<_>>(), vec![(0, 0)]);
+    assert!(still.pushed.is_empty());
+    assert!(m.still(&marks[..0]).homes.is_empty(), "erased ink is forgotten");
 }

@@ -124,6 +124,8 @@ pub struct Drawing {
     pub zone: [f64; 4],
     pub relation: Relation,
     pub fixed: bool,
+    /// All its members are text marks (on one line): it follows the characters under it.
+    pub mark: bool,
 }
 
 /// A move of item [index] on [page] by (dx, dy) content px.
@@ -141,6 +143,94 @@ pub struct Move {
 pub struct Plan {
     pub moves: Vec<Move>,
     pub harmed: usize,
+    /// Text marks whose characters were all deleted (page, item), removed with them.
+    pub removed: Vec<(usize, usize)>,
+    /// What the next edit needs to know (kept in memory only, never in the note).
+    pub memory: Memory,
+}
+
+/// What the handler remembers between edits of an open note (INTENTIONS 174); nothing of it is
+/// saved. Keyed by item (page, index).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Memory {
+    /// Ink that had text on or in it while the note was open: the text may leave it and come
+    /// back without pushing it away.
+    pub homes: std::collections::BTreeSet<(usize, usize)>,
+    /// How far the text pushed each item away from where it was drawn; it goes back when it can.
+    pub pushed: std::collections::BTreeMap<(usize, usize), (f64, f64)>,
+    /// Where the remembered items were after the last edit: an item found anywhere else (moved
+    /// by hand, erased, undone) is forgotten.
+    pub rects: std::collections::BTreeMap<(usize, usize), [f64; 4]>,
+}
+
+impl Memory {
+    /// What still holds for [marks]: the items that are where this memory left them.
+    pub fn still(&self, marks: &[Mark]) -> Memory {
+        let same = |k: &(usize, usize)| {
+            let at = self.rects.get(k);
+            marks.iter().any(|m| (m.page, m.index) == *k && at.is_some_and(|r| r.iter().zip(m.rect).all(|(a, b)| (a - b).abs() < 0.01)))
+        };
+        Memory {
+            homes: self.homes.iter().copied().filter(|k| same(k)).collect(),
+            pushed: self.pushed.iter().filter(|(k, _)| same(k)).map(|(k, v)| (*k, *v)).collect(),
+            rects: self.rects.iter().filter(|(k, _)| same(k)).map(|(k, v)| (*k, *v)).collect(),
+        }
+    }
+}
+
+/// A visible character of the laid-out flow: its index [at] in the flow text (paragraphs joined
+/// by a line break), its page and its box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glyph {
+    pub at: usize,
+    pub page: usize,
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
+}
+
+/// One edit of the flow text, as typing makes it: the first [prefix] and the last [suffix]
+/// characters stayed, the middle of [old_len] became the middle of [new_len].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    pub prefix: usize,
+    pub suffix: usize,
+    pub old_len: usize,
+    pub new_len: usize,
+}
+
+impl Change {
+    pub fn of(old: &[char], new: &[char]) -> Change {
+        let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        let room = old.len().min(new.len()) - prefix;
+        let suffix = old.iter().rev().zip(new.iter().rev()).take(room).take_while(|(a, b)| a == b).count();
+        Change { prefix, suffix, old_len: old.len(), new_len: new.len() }
+    }
+
+    /// Where old character [i] is now, or None when the edit deleted it.
+    pub fn map(&self, i: usize) -> Option<usize> {
+        if i < self.prefix {
+            Some(i)
+        } else if i >= self.old_len - self.suffix && i < self.old_len {
+            Some(i + self.new_len - self.old_len)
+        } else {
+            None
+        }
+    }
+
+    /// The edit only deleted (nothing was typed in place of what went).
+    pub fn deletes_only(&self) -> bool {
+        self.new_len == self.prefix + self.suffix && self.old_len > self.new_len
+    }
+}
+
+/// The text of an edit for the parenting: the characters before and after, and the change.
+#[derive(Debug, Clone, Copy)]
+pub struct Chars<'a> {
+    pub old: &'a [Glyph],
+    pub new: &'a [Glyph],
+    pub change: Change,
 }
 
 /// A text mark is ink not taller than this many lines (with its middle on a line, over its words).
@@ -243,7 +333,9 @@ pub fn drawings(lines: &[Line], ink: &Ink) -> Vec<Drawing> {
                 if boxes[b][0] >= right {
                     break;
                 }
-                let apart = matches!((text_mark[a], text_mark[b]), (Some(la), Some(lb)) if la != lb);
+                // A mark on a line of text belongs to that line: it joins only marks on the same
+                // line, never other ink, so it follows its words (INTENTIONS 173).
+                let apart = text_mark[a] != text_mark[b];
                 if !apart && overlaps(boxes[a], boxes[b]) {
                     let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
                     parent[ra.max(rb)] = ra.min(rb);
@@ -271,7 +363,8 @@ pub fn drawings(lines: &[Line], ink: &Ink) -> Vec<Drawing> {
                 let fixed = sheet.is_some_and(|s| s.fixed) || ink.pictures.iter().any(|p| p.page == page && overlaps(p.rect, rect));
                 let mut members: Vec<usize> = g.iter().map(|&i| marks[i].index).collect();
                 members.sort_unstable();
-                Drawing { page, members, rect, zone, relation, fixed }
+                let mark = g.iter().all(|&i| text_mark[i].is_some());
+                Drawing { page, members, rect, zone, relation, fixed, mark }
             })
             .collect();
         here.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]).then(a.rect[0].total_cmp(&b.rect[0])));
@@ -305,36 +398,119 @@ fn on_sheet(r: [f64; 4], sheet: Option<&Sheet>) -> bool {
 /// moved alike on its page, stays on its page, and keeps its distance from the text, going a
 /// little up, down or sideways if it must (md/stroke-text-overlap.md, "How a drawing moves").
 pub fn plan(old: &[Line], new: &[Line], pairs: &[Option<usize>], ink: &Ink) -> Plan {
-    let all = drawings(old, ink);
-    // Step 2 and 3: follow the covered lines, on the page.
-    let mut at: Vec<(f64, f64)> = all
+    plan_with(old, new, pairs, ink, None, &Memory::default())
+}
+
+/// The characters a text-mark drawing [d] lies on, in text order.
+fn anchors<'a>(d: &Drawing, glyphs: &'a [Glyph]) -> Vec<&'a Glyph> {
+    let mid = d.rect[1] + d.rect[3] / 2.0;
+    let mut on: Vec<&Glyph> = glyphs
         .iter()
-        .map(|d| {
-            if d.fixed {
-                return (0.0, 0.0);
-            }
-            let on: Vec<&Line> = old.iter().filter(|l| l.page == d.page).collect();
-            let mut dy: Option<f64> = None;
-            for l in covered(d.rect, &on) {
-                let to = pairs.get(l.para).copied().flatten().and_then(|p| new.iter().find(|n| n.para == p && n.nth == l.nth));
-                let Some(to) = to.filter(|t| t.page == l.page) else { return (0.0, 0.0) };
-                let this = to.top - l.top;
-                match dy {
-                    Some(d) if (d - this).abs() > 0.5 => return (0.0, 0.0),
-                    _ => dy = Some(this),
-                }
-            }
-            let dy = dy.unwrap_or(0.0);
-            if on_sheet(shifted(d.rect, 0.0, dy), ink.sheets.get(d.page)) { (0.0, dy) } else { (0.0, 0.0) }
-        })
+        .filter(|g| g.page == d.page && mid >= g.top && mid < g.bottom && g.right > d.rect[0] - 2.0 && g.left < d.rect[0] + d.rect[2] + 2.0)
         .collect();
-    // Step 4: keep the distance.
+    on.sort_by_key(|g| g.at);
+    on
+}
+
+/// Where a text-mark drawing goes: with the first of its characters the edit kept (Some move),
+/// or away with them when the edit only deleted them all (None). It stays when that character
+/// went to another page or would take it off its page (md/text-parents-ink.md).
+fn follow_chars(d: &Drawing, anchor: &[&Glyph], chars: &Chars, sheet: Option<&Sheet>) -> Option<(f64, f64)> {
+    let kept = anchor.iter().find_map(|g| {
+        let to = chars.change.map(g.at)?;
+        chars.new.iter().find(|n| n.at == to).map(|n| (*g, n))
+    });
+    match kept {
+        Some((g, n)) if n.page == g.page => {
+            let (dx, dy) = (n.left - g.left, n.top - g.top);
+            Some(if on_sheet(shifted(d.rect, dx, dy), sheet) { (dx, dy) } else { (0.0, 0.0) })
+        }
+        Some(_) => Some((0.0, 0.0)),
+        None if chars.change.deletes_only() => None,
+        None => Some((0.0, 0.0)),
+    }
+}
+
+/// [plan], knowing the characters of the edit (text marks then follow their characters) and
+/// what earlier edits left in [memory] (INTENTIONS 174, md/text-parents-ink.md).
+pub fn plan_with(old: &[Line], new: &[Line], pairs: &[Option<usize>], ink: &Ink, chars: Option<Chars>, memory: &Memory) -> Plan {
+    let memory = &memory.still(ink.marks);
+    let all = drawings(old, ink);
+    let key = |d: &Drawing, i: usize| (d.page, i);
+    let home = |d: &Drawing| d.relation == Relation::OnText || d.members.iter().any(|&i| memory.homes.contains(&key(d, i)));
+    let push_of = |d: &Drawing| d.members.iter().find_map(|&i| memory.pushed.get(&key(d, i)).copied()).unwrap_or((0.0, 0.0));
+    let mut removed = Vec::new();
+    // Text marks with their characters known: parented by them, not by lines.
+    let mut parented = vec![false; all.len()];
+    let mut at: Vec<(f64, f64)> = vec![(0.0, 0.0); all.len()];
+    if let Some(c) = &chars {
+        for (k, d) in all.iter().enumerate().filter(|(_, d)| d.mark && !d.fixed) {
+            let anchor = anchors(d, c.old);
+            if anchor.is_empty() {
+                continue;
+            }
+            parented[k] = true;
+            match follow_chars(d, &anchor, c, ink.sheets.get(d.page)) {
+                Some(m) => at[k] = m,
+                None => removed.extend(d.members.iter().map(|&i| (d.page, i))),
+            }
+        }
+    }
+    // Step 2 and 3: follow the covered lines, on the page.
+    for (k, d) in all.iter().enumerate() {
+        if d.fixed || parented[k] {
+            continue;
+        }
+        let on: Vec<&Line> = old.iter().filter(|l| l.page == d.page).collect();
+        let mut dy: Option<f64> = None;
+        let mut alike = true;
+        for l in covered(d.rect, &on) {
+            let to = pairs.get(l.para).copied().flatten().and_then(|p| new.iter().find(|n| n.para == p && n.nth == l.nth));
+            let Some(to) = to.filter(|t| t.page == l.page) else {
+                alike = false;
+                break;
+            };
+            let this = to.top - l.top;
+            match dy {
+                Some(d) if (d - this).abs() > 0.5 => {
+                    alike = false;
+                    break;
+                }
+                _ => dy = Some(this),
+            }
+        }
+        let dy = if alike { dy.unwrap_or(0.0) } else { 0.0 };
+        if on_sheet(shifted(d.rect, 0.0, dy), ink.sheets.get(d.page)) {
+            at[k] = (0.0, dy);
+        }
+    }
+    let follow = at.clone();
+    // Step 4: keep the distance, and go back towards where the text pushed it from.
     let mut harmed = 0;
     for k in 0..all.len() {
         let d = &all[k];
+        if parented[k] || removed.contains(&(d.page, d.members[0])) {
+            continue;
+        }
         let after: Vec<&Line> = new.iter().filter(|l| l.page == d.page).collect();
         let (dx0, dy0) = at[k];
-        if keeps_distance(d, dx0, dy0, &after) {
+        let others: Vec<[f64; 4]> = (0..all.len())
+            .filter(|&j| j != k && all[j].page == d.page && !removed.contains(&(all[j].page, all[j].members[0])))
+            .map(|j| shifted(all[j].rect, at[j].0, at[j].1))
+            .collect();
+        let fits = |dx: f64, dy: f64| {
+            let r = shifted(d.rect, dx, dy);
+            keeps_distance(d, dx, dy, &after) && on_sheet(r, ink.sheets.get(d.page)) && !others.iter().any(|o| overlaps(*o, r)) && !jumps_text(shifted(d.rect, dx0, dy0), r, &after)
+        };
+        let (px, py) = push_of(d);
+        if !d.fixed && (px.abs() > 0.01 || py.abs() > 0.01) {
+            if let Some(f) = [1.0, 0.75, 0.5, 0.25].into_iter().find(|f| fits(dx0 - f * px, dy0 - f * py)) {
+                at[k] = (dx0 - f * px, dy0 - f * py);
+                continue;
+            }
+        }
+        // Ink the text was on or in may have it back: it is not pushed away.
+        if home(d) || keeps_distance(d, dx0, dy0, &after) {
             continue;
         }
         if d.fixed {
@@ -368,30 +544,84 @@ pub fn plan(old: &[Line], new: &[Line], pairs: &[Option<usize>], ink: &Ink) -> P
             }
         }
         tries.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let others: Vec<[f64; 4]> = (0..all.len()).filter(|&j| j != k && all[j].page == d.page).map(|j| shifted(all[j].rect, at[j].0, at[j].1)).collect();
-        let found = tries.into_iter().find(|&(_, dx, dy)| {
-            let r = shifted(d.rect, dx, dy);
-            keeps_distance(d, dx, dy, &after) && on_sheet(r, ink.sheets.get(d.page)) && !others.iter().any(|o| overlaps(*o, r)) && !jumps_text(shifted(d.rect, dx0, dy0), r, &after)
-        });
-        match found {
+        match tries.into_iter().find(|&(_, dx, dy)| fits(dx, dy)) {
             Some((_, dx, dy)) => at[k] = (dx, dy),
             None => harmed += 1,
         }
     }
     let mut moves = Vec::new();
-    for (d, (dx, dy)) in all.iter().zip(at) {
+    let mut next = Memory::default();
+    for (k, (d, (dx, dy))) in all.iter().zip(at.iter().copied()).enumerate() {
+        if removed.contains(&(d.page, d.members[0])) {
+            continue;
+        }
         if dx.abs() > 0.01 || dy.abs() > 0.01 {
             moves.extend(d.members.iter().map(|&index| Move { page: d.page, index, dx, dy }));
         }
+        if parented[k] {
+            continue;
+        }
+        if home(d) {
+            next.homes.extend(d.members.iter().map(|&i| key(d, i)));
+        }
+        let (px, py) = push_of(d);
+        let push = (px + dx - follow[k].0, py + dy - follow[k].1);
+        if push.0.abs() > 0.01 || push.1.abs() > 0.01 {
+            next.pushed.extend(d.members.iter().map(|&i| (key(d, i), push)));
+        }
     }
-    Plan { moves, harmed }
+    for m in ink.marks {
+        let k = (m.page, m.index);
+        if next.homes.contains(&k) || next.pushed.contains_key(&k) {
+            let mv = moves.iter().find(|v| (v.page, v.index) == k).map_or((0.0, 0.0), |v| (v.dx, v.dy));
+            next.rects.insert(k, shifted(m.rect, mv.0, mv.1));
+        }
+    }
+    Plan { moves, harmed, removed, memory: next }
 }
 
-/// The plan for an edit from [old] to [new] (flow and its layout).
+/// The plan for an edit from [old] to [new] (flow and its layout), with nothing remembered.
 pub fn plan_flows(ink: &Ink, old: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), new: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame)) -> Plan {
+    plan_edit(ink, old, new, &Memory::default())
+}
+
+/// The plan for an edit from [old] to [new] (flow and its layout), with what earlier edits left
+/// in [memory]; the plan's memory is for the next edit.
+pub fn plan_edit(ink: &Ink, old: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), new: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), memory: &Memory) -> Plan {
     let texts = |f: &crate::flow::TextFlow| f.paragraphs.iter().map(crate::flow::Paragraph::plain_text).collect::<Vec<_>>();
     let pairs = pair_paragraphs(&texts(old.0), &texts(new.0));
-    plan(&lines_of(old.1), &lines_of(new.1), &pairs, ink)
+    let (go, gn) = (glyphs_of(old.0, old.1), glyphs_of(new.0, new.1));
+    let (co, cn): (Vec<char>, Vec<char>) = (old.0.plain_text().chars().collect(), new.0.plain_text().chars().collect());
+    let chars = Chars { old: &go, new: &gn, change: Change::of(&co, &cn) };
+    plan_with(&lines_of(old.1), &lines_of(new.1), &pairs, ink, Some(chars), memory)
+}
+
+/// The visible characters of [flow] as laid out in [frame], in text order.
+pub fn glyphs_of(flow: &crate::flow::TextFlow, frame: &crate::flowlayout::FlowFrame) -> Vec<Glyph> {
+    let mut start = Vec::with_capacity(flow.paragraphs.len());
+    let mut n = 0;
+    for p in &flow.paragraphs {
+        start.push(n);
+        n += p.plain_text().chars().count() + 1;
+    }
+    let mut out = Vec::new();
+    for (page, p) in frame.pages.iter().enumerate() {
+        for l in &p.lines {
+            let Some(&base) = start.get(l.para_index) else { continue };
+            for seg in &l.segs {
+                for (k, c) in seg.text.chars().enumerate() {
+                    if !visible(c) {
+                        continue;
+                    }
+                    let Some(i) = (seg.start + k).checked_sub(l.start_char) else { continue };
+                    let (Some(&a), Some(&b)) = (l.xs.get(i), l.xs.get(i + 1)) else { continue };
+                    out.push(Glyph { at: base + seg.start + k, page, left: a.min(b), right: a.max(b), top: l.top, bottom: l.bottom });
+                }
+            }
+        }
+    }
+    out.sort_by_key(|g| g.at);
+    out
 }
 
 /// How many drawings an edit from [old] to [new] harms (for Enter eating blank lines).
@@ -442,20 +672,43 @@ pub fn sheets_of(note: &crate::note::Note) -> Vec<Sheet> {
 pub const PX_PER_MM: f64 = 150.0 / 25.4;
 
 /// The edits that move the ink of [doc] with the text, from [old] to [new] (flow and layout),
-/// keeping [clearance] content px between drawings and words.
-pub fn ops(doc: &crate::doc::Doc, sheets: &[Sheet], clearance: f64, old: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), new: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame)) -> Vec<crate::ops::Op> {
+/// keeping [clearance] content px between drawings and words, and removing the text marks whose
+/// characters went; with what the next edit should remember (INTENTIONS 174).
+pub fn ops(doc: &crate::doc::Doc, sheets: &[Sheet], clearance: f64, old: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), new: (&crate::flow::TextFlow, &crate::flowlayout::FlowFrame), memory: &Memory) -> (Vec<crate::ops::Op>, Memory) {
     let (marks, pictures) = ink_of(doc);
     if marks.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Memory::default());
     }
     let ink = Ink { marks: &marks, pictures: &pictures, sheets, clearance };
-    plan_flows(&ink, old, new)
+    let plan = plan_edit(&ink, old, new, memory);
+    let mut out: Vec<crate::ops::Op> = plan
         .moves
-        .into_iter()
+        .iter()
         .filter_map(|m| {
             let it = doc.items(m.page).get(m.index)?.clone();
             let moved = crate::doc::translated(&it, m.dx, m.dy);
             Some(crate::ops::Op::Replace { page: m.page, at: m.index, old: it, new: moved })
+        })
+        .collect();
+    // Last, from the back of each page, so the indices before them still hold.
+    let mut gone = plan.removed.clone();
+    gone.sort_unstable_by(|a, b| b.cmp(a));
+    out.extend(gone.into_iter().filter_map(|(page, at)| Some(crate::ops::Op::Remove { page, at, item: doc.items(page).get(at)?.clone() })));
+    (out, plan.memory)
+}
+
+/// A text-mark drawing and the character it follows.
+pub type Parented = (Drawing, Glyph);
+
+/// The parents of the text marks of [ink] as the text lies now ([lines], [glyphs]): each mark
+/// drawing's members, its box, and the character it follows (for the "Show parents" view).
+pub fn parents(lines: &[Line], glyphs: &[Glyph], ink: &Ink) -> Vec<Parented> {
+    drawings(lines, ink)
+        .into_iter()
+        .filter(|d| d.mark && !d.fixed)
+        .filter_map(|d| {
+            let g = *anchors(&d, glyphs).first()?;
+            Some((d, *g))
         })
         .collect()
 }

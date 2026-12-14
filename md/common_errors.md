@@ -18,6 +18,17 @@ Entry format:
 
 ---
 
+## Strikethrough and circle left behind when Enter moves text out of a sketch (0.46.0)
+- Seen as: text in the middle of a page, struck through, a word circled, a big scribble round it;
+  Enter before the text, then Backspace: the ink stayed, the text moved; Typing text (flow).
+- Keywords: inkfollow, drawings, text_mark, apart, JOIN, torn, plan step 2
+- Cause: marks on text joined the scribble through box nearness, so all was one drawing; lines
+  inside it moved differently, so the whole drawing stayed (INTENTIONS 162).
+- Fix: a text mark joins only text marks on the same line (`apart` in `drawings`).
+- Files: src/inkfollow.rs, md/stroke-text-overlap.md
+- Test: tests/inkfollow.rs::marks_on_text_stay_on_it_while_it_leaves_a_drawing_round_it
+- Lesson: boxes of big sketches contain everything inside; test with real layouts round trips.
+
 ## Changes to the note without keys lost in split view (0.43.0)
 - Seen as: two notes side by side; edits (paste, drag) into the note that does *not* have the
   keys were gone after closing OneCoat.

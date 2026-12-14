@@ -3209,3 +3209,80 @@ The owner's words: "please merge every release into the main branch".
   the window less `top` screen points and centres it below them. `page_edge` uses it with
   `markers::FREE` when the markers are shown (Settings → bookmarks on, not a canvas); otherwise
   gg fits as before. G and counts (5G) are unchanged.
+
+## 167. The owner is called "his majesty" (Dec 14)
+
+- **Why**: the owner read "they" for himself in the README and wants to be called **his majesty**
+  instead. In READMEs, skills and other text about the owner, write "his majesty" where a
+  pronoun for him would go (README line 31, the release skill's step 10 changed).
+
+## 168. The owner publishes each release (Dec 14)
+
+- **Why**: the cloud container's git proxy refuses tag pushes, so the agent cannot publish a
+  GitHub Release. The release skill (step 10) now ends by giving his majesty the commands to clone
+  the repo, tag `main`, push the tag (CI then publishes the release with the .deb) and check it
+  with `gh`; `gh release create` is the fallback. The .deb build also needs `CA_BUNDLE` here.
+
+## 169. The owner publishes from his own clone (Dec 14)
+
+- **Why**: his majesty already has a clone of g14p/onecoat. The release skill's step 10 no longer
+  tells him to clone it; it says to pull the newest state in his clone (`git fetch` brings the
+  release commit the tag needs), then tag and push.
+
+## 170. The pencil in use draws a real pencil line in the toolbar (Dec 14)
+
+- **Why**: his majesty wants the short stroke under the lowered pencil (INTENTIONS 114) to look
+  like a real pencil stroke, not a smooth grey wiggle.
+- **How**: `penicon.rs` draws the squiggle with the pencil renderer itself (pencil.rs: graphite on
+  the paper's tooth), in the lead's grade, at the screen's pixel density; the app keeps the picture
+  until the lead or the scale changes. The lead is drawn broad (about 3 points) and the paper coarse
+  enough that the grain still shows at icon size. Pen and highlighter keep their smooth strokes.
+
+## 171. "Go into the onecoat git folder" instead of `cd onecoat` (Dec 14)
+
+- **Why**: his majesty's clone may have another name or place. The release skill's step 10 no
+  longer starts the commands with `cd onecoat`; it says "go into the onecoat git folder and there
+  run the command:" and then gives them.
+
+## 172. Agent rules in AGENTS.md; the owner's edits are a prompt (Dec 14)
+
+- **Why**: the commit and push rules lived only in the skills and in an agent's memory of the
+  conversation, so a commit made outside a skill read none of them. His majesty may also switch to
+  another agent (Mistral, for example) one day.
+- **How**: `AGENTS.md` at the repo root holds the rules every agent follows (git flow, tests before
+  commits, pushing). `CLAUDE.md` only imports it (`@AGENTS.md`). The skills point to it.
+- **The owner's edits**: when his majesty changed something on GitHub while an agent worked and the
+  push is refused, the agent reads his changes as a prompt, not a must-have: it keeps them exactly
+  if they make sense and may polish them if they are unpolished. It never just deletes them or
+  force-pushes over them unless he says so; it merges `origin/develop`, resolves conflicts, adapts
+  where needed, and tells him what it kept and what it changed.
+
+## 173. A mark on text belongs to its line, even inside a sketch round it (Dec 14)
+
+- **Seen**: his majesty typed text in the middle of a page, struck it through, circled a word and
+  drew a big scribble round it. Enter before the text, then Backspace, moved the text away from
+  its strikethrough and circle: the ink stayed, the text moved.
+- **Why**: the strikethrough and the circle were "near" the scribble (boxes, not outlines), so all
+  three were one drawing. Enter moved the lines inside it differently, so the drawing stayed whole
+  (162) and the marks were left behind.
+- **Decision**: ink drawn on text on purpose follows the text. A text mark (spec rule 4) joins only
+  text marks on the same line, never other ink. This narrows 162's "a drawing is never torn
+  apart": a sketch round text may now part from the marks drawn on the words inside it.
+- **Open**: when Backspace brings text back into a sketch it left, keep-distance ("a clear drawing stays
+  clear", 162) pushes the sketch up ahead of the text; after N Enters and N
+  Backspaces it ends N lines higher. Asked his majesty whether text may re-enter a drawing it left.
+
+## 174. Text parents ink; text may come back into a drawing (Dec 14)
+
+- **Asked**: his majesty: text lines parent the ink drawn on them; text may leave a drawing it was
+  in and come back; nothing is stored in the .xnote. This answers 173's open question.
+- **Decision** (spec: `md/text-parents-ink.md`):
+  - A text mark follows the first of its anchor characters that the edit kept, in x and y, so a
+    strike goes along when its word wraps. Deleting all its characters (a pure deletion) removes
+    the mark in the same undo step; typing over them keeps it.
+  - Ink that had text on or in it during the session is a home: text may pass through it without
+    pushing it. A pushed drawing springs back as far as the text allows.
+  - Homes and pushes are kept in memory per note, forgotten when the ink is changed by other
+    means, and never saved.
+  - Outlines (polygons) were not built; the anchors made them unnecessary for the reported case.
+  - Debug toggle "Show what ink belongs to" shows the links and the homes.
