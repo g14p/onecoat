@@ -83,6 +83,19 @@ pub fn edge(l: &Layout, viewport: [f32; 2], last: bool) -> Option<(f32, [f32; 2]
     (n > 0).then(|| fit(l, if last { n - 1 } else { 0 }, viewport))
 }
 
+/// gg with the page markers shown: the first page whole and centred in [viewport] below [top]
+/// screen points kept free above its top edge, where the markers stand on it (owner's screenshot).
+/// [top] 0 is [fit].
+pub fn first_with_room(l: &Layout, viewport: [f32; 2], top: f32) -> (f32, [f32; 2]) {
+    if top <= 0.0 {
+        return fit(l, 0, viewport);
+    }
+    let (z, [x, _]) = fit(l, 0, [viewport[0], viewport[1] - top]);
+    let Some(r) = l.pages.first() else { return (z, [x, 0.0]) };
+    let y = (r[1] + r[3]) / 2.0 * z - (top + viewport[1]) / 2.0;
+    (z, [x, y.clamp(0.0, (l.content[1] * z - viewport[1]).max(0.0))])
+}
+
 /// The page nearest the middle of the window for the view at [rest] (zoom, offset).
 pub fn current(l: &Layout, rest: (f32, [f32; 2]), viewport: [f32; 2]) -> Option<usize> {
     let (z, o) = rest;

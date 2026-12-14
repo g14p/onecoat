@@ -3200,3 +3200,12 @@ The owner's words: "please merge every release into the main branch".
   written at once; the lineage is one file per device and never shared.
 - **Not done**: a sync client's conflict copy of a sidecar is not merged in (it holds only
   orders and slots; the next save brings the newer one back).
+
+## 166. gg shows the page markers whole (Dec 14)
+
+- **Why**: owner's screenshot: in paging mode gg went to page 1 but cut off the marker row (+ and
+  the Most Recent View eye) standing on its top edge. gg should scroll that much further up.
+- **Built**: `pagefit::first_with_room(layout, viewport, top)` fits the first page whole into
+  the window less `top` screen points and centres it below them. `page_edge` uses it with
+  `markers::FREE` when the markers are shown (Settings → bookmarks on, not a canvas); otherwise
+  gg fits as before. G and counts (5G) are unchanged.

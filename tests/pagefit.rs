@@ -208,3 +208,22 @@ fn ctrl_shift_plus_is_known_on_german_and_us_keyboards() {
     assert!(!fit_width_chord(Key::CloseCurlyBracket, Some(Key::CloseBracket), cs), "US Ctrl+Shift+] is }}");
     assert!(!fit_width_chord(Key::Plus, Some(Key::Equals), cs | M::ALT));
 }
+
+/// gg with the page markers shown (owner's screenshot): the first page whole, and above its top
+/// edge room for the markers standing on it ([FREE] points), so they show entirely.
+#[test]
+fn gg_leaves_room_for_the_page_markers_above_the_first_page() {
+    use onecoat_viewer::markers::FREE;
+    use onecoat_viewer::pagefit::{first_with_room, PAD};
+    let l = three();
+    let (z, o) = first_with_room(&l, VP, FREE);
+    let top = 96.0 * z - o[1];
+    let bottom = 656.0 * z - o[1];
+    assert!(top >= FREE + PAD - 0.5, "the markers fit above the page: {top}");
+    assert!(bottom <= VP[1] + 0.5, "the page shows whole: {bottom}");
+    assert!(bottom - top > VP[1] * 0.8, "and still fills most of the window: {}", bottom - top);
+    let (zc, oc) = (z, o);
+    assert!(((40.0 * zc - oc[0]) + 200.0 * zc - VP[0] / 2.0).abs() < 0.5, "centred across");
+    // Without markers to show, gg is the page fitted as before.
+    assert_eq!(first_with_room(&l, VP, 0.0), fit(&l, 0, VP));
+}
