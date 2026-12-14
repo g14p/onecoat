@@ -3209,3 +3209,16 @@ The owner's words: "please merge every release into the main branch".
   the window less `top` screen points and centres it below them. `page_edge` uses it with
   `markers::FREE` when the markers are shown (Settings → bookmarks on, not a canvas); otherwise
   gg fits as before. G and counts (5G) are unchanged.
+
+## 167. The owner is called "his majesty" (Dec 14)
+
+- **Why**: the owner read "they" for himself in the README and wants to be called **his majesty**
+  instead. In READMEs, skills and other text about the owner, write "his majesty" where a
+  pronoun for him would go (README line 31, the release skill's step 10 changed).
+
+## 168. The owner publishes each release (Dec 14)
+
+- **Why**: the cloud container's git proxy refuses tag pushes, so the agent cannot publish a
+  GitHub Release. The release skill (step 10) now ends by giving his majesty the commands to clone
+  the repo, tag `main`, push the tag (CI then publishes the release with the .deb) and check it
+  with `gh`; `gh release create` is the fallback. The .deb build also needs `CA_BUNDLE` here.
