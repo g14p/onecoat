@@ -11,8 +11,7 @@ by shardulv.
 - **Compatibility with .xnote format** When editing, OneCoat stays fully compatible with a subset of the xnotes
   format, and it opens every xnote file. There is no vendor lock-in by design: all note content
   is stored in the format of another open source app (xnotes Android).
-- **The feeling of full control and freedom on a desktop client.** There will be no OneCoat android app: xnotes already is one.
-  this is also reached by mimicking OneNote's UI
+- **Purvey the feeling of full control and creative freedom on a desktop client.** reached by mimicking OneNote's UI combined with vim keys for control
 - **Keyboard driven workflow as an option but not a must** -> (see profiles!)
 - **Adding cloud syncing and change merging to the xnote experience** Other kinds of cloud folders should work as well.
 
