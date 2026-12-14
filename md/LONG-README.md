@@ -11,6 +11,9 @@ another app edits a note.
 It writes a note only when you change it, and always as a whole file (a hidden temporary
 file, then a rename), so a sync client never picks up half a note.
 
+Short step-by-step guides are in the [tutorials](tutorials.md), for example
+[syncing your phone and PC](setup-syncing.md).
+
 ## Run it on NixOS
 
 ```bash
@@ -461,6 +464,7 @@ it replaces goes into the history first. If the file changes while you have unsa
 offers **Save (overwrite theirs)** or **Reload (discard mine)**, and nothing is merged. Leaving a
 note or closing the window with unsaved edits asks first.
 
+To set up syncing between phone and PC, see the tutorial [setup-syncing.md](setup-syncing.md).
 The sync logic lives on its own in `src/sync/` (see its README).
 
 ## Opening folders
