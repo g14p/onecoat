@@ -147,7 +147,7 @@ Give the version, the commit hash, the zip and .deb names, the test count of the
   used `--inputs-from` or `nix flake update`. Lock with git URLs as in step 3.
 - Nix ignores files git doesn't know about: always `git init && git add -A` in the unpacked copy.
 - `tests/about.rs` fails: the CHANGES heading doesn't match Cargo.toml exactly, or a bullet has
-  no `de:` line.
+  no `de:` line, or a bullet uses a letter the window font lacks (e.g. `→`; write "View ribbon" instead).
 - Out of disk: build the tests with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0` (1.4 GB instead
   of 13 GB for the 77 test binaries). Delete `target/debug`, `target/deb`, old `$S/unz*`, `$S/rel*` and `result*` links. Deletes still
   work while writes fail.

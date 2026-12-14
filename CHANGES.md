@@ -4,6 +4,16 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.44.0
+- Desks: keep a split view in a slot with Ctrl+W A and a digit, and bring it back with Ctrl+W and the digit, or from Desks in the View ribbon.
+  de: Schreibtische: eine geteilte Ansicht mit Strg+W A und einer Ziffer in einem Platz ablegen und mit Strg+W und der Ziffer zurückholen, oder über Schreibtische im Ansicht-Menüband.
+- Shortcut reminders wait until you have not typed, clicked or moved the pointer for 5 seconds, so they never interrupt you.
+  de: Tastenkürzel-Erinnerungen warten, bis du 5 Sekunden nichts getippt, geklickt oder die Maus bewegt hast, damit sie dich nie unterbrechen.
+- Install OneCoat on Debian, Ubuntu and Pop!_OS with a .deb package, or build it yourself with `make` on Debian-based and Arch-based systems (see the README). The Docker files are gone.
+  de: OneCoat auf Debian, Ubuntu und Pop!_OS mit einem .deb-Paket installieren oder selbst mit `make` auf Debian- und Arch-basierten Systemen bauen (siehe README). Die Docker-Dateien sind weg.
+- `nix run .` now builds with exactly the same pinned inputs as the release.
+  de: `nix run .` baut jetzt mit genau denselben festgelegten Quellen wie das Release.
+
 ## 0.43.0
 - Copy, cut and paste strokes, shapes, pictures and text boxes onto any page of any note (Ctrl+C / X / V, or right-click): they land where you point, stay on the page and come selected.
   de: Striche, Formen, Bilder und Textfelder auf jede Seite jeder Notiz kopieren, ausschneiden und einfügen (Strg+C / X / V oder Rechtsklick): sie landen, wo du zeigst, bleiben auf der Seite und sind ausgewählt.
