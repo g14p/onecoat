@@ -211,14 +211,13 @@ git fetch origin && git pull --ff-only
 git tag -a vX <main hash> -m "OneCoat X" && git push origin vX
 ```
 Pushing the tag starts CI (`.github/workflows/ci.yml`), which runs the tests, the Nix debug
-build, builds and checks the .deb and publishes the GitHub Release with the CHANGES notes:
-```bash
-gh run watch --repo g14p/onecoat
-```
-```bash
-gh release view vX --repo g14p/onecoat
-```
-Only if CI did not publish it, his majesty publishes it by hand with the .deb sent in step 8:
+build, builds and checks the .deb and publishes the GitHub Release with the CHANGES notes. Give
+him only the two commands above, never `gh run watch` or `gh release view` (INTENTIONS 175).
+After them, tell him to look at the release on the GitHub Releases page,
+https://github.com/g14p/onecoat/releases/tag/vX (it appears once CI has finished). If he asks how
+the run went, check it yourself with REST, e.g. `gh api repos/g14p/onecoat/actions/runs?per_page=3`.
+Only if CI did not publish it (and he tells you so), his majesty publishes it by hand with the
+.deb sent in step 8:
 ```bash
 awk '/^## X$/{f=1;next} /^## /{f=0} f' md/CHANGES.md > notes.md && gh release create vX onecoat-viewer_X-1_amd64.deb --repo g14p/onecoat --title "OneCoat X" --notes-file notes.md
 ```
