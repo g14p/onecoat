@@ -982,6 +982,31 @@ impl Writer<'_> {
 // --- read ---
 
 /// The flow in [bytes]; malformed XML gives an empty flow.
+/// The elements (local names) OneCoat writes, and so reads back whole.
+const KNOWN: [&str; 22] = [
+    "document-content", "automatic-styles", "body", "text", "style", "paragraph-properties", "text-properties",
+    "table-properties", "table-column-properties", "table-row-properties", "p", "span", "s", "tab", "a", "list",
+    "list-item", "table", "table-column", "table-header-rows", "table-row", "table-cell",
+];
+
+/// The elements in [bytes] OneCoat does not write (local names, each once, in document order):
+/// reading skips them, so writing the flow back would lose them. Such a flow is shown, never
+/// rewritten (md/sync_concept.md §11). Nothing for XML that is not well-formed (it is not read).
+pub fn foreign(bytes: &[u8]) -> Vec<String> {
+    let Some(root) = xml::parse(bytes) else { return vec![] };
+    let mut out: Vec<String> = vec![];
+    fn walk(e: &xml::Element, out: &mut Vec<String>) {
+        if !KNOWN.contains(&e.local()) && !out.iter().any(|n| n == e.local()) {
+            out.push(e.local().to_string());
+        }
+        for c in e.elements() {
+            walk(c, out);
+        }
+    }
+    walk(&root, &mut out);
+    out
+}
+
 pub fn read(bytes: &[u8]) -> TextFlow {
     let mut flow = TextFlow::default();
     read_into(&mut flow, bytes);

@@ -2594,6 +2594,7 @@ the direction, not current work.
 **Change (awaiting the owner's test):**
 - Setting "Open notes where I left off" (default on): leaving a note or quitting stores the current page as the bookmark "Most Recent View"; each stroke stores its page as "Most Recent Edit". One bookmark per label, no undo step, saved with the note (normal xnote bookmarks, no format change). Opening the note scrolls to the "Most Recent View" page.
 - Merge: for these two labels, my copy wins, so they never double up.
+  - Changed with 163: these two are now merged three-way like the note's other fields, with the symmetric tiebreak, so two OneCoats on one vault do not write them back and forth.
 - Setting "Show bookmarks" (default off): red eye tab and blue pen tab with the page number; clicking one scrolls to that page.
 - Owner: "it is essential that they are "docked" to the white page top (or right side) lets get both versions to compare or as a switchable setting." The tabs stick to the page in view; setting "Bookmarks on the page's right side" (default off = top). When the page's edge is out of view they wait at the pane's edge.
 - Owner: "the page markers should also not have such a strong border." A thin edge in a darker shade of the marker's colour (replaced by the owner's sketch below).
@@ -3138,3 +3139,64 @@ The owner's words: "please merge every release into the main branch".
   - drawings on PDF pages or touching a picture never move;
   - a drawing that would leave the page stays;
   - when no place keeps the distance, the drawing stays where the lines took it.
+
+## 163. Several OneCoats and xnotes, on different versions, on one vault: built (Dec 14)
+
+- **Request**: "please can you build that afterwards as a new feature?" (the plan in 161, its six
+  points, "start with 5, then 1").
+- **Order**: the simulation test first (`tests/syncsim.rs`): a synced folder in memory (a cloud
+  and one local folder per device, each with a sync client that up- and downloads one file at a
+  time and makes a conflict copy when both sides changed), a step clock instead of time, two
+  OneCoat sessions and an xnotes writer that keeps the note in memory and writes it whole (so it
+  can overwrite newer content), random edits from a seed. It checks that every device ends with
+  the same note, no conflict copy is left and nothing added and not deleted is lost. Then the
+  merge is made symmetric, then the other points.
+- **Built** (feature/multi-version-sync), all six points:
+  1. **Symmetric merge** (`merge3` orders the two sides by a canonical key, `merge3_sided` does
+     the work, `Say` words the notices for the caller): two devices merging the same versions
+     write the same bytes. A merge that ends with the file as it is writes nothing.
+  2. **Format versions** (`FORMAT_VERSION`): a newer note opens read-only, unknown fields and
+     files survive, a flow with unknown elements is locked (ink still editable), an upgrade
+     elsewhere moves unsaved edits to a copy (`tests/compat.rs`).
+  3. **Sidecars**: lineage per device; the display order is saved over what another device
+     wrote (165); desks and `colors.json` are read, changed and written at once.
+  4. **Clean diff** (`tests/cleandiff.rs`, 164).
+  5. **Simulation** (`tests/syncsim.rs`, 150 seeds). It counts xnotes writing its stale copy
+     whole over a newer file as xnotes' own erase: that is xnotes' behaviour, not a loss the
+     merge can prevent.
+  6. **Promise** written down in `md/sync_concept.md` §11; the lineage in §5.4.
+- **Lineage** (`src/sync/lineage.rs`, `.onecoat/lineage/<device>`): each OneCoat notes, for
+  each version it saves, what it grew from, in its own file. The device name is 16 random hex
+  digits kept in the settings (host names repeat).
+- **A conflict copy deletes nothing** (`Base::seen_by`): it may come from a version older than
+  the ancestor found, so what it lacks it may never have had. "Better an erased stroke back than
+  a drawn one lost." A version that turned up as a conflict copy (and the run of versions this
+  device wrote before it) is no ancestor: it never was the file the others had.
+
+## 164. A clean diff: notes keep the phone's key order (Dec 14)
+
+- **Why**: point 4 of 163. A note written by OneCoat should differ from the phone's only where
+  something changed, so the history of a vault in git (or a sync client's delta transfer) shows
+  the change and nothing else.
+- **Built**: serde_json's `preserve_order`. The manifest keeps the key order it was read in,
+  through edits and merges: a merged note takes mine's field order, then new fields; items and
+  pages keep their fields' order; a canvas keeps `items` where it was. Removing a key uses
+  `shift_remove` (`remove` would move the last key into its place). A note opened and saved
+  without a change is not written; the other files of the zip keep their bytes.
+- **Asset renames are named after the content** (`Doc::content_asset_name`): when both sides
+  used one asset name for two different pictures, the renamed one is called
+  `assets/image-<hash>.<ext>`, so both devices pick the same name (a random name made the
+  symmetric merge differ, found by the both-ways test in `tests/merge.rs`).
+
+## 165. Sidecar files shared by several devices (Dec 14)
+
+- **Why**: point 3 of 163. Files under `.onecoat/` travel with the vault, so two devices write
+  them. Written whole from what was loaded at the start, one device's save dropped the other's
+  changes, and both saving made a sync conflict copy.
+- **Built**: `DisplayOrder::save_over(base, root)` reads the file again and merges per folder
+  (notes' order, folder order, sort): a folder changed here since `base` goes as here, one left
+  alone takes the file's. The app keeps `display_base`, the order as last loaded or saved.
+  The desks file and xnotes' `.xnote/colors.json` were already read, changed in one place and
+  written at once; the lineage is one file per device and never shared.
+- **Not done**: a sync client's conflict copy of a sidecar is not merged in (it holds only
+  orders and slots; the next save brings the newer one back).

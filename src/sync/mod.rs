@@ -12,12 +12,14 @@
 
 pub mod copies;
 pub mod history;
+pub mod lineage;
 pub mod merge;
 pub mod store;
 pub mod text;
 pub mod twins;
 
 pub use history::History;
+pub use lineage::Lineage;
 pub use merge::{Base, Conflict};
 pub use store::{FileStore, MemoryStore, Stamp, Store};
 
@@ -84,6 +86,17 @@ pub struct Session {
     before_merge: Option<(Doc, Doc, u64)>,
     /// Counts every change to [doc], so the window knows when to redraw what.
     version: u64,
+    /// Where versions came from, shared with the other OneCoats on the vault (None: not known).
+    lineage: Option<Lineage>,
+    /// File versions read or written here, newest last (by hash), to merge against.
+    known: std::collections::VecDeque<(u64, Base)>,
+    /// The file versions the note has taken in since it was last written.
+    grew_from: Vec<u64>,
+    /// Versions that turned up as conflict copies: they lost to another device's and never were
+    /// the file the others had (§7).
+    stranded: std::collections::HashSet<u64>,
+    /// Versions read from the file (another device's, so not stranded whatever copies show).
+    came_in: std::collections::HashSet<u64>,
     /// The pages the last edit, undo or redo changed.
     touched: Vec<usize>,
 }
@@ -104,14 +117,16 @@ impl Session {
         let bytes = store.read().map_err(|e| e.to_string())?;
         let doc = Doc::from_bytes(&bytes)?;
         history.record(&doc, now_ms());
+        let hash = fnv(&bytes);
+        let base = Base::of(&doc);
         Ok(Session {
             store,
             history,
             mode,
-            base: Base::of(&doc),
+            base: base.clone(),
             doc,
             dirty: false,
-            hash: fnv(&bytes),
+            hash,
             stamp,
             seen: None,
             gone: false,
@@ -122,6 +137,11 @@ impl Session {
             before_merge: None,
             version: 0,
             touched: vec![],
+            lineage: None,
+            known: [(hash, base)].into(),
+            grew_from: vec![hash],
+            stranded: Default::default(),
+            came_in: [hash].into(),
         })
     }
 
@@ -235,6 +255,9 @@ impl Session {
     /// Put the bookmark [label] on [page] (one of that name; others stay), with no undo step:
     /// OneCoat's "Most Recent View" and "Most Recent Edit" (INTENTIONS 128). Whether it changed.
     pub fn set_bookmark(&mut self, label: &str, page: usize) -> bool {
+        if self.read_only().is_some() {
+            return false;
+        }
         let same = |b: &Value| b.get("label").and_then(Value::as_str) == Some(label);
         let marks = self.doc.manifest.get("bookmarks").and_then(Value::as_array).cloned().unwrap_or_default();
         if marks.iter().filter(|b| same(b)).count() == 1 && self.bookmark(label) == Some(page) {
@@ -257,6 +280,9 @@ impl Session {
 
     /// Take the bookmark [label] away; whether there was one.
     pub fn remove_bookmark(&mut self, label: &str) -> bool {
+        if self.read_only().is_some() {
+            return false;
+        }
         let Some(marks) = self.doc.manifest.get_mut("bookmarks").and_then(Value::as_array_mut) else { return false };
         let n = marks.len();
         marks.retain(|b| b.get("label").and_then(Value::as_str) != Some(label));
@@ -267,8 +293,26 @@ impl Session {
         true
     }
 
+    /// Why the note cannot be changed here: it is of a newer format than OneCoat knows (§11).
+    pub fn read_only(&self) -> Option<String> {
+        self.doc.newer_format().then(|| "This note was made by a newer xnotes: OneCoat shows it but does not change it.".to_string())
+    }
+
+    /// Why the flow (the note's text) cannot be changed here: it holds elements OneCoat would
+    /// lose writing it back (§11). The ink can still be edited.
+    pub fn flow_locked(&self) -> Option<String> {
+        if let Some(r) = self.read_only() {
+            return Some(r);
+        }
+        let names = crate::flow::foreign(self.doc.asset(crate::flowview::ENTRY)?);
+        (!names.is_empty()).then(|| format!("This note's text holds things OneCoat does not know ({}): it is shown but not changed.", names.join(", ")))
+    }
+
     /// Make an edit: [ops] together, undone together.
     pub fn edit(&mut self, ops: Vec<Op>) -> Result<(), String> {
+        if let Some(r) = self.read_only() {
+            return Err(r);
+        }
         apply_all(&mut self.doc, &ops).map_err(|m| m.to_string())?;
         if !ops.is_empty() {
             self.touch(&ops);
@@ -285,6 +329,9 @@ impl Session {
         let old = self.doc.asset(crate::flowview::ENTRY).cloned();
         if old == new {
             return Ok(());
+        }
+        if let Some(r) = self.flow_locked() {
+            return Err(r);
         }
         let op = Op::Flow { old, new: new.clone() };
         apply_all(&mut self.doc, std::slice::from_ref(&op)).map_err(|m| m.to_string())?;
@@ -305,6 +352,9 @@ impl Session {
             return self.edit_flow(new, join);
         }
         let old = self.doc.asset(crate::flowview::ENTRY).cloned();
+        if let Some(r) = if old != new { self.flow_locked() } else { self.read_only() } {
+            return Err(r);
+        }
         let mut step = Vec::with_capacity(ops.len() + 1);
         if old != new {
             step.push(Op::Flow { old, new });
@@ -341,6 +391,9 @@ impl Session {
     }
 
     fn step(&mut self, back: bool) -> bool {
+        if self.read_only().is_some() {
+            return false;
+        }
         let Some(ops) = (if back { self.undo.pop() } else { self.redo.pop() }) else { return false };
         let run: Vec<Op> = if back { ops.iter().rev().map(Op::inverse).collect() } else { ops.clone() };
         if apply_all(&mut self.doc, &run).is_err() {
@@ -380,9 +433,37 @@ impl Session {
         self.conflicts.retain(|c| c.page != usize::MAX);
     }
 
+    /// Share where versions came from with the other OneCoats on the vault ([Lineage]).
+    pub fn set_lineage(&mut self, lineage: Lineage) {
+        self.lineage = Some(lineage);
+    }
+
+    /// How many file versions are kept to merge against.
+    const KNOWN: usize = 200;
+
+    fn remember(&mut self, hash: u64, base: Base) {
+        if self.known.back().is_some_and(|(h, _)| *h == hash) {
+            return;
+        }
+        self.known.retain(|(h, _)| *h != hash);
+        self.known.push_back((hash, base));
+        if self.known.len() > Self::KNOWN {
+            self.known.pop_front();
+        }
+    }
+
+    /// The version to merge the file version [hash] against, as the lineage tells it (§5.4).
+    fn ancestor_by_lineage(&self, hash: Option<u64>) -> Option<Base> {
+        let (l, h) = (self.lineage.as_ref()?, hash?);
+        let a = l.ancestor(h, self.hash, &|x| self.known.iter().any(|(k, _)| *k == x))?;
+        self.known.iter().find(|(k, _)| *k == a).map(|(_, b)| b.clone())
+    }
+
     /// Show [doc], the file as it is: nothing here is unsaved after this.
     fn take(&mut self, doc: Doc, hash: u64, stamp: Option<Stamp>) {
         self.base = Base::of(&doc);
+        self.remember(hash, self.base.clone());
+        self.grew_from = vec![hash];
         self.doc = doc;
         (self.hash, self.stamp) = (hash, stamp);
         self.dirty = false;
@@ -428,24 +509,66 @@ impl Session {
             self.take(theirs, h, stamp);
             return Outcome::Reloaded;
         }
+        // A newer format (here or there) is not merged: the merge would lose what OneCoat does not
+        // know. Theirs is shown; unsaved edits here go to a copy next to the note (§11).
+        if self.read_only().is_some() || theirs.newer_format() {
+            if self.dirty {
+                let mine = self.doc.clone();
+                let saved = self.store.sibling("my version").and_then(|mut c| mine.to_bytes().ok().and_then(|b| c.write(&b).ok().map(|_| c.path().map(|p| p.display().to_string()))));
+                self.notices.push(match saved {
+                    Some(Some(p)) => format!("The note was changed by a newer xnotes, which OneCoat cannot merge: your version is saved as {p}"),
+                    _ => "The note was changed by a newer xnotes, which OneCoat cannot merge: your version is kept in a copy".into(),
+                });
+            }
+            self.history.record(&theirs, now_ms());
+            self.take(theirs, h, stamp);
+            self.undo.clear();
+            self.redo.clear();
+            return Outcome::Reloaded;
+        }
         // Recorded only after merging: in the history before, theirs would be its own closest
         // ancestor, and everything it changed would look unchanged.
-        let out = self.merge_in(&theirs);
+        self.came_in.insert(h);
+        self.stranded.remove(&h);
+        let out = self.merge_in(&theirs, Some(h));
         self.history.record(&theirs, now_ms());
         (self.hash, self.stamp) = (h, stamp);
         self.base = Base::of(&theirs);
+        self.remember(h, self.base.clone());
+        if self.dirty {
+            self.grew_from.push(h);
+        } else {
+            self.grew_from = vec![h];
+        }
         out
     }
 
     /// Merge [theirs] into the note (§6), with the ancestor found in the history (§5.3).
-    fn merge_in(&mut self, theirs: &Doc) -> Outcome {
-        let mut cands = vec![self.base.clone()];
-        for (_, b) in self.history.versions(history::SEARCH) {
-            if !cands.contains(&b) {
-                cands.push(b);
+    fn merge_in(&mut self, theirs: &Doc, hash: Option<u64>) -> Outcome {
+        self.merge_in_as(theirs, hash, false)
+    }
+
+    /// [merge_in]; [copy]: theirs is a conflict copy, which deletes nothing (see [Base::seen_by]).
+    fn merge_in_as(&mut self, theirs: &Doc, hash: Option<u64>, copy: bool) -> Outcome {
+        let anc = match self.ancestor_by_lineage(hash) {
+            Some(b) => b,
+            None => {
+                let mut cands = vec![self.base.clone()];
+                for (_, b) in self.history.versions(history::SEARCH) {
+                    if !cands.contains(&b) {
+                        cands.push(b);
+                    }
+                }
+                // A version that became a conflict copy never was the file the others had: it is
+                // no ancestor of theirs (what it has and theirs lacks would look removed, §5.4).
+                let kept: Vec<Base> = cands.iter().filter(|c| !self.known.iter().any(|(h, b)| b == *c && self.stranded.contains(h))).cloned().collect();
+                if !kept.is_empty() {
+                    cands = kept;
+                }
+                history::choose(&cands, theirs).map_or_else(|| self.base.clone(), |i| cands[i].clone())
             }
-        }
-        let anc = history::choose(&cands, theirs).map_or_else(|| self.base.clone(), |i| cands[i].clone());
+        };
+        let anc = if copy { anc.seen_by(theirs) } else { anc };
         let r = merge3(&anc, theirs, &self.doc);
         let was_dirty = self.dirty;
         if r.failed {
@@ -524,11 +647,19 @@ impl Session {
     }
 
     fn write(&mut self) -> Result<(), String> {
+        if let Some(r) = self.read_only() {
+            return Err(r);
+        }
         let bytes = self.doc.to_bytes()?;
         self.store.write(&bytes).map_err(|e| format!("cannot save: {e}"))?;
         self.hash = fnv(&bytes);
         self.stamp = self.store.stamp();
         self.base = Base::of(&self.doc);
+        let from = std::mem::replace(&mut self.grew_from, vec![self.hash]);
+        if let Some(l) = self.lineage.as_mut() {
+            l.record(self.hash, &from);
+        }
+        self.remember(self.hash, self.base.clone());
         self.history.record_base(self.base.clone(), now_ms());
         self.dirty = false;
         self.seen = None;
@@ -601,19 +732,46 @@ impl Session {
     /// Merge another version of this note in ([bytes]: a conflict copy, §7), as if the file had
     /// changed to it. The note is saved at the next [save].
     pub fn merge_version(&mut self, bytes: &[u8]) -> Outcome {
+        self.merge_version_as(bytes, false)
+    }
+
+    fn merge_version_as(&mut self, bytes: &[u8], copy: bool) -> Outcome {
         let theirs = match Doc::from_bytes(bytes) {
             Ok(d) => d,
             Err(e) => return Outcome::Busy(e),
         };
-        let out = self.merge_in(&theirs);
+        let h = fnv(bytes);
+        let out = self.merge_in_as(&theirs, Some(h), copy);
+        self.remember(h, Base::of(&theirs));
+        self.grew_from.push(h);
         // Unsaved exactly when the note now differs from the file (which did not change).
         self.dirty = !(close(&self.base.manifest, &self.doc.manifest) && self.doc.entries.iter().all(|e| self.base.entries.get(&e.name) == Some(&fnv(&e.data)) || !self.doc.manifest.to_string().contains(&e.name)));
+        out
+    }
+
+    /// Merge one conflict copy in (§7), from its bytes, and keep it in the history. Edits not yet
+    /// saved stay unsaved.
+    pub fn merge_copy(&mut self, bytes: &[u8]) -> Outcome {
+        let was_dirty = self.dirty;
+        let h = fnv(bytes);
+        let mut run = vec![h];
+        if let Some(l) = &self.lineage {
+            run.extend(l.local_run(h));
+        }
+        // The very same bytes may also have come in as the file (two devices merged alike).
+        self.stranded.extend(run.into_iter().filter(|v| !self.came_in.contains(v)));
+        let out = self.merge_version_as(bytes, true);
+        self.dirty |= was_dirty;
+        self.history.stash(bytes, "conflict-copy", now_ms());
         out
     }
 
     /// Merge the conflict copies next to the note's file in (§7), each then moved into the
     /// history. Returns the names merged.
     pub fn merge_copies(&mut self) -> Vec<String> {
+        if self.read_only().is_some() {
+            return vec![];
+        }
         let Some(path) = self.store.path().map(std::path::Path::to_path_buf) else { return vec![] };
         let mut merged = vec![];
         for copy in copies::copies_of(&path) {
@@ -621,10 +779,7 @@ impl Session {
             if Doc::from_bytes(&bytes).is_err() {
                 continue; // not a note (yet): left alone
             }
-            let was_dirty = self.dirty;
-            self.merge_version(&bytes);
-            self.dirty |= was_dirty;
-            self.history.stash(&bytes, "conflict-copy", now_ms());
+            self.merge_copy(&bytes);
             if self.history.dir().is_some() {
                 let _ = std::fs::remove_file(&copy);
             }

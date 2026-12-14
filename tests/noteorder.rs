@@ -444,3 +444,55 @@ fn the_sort_is_kept_in_the_note_order_file_and_follows_renames() {
     assert_eq!(r.sort_of("H/Sub", Features::ALL), Sort::Created);
     assert_eq!(r.sort_of("F", Features::ALL), Sort::Custom);
 }
+
+/// Two devices of one synced vault: each changes another folder, then saves. Neither loses the
+/// other's change (a folder changed here goes as here; one left alone takes what the file has).
+#[test]
+fn a_save_keeps_what_another_device_changed_in_another_folder() {
+    let dir = Tmp::new();
+    let n = abc();
+    let base = DisplayOrder::load(dir.path());
+    let (mut here, mut there) = (base.clone(), base.clone());
+    there.drag("G", &n, Features::ALL, 3, 0, NOW);
+    let there = there.save_over(&base, dir.path()).unwrap();
+    here.drag("F", &n, Features::ALL, 1, 0, NOW);
+    let saved = here.save_over(&base, dir.path()).unwrap();
+    let on_disk = DisplayOrder::load(dir.path());
+    assert_eq!(saved, on_disk);
+    assert_eq!(on_disk.arrange("F", &n, Features::ALL).iter().map(|s| s.note).collect::<Vec<_>>(), [1, 0, 2, 3], "here's drag");
+    assert_eq!(on_disk.arrange("G", &n, Features::ALL), there.arrange("G", &n, Features::ALL), "there's drag kept");
+    assert_eq!(on_disk.arrange("G", &n, Features::ALL).iter().map(|s| s.note).collect::<Vec<_>>(), [3, 0, 1, 2]);
+}
+
+/// A folder changed on both: the device saving last keeps its own order for it.
+#[test]
+fn a_folder_changed_on_both_devices_goes_as_the_last_save() {
+    let dir = Tmp::new();
+    let n = abc();
+    let base = DisplayOrder::load(dir.path());
+    let (mut here, mut there) = (base.clone(), base.clone());
+    there.drag("F", &n, Features::ALL, 3, 0, NOW);
+    there.save_over(&base, dir.path()).unwrap();
+    here.drag("F", &n, Features::ALL, 1, 0, NOW);
+    here.save_over(&base, dir.path()).unwrap();
+    assert_eq!(DisplayOrder::load(dir.path()).arrange("F", &n, Features::ALL).iter().map(|s| s.note).collect::<Vec<_>>(), [1, 0, 2, 3]);
+}
+
+/// A folder of its own under the system's temporary folder, removed when dropped.
+struct Tmp(PathBuf);
+impl Tmp {
+    fn new() -> Tmp {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let d = std::env::temp_dir().join(format!("onecoat-two-devices-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        std::fs::create_dir_all(&d).unwrap();
+        Tmp(d)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

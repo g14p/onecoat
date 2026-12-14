@@ -72,7 +72,16 @@ pub fn choose(cands: &[Base], theirs: &Doc) -> Option<usize> {
     }
     let min = *d.iter().min()?;
     let slack = (min / 20).max(1);
-    (0..d.len()).rev().find(|&i| d[i] <= min + slack)
+    let old = (0..d.len()).rev().find(|&i| d[i] <= min + slack)?;
+    // The bias is for the items. Versions with the very same pages differ only in the note's own
+    // fields (bookmarks, …): there the one whose fields theirs has wins (INTENTIONS 163).
+    let rest = |m: &serde_json::Value| m.as_object().map(|o| o.iter().filter(|(k, _)| k.as_str() != "pages" && k.as_str() != "writer").map(|(k, v)| (k.clone(), v.clone())).collect::<serde_json::Map<_, _>>());
+    let theirs_rest = rest(&theirs.manifest);
+    if rest(&cands[old].manifest) == theirs_rest {
+        return Some(old);
+    }
+    let same = (0..cands.len()).find(|&i| cands[i].manifest.get("pages") == cands[old].manifest.get("pages") && rest(&cands[i].manifest) == theirs_rest);
+    Some(same.unwrap_or(old))
 }
 
 pub struct History {

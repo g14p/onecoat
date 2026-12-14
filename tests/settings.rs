@@ -464,3 +464,25 @@ fn the_stroke_text_overlap_handler_settings_are_kept_and_clamped() {
     assert_eq!(Settings::from_json(&json!({"drawing_clearance_mm": -9})).drawing_clearance_mm, -2.0);
     assert_eq!(Settings::from_json(&json!({"drawing_clearance_mm": "far"})).drawing_clearance_mm, 2.0);
 }
+
+#[test]
+fn this_device_gets_a_random_name_once_and_keeps_it() {
+    // The lineage file's name in the vault (md/sync_concept.md §5.4): random, never the user's
+    // name or address, and the same on every run.
+    let mut s = Settings::default();
+    assert!(s.device.is_empty());
+    assert!(s.name_device(), "a name is made");
+    let name = s.device.clone();
+    assert_eq!(name.len(), 16);
+    assert!(name.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(!s.name_device(), "and kept");
+    let back = Settings::from_json(&s.to_json());
+    assert_eq!(back.device, name);
+    let mut other = Settings::default();
+    other.name_device();
+    assert_ne!(other.device, name);
+    // A hand-edited name that would leave the lineage folder is replaced.
+    let mut bad = Settings::from_json(&json!({"device": "../x"}));
+    assert!(bad.name_device());
+    assert_ne!(bad.device, "../x");
+}

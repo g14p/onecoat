@@ -39,7 +39,8 @@ fn the_file_holds_nothing_but_counts_and_dates() {
     let top: Vec<&String> = v.as_object().unwrap().keys().collect();
     assert_eq!(top, ["counting since", "events"]);
     for (_, e) in v["events"].as_object().unwrap() {
-        let keys: Vec<&String> = e.as_object().unwrap().keys().collect();
+        let mut keys: Vec<&String> = e.as_object().unwrap().keys().collect();
+        keys.sort();
         assert_eq!(keys, ["by shortcut", "last usage", "usages since start"]);
         let day = e["last usage"].as_str().unwrap();
         assert!(day.len() == 10 && parse_day(day).is_some(), "a date, no time of day: {day}");

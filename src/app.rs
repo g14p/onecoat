@@ -323,6 +323,8 @@ pub struct App {
     picks: crate::notepick::Picks,
     /// The notes list's own order and subnotes, `.onecoat/note-display-order.json` (INTENTIONS 66).
     display: crate::noteorder::DisplayOrder,
+    /// [display] as last loaded or saved: what another device's changes are told apart from.
+    display_base: crate::noteorder::DisplayOrder,
     /// The notes-list row being dragged (an index into all rows, folded ones too).
     note_drag: Option<usize>,
     /// The folder list has the keyboard (INTENTIONS 85).
@@ -769,6 +771,7 @@ impl App {
             selected: None,
             picks: Default::default(),
             display: if o.chosen { crate::noteorder::DisplayOrder::load(&o.root) } else { Default::default() },
+            display_base: if o.chosen { crate::noteorder::DisplayOrder::load(&o.root) } else { Default::default() },
             note_drag: None,
             folder_focus: false,
             key_seq: Default::default(),
@@ -988,6 +991,7 @@ impl App {
         self.root = dir.clone();
         self.lib = scan(&dir);
         self.display = crate::noteorder::DisplayOrder::load(&dir);
+        self.display_base = self.display.clone();
         self.open = None;
         self.selected = None;
         self.status.clear();
@@ -1211,13 +1215,20 @@ impl App {
     fn install_prepared(&mut self, path: &Path, opened: Result<Session, String>, ready: Option<Box<dyn std::any::Any + Send>>) {
         match opened {
             Ok(mut session) => {
+                // Which version grew from which, kept in the vault for every device (§5.4).
+                if self.settings.name_device() {
+                    self.save_settings();
+                }
+                session.set_lineage(crate::sync::Lineage::in_vault(&self.root, &self.settings.device));
                 // Conflict copies a sync client left next to the note are merged in (§7).
                 let merged = if session.mode() == SyncMode::Smart { session.merge_copies() } else { vec![] };
                 self.ink_gen += 1;
                 // What the thread made is of the note before conflict copies were merged in.
                 let ready = if merged.is_empty() { ready } else { None };
+                // A note OneCoat must not change says so when it opens (§11).
+                let locked = session.read_only().or_else(|| session.flow_locked());
                 self.open = Some(Shown::prepared(path, session, self.ink_gen, ready));
-                self.status.clear();
+                self.status = locked.unwrap_or_default();
                 self.retry_at = None;
                 self.sel = None;
                 if !merged.is_empty() {
@@ -1255,6 +1266,7 @@ impl App {
         }
         // Another computer's order arrives with the vault.
         self.display = crate::noteorder::DisplayOrder::load(&self.root);
+        self.display_base = self.display.clone();
         // Kept current even while the magnifier is closed (only changed notes are read again).
         self.finder.update(&self.root);
         self.refreshed = clock();
@@ -2565,8 +2577,12 @@ impl App {
     }
 
     fn save_display(&mut self) {
-        if let Err(e) = self.display.save(&self.root) {
-            self.status = format!("Cannot keep the order of the notes: {e}");
+        match self.display.save_over(&self.display_base, &self.root) {
+            Ok(saved) => {
+                self.display = saved;
+                self.display_base = self.display.clone();
+            }
+            Err(e) => self.status = format!("Cannot keep the order of the notes: {e}"),
         }
     }
 

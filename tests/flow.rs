@@ -16,12 +16,20 @@ fn para(runs: Vec<Run>) -> Paragraph {
     Paragraph { runs, ..Default::default() }
 }
 
+/// Written, and checked that everything written is known (else a note OneCoat wrote would lock
+/// its own flow, [foreign]).
+fn written(flow: &TextFlow) -> Vec<u8> {
+    let b = write(flow);
+    assert!(foreign(&b).is_empty(), "OneCoat wrote elements it does not know: {:?}", foreign(&b));
+    b
+}
+
 fn round_trip(flow: &TextFlow) -> TextFlow {
-    read(&write(flow))
+    read(&written(flow))
 }
 
 fn xml(flow: &TextFlow) -> String {
-    String::from_utf8(write(flow)).unwrap()
+    String::from_utf8(written(flow)).unwrap()
 }
 
 const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xnotes=\"urn:xnotes:flow:1.0\" office:version=\"1.2\" xnotes:margin-left-mm=\"20.0\" xnotes:margin-top-mm=\"20.0\" xnotes:margin-right-mm=\"20.0\" xnotes:margin-bottom-mm=\"20.0\" xnotes:default-face=\"sans\" xnotes:default-size-pt=\"12.0\">\n";
@@ -129,6 +137,7 @@ fn malformed_and_foreign_content_is_forgiven() {
     assert_eq!(flow.margins.left_mm, 7.0);
     assert_eq!(flow.paragraphs.len(), 1);
     assert_eq!(flow.paragraphs[0].plain_text(), "hi there & <more> ä✓'");
+    assert_eq!(foreign(exotic.as_bytes()), vec!["mystery".to_string(), "inline".to_string()], "so it is read, never rewritten");
 }
 
 #[test]
@@ -140,7 +149,7 @@ fn the_empty_flow_of_a_real_bundle_reads_as_empty() {
     std::io::Read::read_to_end(&mut z.by_name(ENTRY_NAME).unwrap(), &mut bytes).unwrap();
     let flow = read(&bytes);
     assert!(flow.is_empty());
-    assert_eq!(flow.margins, Margins::default());
+    assert!(foreign(&bytes).is_empty(), "the phone's own flow is editable");
 }
 
 #[test]
@@ -339,6 +348,6 @@ fn written_files_read_back_and_write_the_same_bytes_again() {
     flow.paragraphs.push(cell("x", 0, true));
     flow.paragraphs.push(cell("y", 0, true));
     flow.paragraphs.push(Paragraph { runs: vec![plain("1")], list: ListKind::Ordered, list_start: Some(3), ..Default::default() });
-    let once = write(&read(&write(&flow)));
+    let once = written(&read(&written(&flow)));
     assert_eq!(write(&read(&once)), once);
 }

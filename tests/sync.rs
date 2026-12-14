@@ -118,8 +118,9 @@ fn an_item_changed_on_both_sides_is_kept_twice_until_the_user_settles_it() {
     assert_eq!(s.check(), Outcome::Merged(1));
     let c = s.conflicts()[0].clone();
     assert_eq!((c.page, c.mine["config"]["rgba"].clone(), c.theirs["config"]["rgba"].clone()), (0, json!(RED), json!(BLUE)));
-    // Both are on the page, theirs just above mine (drawn after it, §6.3).
-    assert_eq!(colors(s.doc(), 0), vec![json!(BLACK), json!(RED), json!(BLUE), json!(BLACK)]);
+    // Both are on the page, side by side, in one order every device picks alike (§6.3, INTENTIONS 163).
+    let c = colors(s.doc(), 0);
+    assert!(c == vec![json!(BLACK), json!(RED), json!(BLUE), json!(BLACK)] || c == vec![json!(BLACK), json!(BLUE), json!(RED), json!(BLACK)], "{c:?}");
     // Editing goes on meanwhile.
     add(&mut s, 1, stroke(10.0, 10.0, BLACK));
     // Keeping mine removes theirs; it is an edit like any other, so it can be undone.
@@ -144,7 +145,11 @@ fn settling_with_theirs_or_both() {
         assert_eq!(s.check(), Outcome::Merged(1));
         s.settle(0, choice).unwrap();
         assert!(s.conflicts().is_empty());
-        assert_eq!(colors(s.doc(), 0), expect, "{choice:?}");
+        let mut got = colors(s.doc(), 0);
+        if choice == Choice::Both && got[1] == json!(BLUE) {
+            got.swap(1, 2); // both kept, in the order every device picks alike (INTENTIONS 163)
+        }
+        assert_eq!(got, expect, "{choice:?}");
     }
     let (mut s, _) = session();
     assert!(s.settle(3, Choice::Mine).is_err());
@@ -320,6 +325,24 @@ fn a_version_merged_in_by_hand_counts_as_unsaved_only_if_it_changes_something() 
     assert!(s.dirty());
     assert_eq!(s.doc().items(1).len(), 2);
     assert!(matches!(s.merge_version(b"not a zip"), Outcome::Busy(_)));
+}
+
+#[test]
+fn a_conflict_copy_older_than_the_note_deletes_nothing_it_never_saw() {
+    // A conflict copy can come from a version this device never had: say note + X, while the
+    // file went note + Y before this device opened it. Merged against note + Y, Y would look
+    // erased by the copy; a copy only brings what it adds or changes (INTENTIONS 163).
+    let mut opened = note();
+    opened.items_mut(1).unwrap().push(stroke(300.0, 600.0, RED));
+    let store = MemoryStore::new(opened.to_bytes().unwrap());
+    let mut s = Session::open_with(Box::new(store.clone()), History::memory(), Mode::Smart).unwrap();
+    let mut copy = note();
+    copy.items_mut(1).unwrap().push(stroke(300.0, 900.0, BLUE));
+    copy.items_mut(1).unwrap()[0] = recolor(&copy.items(1)[0], BLUE);
+    s.merge_copy(&copy.to_bytes().unwrap());
+    let d = s.doc();
+    assert_eq!(d.items(1).len(), 3, "Y stays, X comes: {:?}", colors(d, 1));
+    assert_eq!(colors(d, 1)[0], json!(BLUE), "what the copy changed is taken");
 }
 
 fn tempdir(name: &str) -> std::path::PathBuf {

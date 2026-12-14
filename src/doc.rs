@@ -17,6 +17,10 @@ use zip::CompressionMethod;
 
 pub const MANIFEST: &str = "manifest.json";
 
+/// The newest format version (the manifest's "version") OneCoat knows. A note of a newer one is
+/// shown but never written (md/sync_concept.md §11).
+pub const FORMAT_VERSION: u64 = 1;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub name: String,
@@ -57,8 +61,12 @@ impl Doc {
             Some("xnote") => {}
             // An infinite canvas is edited as one page holding its items (see [Doc::is_canvas]).
             Some("xcanvas") => {
-                let items = manifest.as_object_mut().and_then(|m| m.remove("items")).filter(Value::is_array).unwrap_or_else(|| json!([]));
-                manifest["pages"] = json!([{ "items": items }]);
+                // "pages" takes the place of "items", so the canvas is written back in its order.
+                if let Some(m) = manifest.as_object_mut() {
+                    let at = m.keys().position(|k| k == "items").unwrap_or(m.len());
+                    let items = m.shift_remove("items").filter(Value::is_array).unwrap_or_else(|| json!([]));
+                    m.shift_insert(at.min(m.len()), "pages".into(), json!([{ "items": items }]));
+                }
             }
             _ => return Err(not_note("format is neither \"xnote\" nor \"xcanvas\"")),
         }
@@ -96,6 +104,11 @@ impl Doc {
 
     /// An `.xcanvas`: one page here (so editing, undo and sync treat it like a note), written back
     /// as the canvas's own flat item list.
+    /// Made by a newer xnotes than OneCoat knows (its "version" is above [FORMAT_VERSION]).
+    pub fn newer_format(&self) -> bool {
+        self.manifest.get("version").and_then(Value::as_u64).is_some_and(|v| v > FORMAT_VERSION)
+    }
+
     pub fn is_canvas(&self) -> bool {
         self.manifest.get("format").and_then(Value::as_str) == Some("xcanvas")
     }
@@ -106,8 +119,11 @@ impl Doc {
             return std::borrow::Cow::Borrowed(&self.manifest);
         }
         let mut m = self.manifest.clone();
-        let items = m.as_object_mut().and_then(|o| o.remove("pages")).and_then(|p| p.get(0).and_then(|p| p.get("items")).cloned()).unwrap_or_else(|| json!([]));
-        m["items"] = items;
+        if let Some(o) = m.as_object_mut() {
+            let at = o.keys().position(|k| k == "pages").unwrap_or(o.len());
+            let items = o.shift_remove("pages").and_then(|p| p.get(0).and_then(|p| p.get("items")).cloned()).unwrap_or_else(|| json!([]));
+            o.shift_insert(at.min(o.len()), "items".into(), items);
+        }
         std::borrow::Cow::Owned(m)
     }
 
@@ -161,6 +177,16 @@ impl Doc {
         }
     }
 
+    /// A name for the picture [data] taken from its bytes, so every device that renames it picks
+    /// the same one (a merge on two devices must give one note, INTENTIONS 163).
+    pub fn content_asset_name(&self, ext: &str, data: &[u8]) -> String {
+        let h = crate::sync::merge::fnv(data);
+        (0u64..)
+            .map(|n| format!("assets/image-{:016x}.{ext}", h.wrapping_add(n)))
+            .find(|name| self.asset(name).is_none_or(|b| b.as_slice() == data))
+            .unwrap()
+    }
+
     /// Store [data] under a fresh image asset name; returns the name.
     pub fn add_asset(&mut self, ext: &str, data: Vec<u8>) -> String {
         let name = self.fresh_asset_name(ext);
@@ -188,7 +214,8 @@ impl Doc {
     }
 }
 
-fn random() -> u64 {
+/// A random number (not for secrets).
+pub fn random() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();

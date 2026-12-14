@@ -56,6 +56,13 @@ fn m3(a: &Doc, t: &Doc, m: &Doc) -> onecoat_viewer::sync::merge::Merge {
     merge3(&Base::of(a), t, m)
 }
 
+/// Merged on both devices: the same note either way (INTENTIONS 163).
+fn both_ways(a: &Doc, t: &Doc, m: &Doc) -> onecoat_viewer::sync::merge::Merge {
+    let (r, back) = (m3(a, t, m), m3(a, m, t));
+    assert_eq!(r.doc.manifest, back.doc.manifest, "the same on both devices");
+    r
+}
+
 #[test]
 fn nothing_changed_on_either_side_is_mine_unchanged() {
     let a = base();
@@ -121,13 +128,14 @@ fn moved_differently_on_both_sides_keeps_both_as_a_conflict() {
     let theirs = translated(&a.items(0)[1], 0.0, 150.0);
     let m = edit(&a, |d| d.items_mut(0).unwrap()[1] = mine.clone());
     let t = edit(&a, |d| d.items_mut(0).unwrap()[1] = theirs.clone());
-    let r = m3(&a, &t, &m);
+    let r = both_ways(&a, &t, &m);
     let its = items(&r.doc, 0);
     assert_eq!(its.len(), 5);
-    assert_eq!((&its[1], &its[2]), (&mine, &theirs), "both, theirs just above mine");
+    let pair = (&its[1], &its[2]);
+    assert!(pair == (&mine, &theirs) || pair == (&theirs, &mine), "both, one just above the other");
     assert_eq!(r.conflicts.len(), 1);
     let c = &r.conflicts[0];
-    assert_eq!((c.page, &c.mine, &c.theirs, &c.base), (0, &mine, &theirs, &a.items(0)[1]));
+    assert_eq!((c.page, &c.mine, &c.theirs, &c.base), (0, &mine, &theirs, &a.items(0)[1]), "the sides as seen here");
 }
 
 #[test]
@@ -279,15 +287,16 @@ fn a_page_deleted_there_goes_unless_i_drew_on_it() {
 }
 
 #[test]
-fn pages_inserted_at_the_same_place_on_both_sides_are_both_kept_mine_first() {
+fn pages_inserted_at_the_same_place_on_both_sides_are_both_kept_in_one_order() {
     let a = base();
     let pm = page(vec![text(1.0, 1.0, "mine")]);
     let pt = page(vec![text(1.0, 1.0, "theirs")]);
     let m = edit(&a, |d| d.manifest["pages"].as_array_mut().unwrap().insert(1, pm.clone()));
     let t = edit(&a, |d| d.manifest["pages"].as_array_mut().unwrap().insert(1, pt.clone()));
-    let r = m3(&a, &t, &m);
+    let r = both_ways(&a, &t, &m);
     assert_eq!(r.doc.page_count(), 4);
-    assert_eq!((&r.doc.pages()[1], &r.doc.pages()[2]), (&pm, &pt));
+    let pair = (&r.doc.pages()[1], &r.doc.pages()[2]);
+    assert!(pair == (&pm, &pt) || pair == (&pt, &pm));
 }
 
 #[test]
@@ -322,7 +331,7 @@ fn note_fields_merge_per_field_and_bookmarks_follow_their_pages() {
 }
 
 #[test]
-fn an_asset_name_used_for_two_different_pictures_is_renamed_on_their_side() {
+fn an_asset_name_used_for_two_different_pictures_is_renamed_on_one_side() {
     let a = base();
     let img = |r: f64| json!({"kind": "image", "asset": "assets/image-1.png", "rect": [r, r, 100, 100], "src_w": 10, "src_h": 10});
     let with = |d: &Doc, bytes: &[u8], r: f64| {
@@ -333,12 +342,14 @@ fn an_asset_name_used_for_two_different_pictures_is_renamed_on_their_side() {
     };
     let m = with(&a, b"mine", 10.0);
     let t = with(&a, b"theirs", 500.0);
-    let r = m3(&a, &t, &m);
+    let r = both_ways(&a, &t, &m);
     let imgs: Vec<&Value> = items(&r.doc, 0).iter().filter(|v| v["kind"] == "image").collect();
     assert_eq!(imgs.len(), 2);
-    let theirs_name = imgs.iter().find(|v| v["rect"][0] == 500.0).unwrap()["asset"].as_str().unwrap().to_string();
-    assert_ne!(theirs_name, "assets/image-1.png");
-    assert_eq!(r.doc.asset("assets/image-1.png").unwrap().as_slice(), b"mine");
+    let name = |x: f64| imgs.iter().find(|v| v["rect"][0] == x).unwrap()["asset"].as_str().unwrap().to_string();
+    let (mine_name, theirs_name) = (name(10.0), name(500.0));
+    assert_ne!(mine_name, theirs_name);
+    assert!(mine_name == "assets/image-1.png" || theirs_name == "assets/image-1.png", "one keeps the name");
+    assert_eq!(r.doc.asset(&mine_name).unwrap().as_slice(), b"mine");
     assert_eq!(r.doc.asset(&theirs_name).unwrap().as_slice(), b"theirs");
     // The same picture on both sides is simply one asset.
     let t = with(&a, b"mine", 500.0);
@@ -347,7 +358,7 @@ fn an_asset_name_used_for_two_different_pictures_is_renamed_on_their_side() {
 }
 
 #[test]
-fn glue_ids_and_group_numbers_picked_on_both_sides_are_renumbered_on_theirs() {
+fn glue_ids_and_group_numbers_picked_on_both_sides_are_renumbered_on_one() {
     let a = base();
     let glued = |x: f64, label: &str| {
         let mut t = text(x, 900.0, label);
@@ -358,14 +369,16 @@ fn glue_ids_and_group_numbers_picked_on_both_sides_are_renumbered_on_theirs() {
     };
     let m = edit(&a, |d| d.items_mut(0).unwrap().extend(glued(100.0, "mine")));
     let t = edit(&a, |d| d.items_mut(0).unwrap().extend(glued(600.0, "theirs")));
-    let r = m3(&a, &t, &m);
+    let r = both_ways(&a, &t, &m);
     let its = items(&r.doc, 0);
     let theirs_box = its.iter().find(|v| v["text"] == "theirs").unwrap();
     let mine_box = its.iter().find(|v| v["text"] == "mine").unwrap();
-    assert_eq!(mine_box["id"], 1);
-    assert_ne!(theirs_box["id"], 1);
-    let theirs_conn = its.iter().find(|v| v["kind"] == "shape" && v["points"][0][0].as_f64() == Some(600.0)).unwrap();
-    assert_eq!(theirs_conn["connector"]["to"]["item"], theirs_box["id"], "their connector follows its box");
+    assert_ne!(mine_box["id"], theirs_box["id"]);
+    assert!(mine_box["id"] == 1 || theirs_box["id"] == 1, "one keeps its id");
+    for (x, b) in [(100.0, mine_box), (600.0, theirs_box)] {
+        let conn = its.iter().find(|v| v["kind"] == "shape" && v["points"][0][0].as_f64() == Some(x)).unwrap();
+        assert_eq!(conn["connector"]["to"]["item"], b["id"], "each connector follows its box");
+    }
 
     let grouped = |x: f64| {
         let mut s = stroke(x, 1200.0, BLACK);
@@ -374,10 +387,10 @@ fn glue_ids_and_group_numbers_picked_on_both_sides_are_renumbered_on_theirs() {
     };
     let m = edit(&a, |d| d.items_mut(0).unwrap().extend([grouped(150.0), grouped(250.0)]));
     let t = edit(&a, |d| d.items_mut(0).unwrap().extend([grouped(700.0), grouped(800.0)]));
-    let r = m3(&a, &t, &m);
+    let r = both_ways(&a, &t, &m);
     let g = |x: i64| items(&r.doc, 0).iter().find(|v| v["samples"][0][0].as_f64() == Some(x as f64)).unwrap()["group"].clone();
     assert_eq!(g(150), g(250));
-    assert_eq!(g(150), json!(7), "mine keep their number");
+    assert!(g(150) == json!(7) || g(700) == json!(7), "one side keeps its number");
     assert_eq!(g(700), g(800));
     assert_ne!(g(150), g(700), "two new groups stay two groups");
 }
