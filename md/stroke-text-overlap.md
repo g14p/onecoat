@@ -41,9 +41,10 @@ All lengths are content pixels: 150 per inch, so 5.9 px per mm. A typed line is 
    - has its middle on a line that has words, and
    - has at least 60 % of its width over that line's words.
 
-   Two text marks on **different** lines are not joined by "near", so highlights on consecutive
-   lines stay separate drawings. They can still end up in one drawing through other ink that is
-   near both.
+   A text mark is joined by "near" only to text marks on the **same** line, never to other
+   ink (INTENTIONS 173). So highlights on consecutive lines stay separate drawings, and a
+   strikethrough or a circle round a word inside a bigger sketch round the text stays with its
+   words when Enter moves the text out of the sketch.
 5. **The drawing's box** is the rectangle round all of its ink.
 6. **The keep-out zone** is the drawing's box grown by the *clearance* on every side.
    - The clearance is set in Settings → Typing → "Space kept between drawings and text": 2 mm by

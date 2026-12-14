@@ -243,7 +243,9 @@ pub fn drawings(lines: &[Line], ink: &Ink) -> Vec<Drawing> {
                 if boxes[b][0] >= right {
                     break;
                 }
-                let apart = matches!((text_mark[a], text_mark[b]), (Some(la), Some(lb)) if la != lb);
+                // A mark on a line of text belongs to that line: it joins only marks on the same
+                // line, never other ink, so it follows its words (INTENTIONS 173).
+                let apart = text_mark[a] != text_mark[b];
                 if !apart && overlaps(boxes[a], boxes[b]) {
                     let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
                     parent[ra.max(rb)] = ra.min(rb);

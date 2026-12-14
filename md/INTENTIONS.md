@@ -3256,3 +3256,18 @@ The owner's words: "please merge every release into the main branch".
   if they make sense and may polish them if they are unpolished. It never just deletes them or
   force-pushes over them unless he says so; it merges `origin/develop`, resolves conflicts, adapts
   where needed, and tells him what it kept and what it changed.
+
+## 173. A mark on text belongs to its line, even inside a sketch round it (Dec 14)
+
+- **Seen**: his majesty typed text in the middle of a page, struck it through, circled a word and
+  drew a big scribble round it. Enter before the text, then Backspace, moved the text away from
+  its strikethrough and circle: the ink stayed, the text moved.
+- **Why**: the strikethrough and the circle were "near" the scribble (boxes, not outlines), so all
+  three were one drawing. Enter moved the lines inside it differently, so the drawing stayed whole
+  (162) and the marks were left behind.
+- **Decision**: ink drawn on text on purpose follows the text. A text mark (spec rule 4) joins only
+  text marks on the same line, never other ink. This narrows 162's "a drawing is never torn
+  apart": a sketch round text may now part from the marks drawn on the words inside it.
+- **Open**: when Backspace brings text back into a sketch it left, keep-distance ("a clear drawing stays
+  clear", 162) pushes the sketch up ahead of the text; after N Enters and N
+  Backspaces it ends N lines higher. Asked his majesty whether text may re-enter a drawing it left.
