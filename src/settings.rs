@@ -849,6 +849,9 @@ pub struct Settings {
     pub drawing_clearance_mm: f32,
     /// Debug mode only: frame the detected drawings and their keep-out zones on the page.
     pub show_drawings: bool,
+    /// Debug mode only: link each text mark to the character it follows, and frame the ink the
+    /// text may come back into (INTENTIONS 174).
+    pub show_parents: bool,
     /// Enter on a full page eats blank lines below the caret before text overflows (INTENTIONS 123).
     pub smart_overflow: bool,
     /// On a touchpad, a tap then a move draws, no button held (INTENTIONS 102). Off by default.
@@ -908,6 +911,7 @@ impl Default for Settings {
             ink_follows_text: true,
             drawing_clearance_mm: 2.0,
             show_drawings: false,
+            show_parents: false,
             smart_overflow: true,
             tap_drag_draw: false,
             tap_arm_ms: crate::tapdraw::ARM_MS,
@@ -1013,6 +1017,7 @@ impl Settings {
             "ink_follows_text": self.ink_follows_text,
             "drawing_clearance_mm": self.drawing_clearance_mm,
             "show_drawings": self.show_drawings,
+            "show_parents": self.show_parents,
             "smart_overflow": self.smart_overflow,
             "tap_drag_draw": self.tap_drag_draw,
             "tap_arm_ms": self.tap_arm_ms,
@@ -1054,6 +1059,9 @@ impl Settings {
         }
         if let Some(b) = v.get("show_drawings").and_then(Value::as_bool) {
             s.show_drawings = b;
+        }
+        if let Some(b) = v.get("show_parents").and_then(Value::as_bool) {
+            s.show_parents = b;
         }
         if let Some(b) = v.get("smart_overflow").and_then(Value::as_bool) {
             s.smart_overflow = b;
