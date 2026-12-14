@@ -13,18 +13,10 @@ by shardulv.
   is stored in the format of another open source app (xnotes Android).
 - **The feeling of full control and freedom on a desktop client.** There will be no OneCoat android app: xnotes already is one.
   this is also reached by mimicking OneNote's UI
-- **Keyboard driven workflow as an option but not a must**
+- **Keyboard driven workflow as an option but not a must** -> (see profiles!)
 - **Adding cloud syncing and change merging to the xnote experience** Other kinds of cloud folders should work as well.
 
 
-## Look and profiles
-
-OneCoat tries to look like OneNote. It has three user profiles:
-
-- **Rentner**: for people who avoid computers;
-- **Winlover**: for people used to Windows software;
-- **Developer**: somewhat vim-like behaviour through a [shortcut tree](md/shortcut_tree.md).
-  The tree is not perfectly organized yet.
 
 ## Status
 
