@@ -841,6 +841,11 @@ pub struct Settings {
     pub touchpad_zoom: bool,
     /// Strokes on a line of typed text move with it when an edit here moves it (INTENTIONS 122).
     pub ink_follows_text: bool,
+    /// The stroke-text overlap handler's clearance: how far drawings keep from the text, in mm
+    /// (negative: they may come that far into it). md/stroke-text-overlap.md.
+    pub drawing_clearance_mm: f32,
+    /// Debug mode only: frame the detected drawings and their keep-out zones on the page.
+    pub show_drawings: bool,
     /// Enter on a full page eats blank lines below the caret before text overflows (INTENTIONS 123).
     pub smart_overflow: bool,
     /// On a touchpad, a tap then a move draws, no button held (INTENTIONS 102). Off by default.
@@ -897,6 +902,8 @@ impl Default for Settings {
             debug: false,
             touchpad_zoom: false,
             ink_follows_text: true,
+            drawing_clearance_mm: 2.0,
+            show_drawings: false,
             smart_overflow: true,
             tap_drag_draw: false,
             tap_arm_ms: crate::tapdraw::ARM_MS,
@@ -923,6 +930,8 @@ impl Default for Settings {
 }
 
 /// The scroll speed's range (owner: "currently maximum is 4x please make it 10").
+/// The range of [Settings::drawing_clearance_mm].
+pub const CLEARANCE_RANGE: std::ops::RangeInclusive<f32> = -2.0..=10.0;
 pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=10.0;
 /// The range of both tap-draw delays (ms).
 pub const TAP_DELAY_RANGE: std::ops::RangeInclusive<f64> = 100.0..=3000.0;
@@ -997,6 +1006,8 @@ impl Settings {
             "notes_width": self.notes_width,
             "touchpad_zoom": self.touchpad_zoom,
             "ink_follows_text": self.ink_follows_text,
+            "drawing_clearance_mm": self.drawing_clearance_mm,
+            "show_drawings": self.show_drawings,
             "smart_overflow": self.smart_overflow,
             "tap_drag_draw": self.tap_drag_draw,
             "tap_arm_ms": self.tap_arm_ms,
@@ -1032,6 +1043,9 @@ impl Settings {
         }
         if let Some(b) = v.get("ink_follows_text").and_then(Value::as_bool) {
             s.ink_follows_text = b;
+        }
+        if let Some(b) = v.get("show_drawings").and_then(Value::as_bool) {
+            s.show_drawings = b;
         }
         if let Some(b) = v.get("smart_overflow").and_then(Value::as_bool) {
             s.smart_overflow = b;
@@ -1084,6 +1098,9 @@ impl Settings {
         }
         if let Some(x) = f("tap_pause_ms") {
             s.tap_pause_ms = x.clamp(*TAP_DELAY_RANGE.start(), *TAP_DELAY_RANGE.end());
+        }
+        if let Some(x) = f("drawing_clearance_mm") {
+            s.drawing_clearance_mm = (x as f32).clamp(*CLEARANCE_RANGE.start(), *CLEARANCE_RANGE.end());
         }
         if let Some(x) = f("scroll_speed") {
             s.scroll_speed = (x as f32).clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());

@@ -59,6 +59,7 @@ impl App {
             Item::NewNoteKind => self.settings.new_note.label(self.de()).to_string(),
             Item::NotesWidth => format!("{:.1} in", self.settings.notes_width / 96.0),
             Item::ScrollSpeed => format!("{:.2}×", self.settings.scroll_speed),
+            Item::DrawingClearance => format!("{:.1} mm", self.settings.drawing_clearance_mm),
             Item::TapDelays => format!("{:.1} s / {:.1} s", self.settings.tap_arm_ms / 1000.0, self.settings.tap_pause_ms / 1000.0),
             Item::SpeedPen => format!("{:.0} / {:.0} / {:.0}, {}", self.settings.speed_pen.thinning(), self.settings.speed_pen.smoothing_slider(), self.settings.speed_pen.top_speed(), self.settings.pen_width),
             Item::Shortcut(a) => self.settings.binding(a).label(),
@@ -247,6 +248,7 @@ impl App {
                     changed = true;
                 }
             }
+            Item::DrawingClearance => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.drawing_clearance_mm, crate::settings::CLEARANCE_RANGE).text(label).suffix(" mm").step_by(0.5).fixed_decimals(1))).on_hover_text(item.help()).changed(),
             Item::ScrollSpeed => changed |= super::helpui::mark(item.key(), ui.add(egui::Slider::new(&mut self.settings.scroll_speed, crate::settings::SPEED_RANGE).text(label).suffix("×").fixed_decimals(2))).on_hover_text(item.help()).changed(),
             Item::SpeedPen => {
                 let de = self.de();

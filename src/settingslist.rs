@@ -154,10 +154,11 @@ pub enum Toggle {
     RememberPlace,
     ShowBookmarks,
     BookmarksFolded,
+    ShowDrawings,
 }
 
 impl Toggle {
-    pub const ALL: [Toggle; 16] = [
+    pub const ALL: [Toggle; 17] = [
         Toggle::SmartSync,
         Toggle::VimPaging,
         Toggle::GpuStrokes,
@@ -173,6 +174,7 @@ impl Toggle {
         Toggle::BookmarksFolded,
         Toggle::UsageMetrics,
         Toggle::Debug,
+        Toggle::ShowDrawings,
         Toggle::TouchpadZoom,
     ];
 }
@@ -194,6 +196,7 @@ pub fn toggle_mut(s: &mut Settings, t: Toggle) -> &mut bool {
         Toggle::BookmarksFolded => &mut s.bookmarks_folded,
         Toggle::UsageMetrics => &mut s.usage_metrics,
         Toggle::Debug => &mut s.debug,
+        Toggle::ShowDrawings => &mut s.show_drawings,
         Toggle::TouchpadZoom => &mut s.touchpad_zoom,
         Toggle::TapDragDraw => &mut s.tap_drag_draw,
     }
@@ -209,6 +212,8 @@ pub enum Item {
     /// The notes list's width (INTENTIONS 94).
     NotesWidth,
     ScrollSpeed,
+    /// The stroke-text overlap handler's clearance (md/stroke-text-overlap.md).
+    DrawingClearance,
     /// The pen's speed settings and width (as in xnotes' pen menu).
     SpeedPen,
     /// Draw after a tap: how long a move may wait, how long a rest ends the stroke.
@@ -268,7 +273,7 @@ impl Item {
                 ),
                 Topic::Lists => (vec![], sc(&[A::ListDown, A::ListUp, A::ListOut, A::ListIn, A::ListRename, A::ListRenameVim, A::ListNew, A::ListAll, A::ListDelete, A::ListIndent, A::ListOutdent, A::ListSplit, A::ListMarkSplit, A::ListMarkSelect, A::ListSelectDown, A::ListSelectUp])),
                 Topic::Typing => (
-                    vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing), Item::Toggle(Toggle::InkFollowsText), Item::Toggle(Toggle::SmartOverflow)],
+                    vec![Item::Toggle(Toggle::FormatWholePart), Item::Toggle(Toggle::VimEditing), Item::Toggle(Toggle::InkFollowsText), Item::DrawingClearance, Item::Toggle(Toggle::SmartOverflow)],
                     [
                         sc(&[A::Bold, A::Italic, A::Underline, A::Heading1, A::Heading2, A::Heading3, A::BulletList, A::NumberedList]),
                         sc(&[A::Indent, A::Outdent, A::DeleteToLineStart, A::DeleteToLineEnd]),
@@ -277,7 +282,7 @@ impl Item {
                     .concat(),
                 ),
                 Topic::Debug => (
-                    vec![Item::Toggle(Toggle::Debug)],
+                    vec![Item::Toggle(Toggle::Debug), Item::Toggle(Toggle::ShowDrawings)],
                     vec![],
                 ),
             };
@@ -293,10 +298,10 @@ impl Item {
             Item::ScrollSpeed | Item::Toggle(Toggle::TouchpadZoom) => Topic::Moving,
             Item::Toggle(Toggle::VimPaging) => Topic::Paging,
             Item::Toggle(Toggle::GpuStrokes | Toggle::TapDragDraw) | Item::SpeedPen | Item::TapDelays => Topic::Tools,
-            Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing | Toggle::InkFollowsText | Toggle::SmartOverflow) => Topic::Typing,
+            Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing | Toggle::InkFollowsText | Toggle::SmartOverflow) | Item::DrawingClearance => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes | Toggle::RememberPlace | Toggle::ShowBookmarks | Toggle::BookmarksFolded) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
-            Item::Toggle(Toggle::Debug) => Topic::Debug,
+            Item::Toggle(Toggle::Debug | Toggle::ShowDrawings) => Topic::Debug,
             Item::Shortcut(a) => Topic::of_scope(a.scope()),
             Item::Fixed(f) => Topic::of_scope(f.scope()),
         }
@@ -304,7 +309,7 @@ impl Item {
 
     /// Shown in the settings window only in debug mode (or when searched for).
     pub fn debug_only(self) -> bool {
-        false
+        matches!(self, Item::Toggle(Toggle::ShowDrawings))
     }
 
     pub fn label(self, de: bool) -> String {
@@ -316,7 +321,9 @@ impl Item {
             Item::Toggle(Toggle::GpuStrokes) => t("Use GPU for strokes", "Striche mit der Grafikkarte zeichnen"),
             Item::Toggle(Toggle::FormatWholePart) => t("Formatting shortcuts take the part of the line", "Formatierungs-Shortcuts nehmen den Teil der Zeile"),
             Item::Toggle(Toggle::VimEditing) => t("Vim keys while typing", "Vim-Tasten beim Schreiben"),
-            Item::Toggle(Toggle::InkFollowsText) => t("Ink follows the typed text", "Tinte folgt dem getippten Text"),
+            Item::Toggle(Toggle::InkFollowsText) => t("Stroke-text overlap handler: drawings follow the typed text", "Strich-Text-Überlappungsschutz: Zeichnungen folgen dem getippten Text"),
+            Item::DrawingClearance => t("Space kept between drawings and text", "Abstand zwischen Zeichnungen und Text"),
+            Item::Toggle(Toggle::ShowDrawings) => t("Show detected drawings", "Erkannte Zeichnungen zeigen"),
             Item::Toggle(Toggle::SmartOverflow) => t("Enter on a full page uses blank lines first", "Enter auf voller Seite nimmt zuerst leere Zeilen"),
             Item::Toggle(Toggle::NoteOrder) => t("Sort notes by dragging", "Notizen durch Ziehen sortieren"),
             Item::Toggle(Toggle::Subnotes) => t("Subnotes", "Unterseiten"),
@@ -346,7 +353,9 @@ impl Item {
             Item::Toggle(Toggle::GpuStrokes) => "Draw pencil strokes on the graphics card: faster when it works. If the card cannot do it, OneCoat draws them on the processor as before.",
             Item::Toggle(Toggle::FormatWholePart) => "Ctrl+B, Ctrl+I and Ctrl+Shift+U with nothing selected format the text around the caret, up to a tab or a wide space. Off: they only set how the next letters are typed. A selection is always formatted as it is.",
             Item::Toggle(Toggle::SmartOverflow) => "When Enter would push the page's last line on to the next page, blank lines below the caret on that page go first (the lowest first), so the pages after stay as they are. With no blank line below the caret, or the caret on the last line, the text goes on to the next page. Off: Enter always pushes the text on.",
-            Item::Toggle(Toggle::InkFollowsText) => "When typing in OneCoat moves a line up or down (Enter, deleting lines), circles, underlines and highlights drawn on that line move with it, in the same undo step. Larger drawings and ink between lines stay. Edits on the phone do not move ink.",
+            Item::Toggle(Toggle::InkFollowsText) => "When typing in OneCoat moves lines up or down (Enter, deleting lines), the drawings on them move with them, in the same undo step: always whole, never torn apart. Ink close together is one drawing; circles, underlines and highlights on different lines stay apart. A drawing that was clear of the text stays clear (it may go a little up, down or sideways), one that would leave its page stays, and ink on PDF pages or on pictures never moves. Enter never eats a blank line when that would push text into a drawing. Edits on the phone do not move ink.",
+            Item::DrawingClearance => "How much space a drawing that was clear of the text keeps from it when lines move (the keep-out zone around it), in mm. Negative: the zone is smaller than the drawing, so text may come that far into it.",
+            Item::Toggle(Toggle::ShowDrawings) => "Debug mode only: frame each drawing the stroke-text overlap handler sees (blue) with its keep-out zone (light blue); orange: it already lies on the text; grey: it never moves (PDF page or picture).",
             Item::Toggle(Toggle::VimEditing) => "In the text and in text boxes, Escape goes to normal mode: h j k l move the caret, commands like 5jdd, dw, ciw, yy and p work, v and V select; i, a or o write on, u undoes, Escape again stops typing.",
             Item::Toggle(Toggle::NoteOrder) => "Drag a note up or down the list. Off: the notes are listed as they were made, oldest first. The order is kept in .onecoat/note-display-order.json at the top of the vault, never in the notes.",
             Item::Toggle(Toggle::RememberPlace) => "A note opens on the page you left it on. Kept in the note as the bookmark \"Most Recent View\"; the page you last drew on is kept as \"Most Recent Edit\" (the phone lists both among its bookmarks).",

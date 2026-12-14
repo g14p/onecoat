@@ -445,3 +445,22 @@ fn arrow_keys_are_shown_by_name() {
     assert_eq!(Binding::parse("Shift+Down").unwrap().label(), "Shift+Down");
     assert_eq!(Binding::parse("Ctrl+W ⏴").unwrap(), Binding::parse("Ctrl+W Left").unwrap(), "the old way still reads");
 }
+
+/// The stroke-text overlap handler (md/stroke-text-overlap.md): on, a clearance of 2 mm kept and
+/// clamped to -2..10 mm, and the debug view of the drawings off until switched on.
+#[test]
+fn the_stroke_text_overlap_handler_settings_are_kept_and_clamped() {
+    let d = Settings::default();
+    assert!(d.ink_follows_text);
+    assert_eq!(d.drawing_clearance_mm, 2.0);
+    assert!(!d.show_drawings);
+    let mut s = d.clone();
+    s.drawing_clearance_mm = -1.5;
+    s.show_drawings = true;
+    s.ink_follows_text = false;
+    let back = Settings::from_json(&s.to_json());
+    assert_eq!((back.drawing_clearance_mm, back.show_drawings, back.ink_follows_text), (-1.5, true, false));
+    assert_eq!(Settings::from_json(&json!({"drawing_clearance_mm": 40})).drawing_clearance_mm, 10.0);
+    assert_eq!(Settings::from_json(&json!({"drawing_clearance_mm": -9})).drawing_clearance_mm, -2.0);
+    assert_eq!(Settings::from_json(&json!({"drawing_clearance_mm": "far"})).drawing_clearance_mm, 2.0);
+}

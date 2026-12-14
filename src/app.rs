@@ -386,6 +386,9 @@ pub struct App {
     /// The scale (pixels per PDF unit) the pages on screen were last drawn at, while not zooming:
     /// the pages around the one in view are rendered ahead at it ([App::render_ahead]).
     ahead_px: Option<f32>,
+    /// Debug mode's "Show detected drawings": the drawings of the shown note, for its path, its
+    /// version and the clearance (md/stroke-text-overlap.md).
+    drawings_seen: Option<((PathBuf, u64, u32), Vec<crate::inkfollow::Drawing>)>,
     /// What the pages ahead were last asked for: (note's PDF key, page in view, scale).
     ahead_for: Option<(u64, usize, u32)>,
     /// Pages on screen asked for a quick low-res render, not done yet: (key, note page).
@@ -801,6 +804,7 @@ impl App {
             pdf_pool: crate::pagepool::Pool::new(PDF_MEMORY),
             pdf_inflight: Default::default(),
             ahead_px: None,
+            drawings_seen: None,
             ahead_for: None,
             pdf_low_asked: Default::default(),
             pdf_on_screen: Default::default(),
@@ -3895,6 +3899,23 @@ impl App {
                 let drag_painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("dragged-items"))).with_clip_rect(ui.ctx().content_rect());
                 let sel_page = self.sel.as_ref().map(|x| x.page);
                 self.ahead_px = (!zooming).then_some(s * ppp);
+                // Debug mode: the drawings the stroke-text overlap handler sees.
+                let show_drawings = debug() && self.settings.show_drawings;
+                if show_drawings {
+                    let clearance = self.settings.drawing_clearance_mm;
+                    let key = (shown.path.clone(), shown.session.version(), clearance.to_bits());
+                    if self.drawings_seen.as_ref().is_none_or(|(k, _)| *k != key) {
+                        let (marks, pictures) = crate::inkfollow::ink_of(shown.session.doc());
+                        let sheets = crate::inkfollow::sheets_of(&shown.note);
+                        let lines = shown.flow.as_deref().map(crate::inkfollow::lines_of).unwrap_or_default();
+                        let ink = crate::inkfollow::Ink { marks: &marks, pictures: &pictures, sheets: &sheets, clearance: clearance as f64 * crate::inkfollow::PX_PER_MM };
+                        self.drawings_seen = Some((key, crate::inkfollow::drawings(&lines, &ink)));
+                    }
+                }
+                let seen_drawings: &[crate::inkfollow::Drawing] = match (&self.drawings_seen, show_drawings) {
+                    (Some((_, d)), true) => d,
+                    _ => &[],
+                };
                 for (pi, page) in shown.note.pages.iter().enumerate() {
                     // The paper (the page and its margins) and, inside it, the page's own content box,
                     // where its content and its PDF page are (PageMargins.kt: margins add paper outside).
@@ -4123,6 +4144,19 @@ impl App {
                         _ => None,
                     };
                     chrome(&page_painter, shown, &self.sel, &self.gesture, brush, self.wet.live().filter(|_| !passive), &self.draw_clock, self.hot_conflict, pi, page_rect, s);
+                    for d in seen_drawings.iter().filter(|d| d.page == pi) {
+                        let r = |b: [f64; 4]| Rect::from_min_size(page_rect.min + Vec2::new(b[0] as f32 * s, b[1] as f32 * s), Vec2::new(b[2] as f32 * s, b[3] as f32 * s));
+                        let (line, fill) = if d.fixed {
+                            (Color32::from_gray(130), Color32::from_black_alpha(18))
+                        } else if d.relation == crate::inkfollow::Relation::OnText {
+                            (Color32::from_rgb(235, 120, 0), Color32::from_rgba_unmultiplied(255, 150, 0, 30))
+                        } else {
+                            (Color32::from_rgb(30, 100, 230), Color32::from_rgba_unmultiplied(60, 140, 255, 30))
+                        };
+                        page_painter.rect_filled(r(d.zone), 0.0, fill);
+                        page_painter.rect_stroke(r(d.zone), 0.0, Stroke::new(1.0, fill.gamma_multiply(3.0)), StrokeKind::Inside);
+                        page_painter.rect_stroke(r(d.rect), 0.0, Stroke::new(1.5, line), StrokeKind::Inside);
+                    }
                     if let Some(search) = &self.search {
                         for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
                             let r = Rect::from_min_max(page_rect.min + Vec2::new(h.rect[0] as f32 * s, h.rect[1] as f32 * s), page_rect.min + Vec2::new(h.rect[2] as f32 * s, h.rect[3] as f32 * s)).expand(2.0);
@@ -7449,7 +7483,11 @@ impl App {
         // Laid out once per change: for the ink and then for showing it.
         let new_frame = crate::flowview::layout_note(&t.flow, &shown.note, crate::flowview::shared_fonts());
         let moves = match (self.settings.ink_follows_text, shown.flow.clone(), shown.flow_text.clone()) {
-            (true, Some(old_frame), Some(old_flow)) => crate::inkfollow::ops(shown.session.doc(), (&old_flow, &old_frame), (&t.flow, &new_frame)),
+            (true, Some(old_frame), Some(old_flow)) => {
+                let sheets = crate::inkfollow::sheets_of(&shown.note);
+                let clearance = self.settings.drawing_clearance_mm as f64 * crate::inkfollow::PX_PER_MM;
+                crate::inkfollow::ops(shown.session.doc(), &sheets, clearance, (&old_flow, &old_frame), (&t.flow, &new_frame))
+            }
             _ => Vec::new(),
         };
         let moved = !moves.is_empty();
@@ -7530,6 +7568,10 @@ impl App {
         let smart_overflow = self.settings.smart_overflow;
         let settings = self.settings.clone();
         let note = self.open.as_ref().map(|s| &s.note);
+        // The ink Enter must not push text into (the stroke-text overlap handler), read at the
+        // first Enter.
+        let shown_doc = self.open.as_ref().filter(|_| settings.ink_follows_text).map(|s| s.session.doc());
+        let mut ink_now: Option<(Vec<crate::inkfollow::Mark>, Vec<crate::inkfollow::Mark>, Vec<crate::inkfollow::Sheet>)> = None;
         let Some(t) = self.flow_typing.as_mut() else { return };
         t.rules.format_whole_part = whole_part;
         use crate::flowtype::Key as K;
@@ -7594,7 +7636,19 @@ impl App {
                         if let (Some(before), Some(note)) = (before, note) {
                             let lay = |f: &crate::flow::TextFlow| crate::flowview::layout_note(f, note, crate::flowview::shared_fonts());
                             let caret = t.caret.para;
-                            if crate::overflowstop::eat_blanks(&before, &mut t.flow, caret, &lay) > 0 {
+                            // Not when eating a blank line pushes text into a drawing
+                            // (md/stroke-text-overlap.md).
+                            let (marks, pictures, sheets) = ink_now.get_or_insert_with(|| match shown_doc {
+                                Some(doc) => {
+                                    let (m, p) = crate::inkfollow::ink_of(doc);
+                                    (m, p, crate::inkfollow::sheets_of(note))
+                                }
+                                None => Default::default(),
+                            });
+                            let ink = crate::inkfollow::Ink { marks, pictures, sheets, clearance: settings.drawing_clearance_mm as f64 * crate::inkfollow::PX_PER_MM };
+                            let old = lay(&before);
+                            let harm = |f: &crate::flow::TextFlow| if ink.marks.is_empty() { 0 } else { crate::inkfollow::harm(&ink, (&before, &old), (f, &lay(f))) };
+                            if crate::overflowstop::eat_blanks_guarded(&before, &mut t.flow, caret, &lay, &harm) > 0 {
                                 t.mark_changed();
                             }
                         }

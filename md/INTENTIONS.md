@@ -2497,6 +2497,8 @@ the direction, not current work.
   and zero-width characters carry no ink (`visible` in `src/inkfollow.rs`).
 - **Decided** (by me): edits on the phone do not move ink (xnotes is unchanged); a handwritten
   letter lying right on a single typed letter counts as marking it.
+- **Extended by 162** (Dec 14): now part of the stroke-text overlap handler; whole drawings move,
+  not single strokes, and drawings near text keep their distance. The setting was renamed.
 
 ## 123. Enter on a full page eats blank lines before text overflows (Dec 10)
 - **Request**: "it doesnt make sense that when i edit flow text in page 3 that can mess up the flow
@@ -3097,3 +3099,42 @@ The owner's words: "please merge every release into the main branch".
   6. **A written compatibility promise** in `md/sync_concept.md`: which version gaps are supported
      (e.g. the current release and the one before) and what an older version does with a newer
      file.
+
+## 162. Stroke-text overlap handler: drawings move whole and keep their distance (Dec 14)
+
+- **Request**: "the feature where strokes are moved when underlying text is moved has to be
+  refined: it happens often that drawings of mine are meddled with when i insert or remove
+  newlines." Of the options offered (group strokes into drawings that move whole; move all ink
+  below the edit; keep the old rule) the owner chose the drawing groups: "okay that sounds
+  sensible. also make sure that drawings that had a good distance from text keep this distance
+  from text whenever they are repositioned. It is allowed for that sake to move them right or
+  left a little as well if that serves the purpose. Everything related to this topic will go under
+  the stroke-text-overlap-handler feature and should be able to be toggled off. The top priorities
+  for the stroke-text-overlap-handler are: Never destroy drawings. Well define what makes a
+  drawing in the specs. In debug mode make it possible to highlight detected drawings in a note
+  for better debugging. also highlight the region within the drawing is never allowed to touch
+  text and make that region shrinkable or expandable in the settings. highlight in another color
+  drawings or strokes that where detected to already overlap with text. The feature in the text
+  where newlines are swallowed on pressing enter should not work when it destroys drawings or
+  makes those overlap that did not before."
+- **Change**: the spec is `md/stroke-text-overlap.md` (what a drawing is, how it moves, the Enter
+  rule, the debug view). In short:
+  - ink chained by nearness (15 px) is one drawing and moves whole or not at all;
+  - it follows the lines it covers, empty lines included, when they all move alike and it stays on
+    its page;
+  - a drawing that was clear of the text stays clear (keep-out zone = box + clearance), going a
+    little up, down or sideways (up to 5 mm) if needed;
+  - Enter eats a blank line (INTENTIONS 123) only if no more drawings are harmed than without
+    eating;
+  - Settings, Typing: "Stroke-text overlap handler" (the old "Ink follows the typed text", same
+    key) and "Space kept between drawings and text" (2 mm, −2 to 10 mm);
+  - Settings, Debug (debug mode only): "Show detected drawings": blue drawings with their zone,
+    orange those on text already, grey fixed ones.
+- **Decided** (by me):
+  - handwriting beside a line and ink on empty lines now follow the lines (as whole drawings),
+    unlike INTENTIONS 122;
+  - text marks on different lines don't join, so highlights on consecutive lines still follow their
+    own lines;
+  - drawings on PDF pages or touching a picture never move;
+  - a drawing that would leave the page stays;
+  - when no place keeps the distance, the drawing stays where the lines took it.

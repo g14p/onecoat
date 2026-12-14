@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Strokes on a line of typed text move with the line when an edit in OneCoat moves it
-//! (INTENTIONS 122).
+//! (INTENTIONS 122), as whole drawings that keep their distance from the text (INTENTIONS 162,
+//! md/stroke-text-overlap.md).
 
-use onecoat_viewer::inkfollow::{follow, pair_paragraphs, Line, Mark};
+use onecoat_viewer::inkfollow::{drawings, pair_paragraphs, plan, Ink, Line, Mark, Relation, Sheet};
+
+/// The moves of [plan] with no page edges, PDF pages or pictures and no clearance:
+/// (page, item, dx, dy).
+fn follow(old: &[Line], new: &[Line], pairs: &[Option<usize>], marks: &[Mark]) -> Vec<(usize, usize, f64, f64)> {
+    let ink = Ink { marks, pictures: &[], sheets: &[], clearance: 0.0 };
+    plan(old, new, pairs, &ink).moves.iter().map(|m| (m.page, m.index, m.dx, m.dy)).collect()
+}
 
 fn line(page: usize, para: usize, nth: usize, top: f64) -> Line {
     Line { page, para, nth, top, bottom: top + 29.0, left: 40.0, right: 200.0 }
@@ -32,20 +40,20 @@ fn a_circle_round_a_word_moves_down_with_its_line() {
     let pairs = vec![Some(0), Some(2)];
     // A circle a little taller than the line, round "Sinussatz" on the second line.
     let marks = vec![Mark { page: 0, index: 7, rect: [50.0, 124.0, 120.0, 38.0] }];
-    assert_eq!(follow(&old, &new, &pairs, &marks), vec![(0, 7, 29.0)]);
+    assert_eq!(follow(&old, &new, &pairs, &marks), vec![(0, 7, 0.0, 29.0)]);
 }
 
 #[test]
-fn ink_on_unmoved_lines_and_free_drawings_stay() {
+fn ink_on_unmoved_lines_and_drawings_torn_by_the_edit_stay() {
     let old = vec![line(0, 0, 0, 100.0), line(0, 1, 0, 129.0)];
     let new = vec![line(0, 0, 0, 100.0), line(0, 1, 0, 129.0), line(0, 2, 0, 158.0)];
     let pairs = vec![Some(0), Some(2)];
     let marks = vec![
         // On the first line, which did not move.
         Mark { page: 0, index: 1, rect: [50.0, 100.0, 80.0, 28.0] },
-        // A drawing several lines tall beside the text.
-        Mark { page: 0, index: 2, rect: [400.0, 90.0, 200.0, 150.0] },
-        // Between the lines, on none of them mostly.
+        // A drawing beside both lines: one stays, one moves, so the edit is inside it.
+        Mark { page: 0, index: 2, rect: [400.0, 90.0, 200.0, 70.0] },
+        // Below all lines, far from the text.
         Mark { page: 0, index: 3, rect: [50.0, 300.0, 80.0, 20.0] },
     ];
     assert!(follow(&old, &new, &pairs, &marks).is_empty());
@@ -65,26 +73,29 @@ fn a_highlight_moves_up_when_a_line_above_goes() {
     let new = vec![line(0, 0, 0, 100.0), line(0, 1, 0, 129.0)];
     let pairs = vec![Some(0), None, Some(1)];
     let marks = vec![Mark { page: 0, index: 4, rect: [35.0, 165.0, 170.0, 18.0] }];
-    assert_eq!(follow(&old, &new, &pairs, &marks), vec![(0, 4, -29.0)]);
+    assert_eq!(follow(&old, &new, &pairs, &marks), vec![(0, 4, 0.0, -29.0)]);
 }
 
-/// Handwriting beside the text, level with a line, is not on the line: it stays whole
-/// (the formulas right of the owner's list in "C2 Math").
+/// Handwriting beside a line covers it: it moves with it, whole (INTENTIONS 162; it stayed
+/// before, INTENTIONS 122).
 #[test]
-fn handwriting_beside_a_line_stays() {
+fn handwriting_beside_a_line_moves_with_it_whole() {
     let old = vec![line(0, 0, 0, 100.0), line(0, 1, 0, 129.0)];
     let new = vec![line(0, 0, 0, 100.0), line(0, 1, 0, 158.0)];
     let marks = vec![
         Mark { page: 0, index: 0, rect: [600.0, 130.0, 40.0, 25.0] },
+        Mark { page: 0, index: 5, rect: [645.0, 132.0, 30.0, 20.0] },
         // Reaching a little past the words, as a circle does: it follows.
         Mark { page: 0, index: 1, rect: [30.0, 126.0, 190.0, 34.0] },
     ];
-    assert_eq!(follow(&old, &new, &[Some(0), Some(1)], &marks), vec![(0, 1, 29.0)]);
+    let mut moved = follow(&old, &new, &[Some(0), Some(1)], &marks);
+    moved.sort_by_key(|m| m.1);
+    assert_eq!(moved, vec![(0, 0, 0.0, 29.0), (0, 1, 0.0, 29.0), (0, 5, 0.0, 29.0)]);
 }
 
-/// An empty line (or one of spaces) has no words for ink to mark: ink there stays.
+/// Ink on empty lines covers them: when they move, it moves (INTENTIONS 162).
 #[test]
-fn ink_on_an_empty_line_stays() {
+fn ink_on_an_empty_line_moves_with_it() {
     let mut empty = line(0, 0, 0, 100.0);
     (empty.left, empty.right) = (0.0, 0.0);
     let old = vec![empty];
@@ -92,7 +103,7 @@ fn ink_on_an_empty_line_stays() {
     moved.top += 29.0;
     moved.bottom += 29.0;
     let marks = vec![Mark { page: 0, index: 0, rect: [0.0, 100.0, 10.0, 20.0] }];
-    assert!(follow(&old, &[moved], &[Some(0)], &marks).is_empty());
+    assert_eq!(follow(&old, &[moved], &[Some(0)], &marks), vec![(0, 0, 0.0, 29.0)]);
 }
 
 /// A circle drawn round a word sits low in the line box (the letters fill its lower part): it
@@ -118,4 +129,163 @@ fn invisible_characters_carry_no_ink() {
     let lines = onecoat_viewer::inkfollow::lines_of(&frame);
     assert_eq!(lines[0].left, lines[0].right, "no visible characters: {:?}", lines[0]);
     assert!(lines[1].right - lines[1].left > 20.0 && lines[1].right - lines[1].left < 120.0, "only \"word\": {:?}", lines[1]);
+}
+
+// --- drawings (INTENTIONS 162, md/stroke-text-overlap.md) ---
+
+/// A sheet of A4 at 150 dpi.
+fn a4() -> Sheet {
+    Sheet { width: 1240.0, height: 1754.0, fixed: false }
+}
+
+/// Four lines of text, 40..200 wide, from y = 100.
+fn four() -> Vec<Line> {
+    (0..4).map(|k| line(0, k, 0, 100.0 + 29.0 * k as f64)).collect()
+}
+
+/// Enter after the first line: the lines below go one line down.
+fn four_after_enter() -> (Vec<Line>, Vec<Option<usize>>) {
+    let mut new = vec![line(0, 0, 0, 100.0)];
+    let mut blank = line(0, 1, 0, 129.0);
+    (blank.left, blank.right) = (0.0, 0.0);
+    new.push(blank);
+    new.extend((1..4).map(|k| line(0, k + 1, 0, 100.0 + 29.0 * (k + 1) as f64)));
+    (new, vec![Some(0), Some(2), Some(3), Some(4)])
+}
+
+/// A drawing whose small stroke lies over the words of line 1 (a text mark on its own) and whose
+/// big stroke reaches down beside lines 1 to 3: Enter between line 1 and 2 tears nothing; the
+/// drawing stays whole, where it is.
+#[test]
+fn a_drawing_is_never_torn_apart() {
+    let old = four();
+    let (new, pairs) = four_after_enter();
+    let marks = vec![
+        Mark { page: 0, index: 0, rect: [150.0, 104.0, 40.0, 20.0] },
+        Mark { page: 0, index: 1, rect: [195.0, 100.0, 200.0, 85.0] },
+    ];
+    let ink = Ink { marks: &marks, pictures: &[], sheets: &[a4()], clearance: 0.0 };
+    assert_eq!(drawings(&old, &ink).len(), 1, "one drawing");
+    assert!(plan(&old, &new, &pairs, &ink).moves.is_empty());
+}
+
+/// A drawing on the empty lines under a paragraph goes down with them on Enter above, instead of
+/// the text sliding into it.
+#[test]
+fn a_drawing_on_blank_lines_goes_down_with_them() {
+    let mut old = four();
+    for l in &mut old[2..] {
+        (l.left, l.right) = (0.0, 0.0);
+    }
+    let (mut new, pairs) = four_after_enter();
+    for l in &mut new[3..] {
+        (l.left, l.right) = (0.0, 0.0);
+    }
+    let marks = vec![
+        Mark { page: 0, index: 3, rect: [60.0, 162.0, 100.0, 50.0] },
+        Mark { page: 0, index: 4, rect: [170.0, 170.0, 30.0, 30.0] },
+    ];
+    let ink = Ink { marks: &marks, pictures: &[], sheets: &[a4()], clearance: 12.0 };
+    let p = plan(&old, &new, &pairs, &ink);
+    let mut moves: Vec<_> = p.moves.iter().map(|m| (m.index, m.dx, m.dy)).collect();
+    moves.sort_by_key(|m| m.0);
+    assert_eq!(moves, vec![(3, 0.0, 29.0), (4, 0.0, 29.0)]);
+    assert_eq!(p.harmed, 0);
+}
+
+/// Highlights on two lines next to each other are text marks of different lines: they don't join,
+/// so each follows its own line.
+#[test]
+fn highlights_on_neighbouring_lines_stay_separate() {
+    let old = four();
+    let (new, pairs) = four_after_enter();
+    let marks = vec![Mark { page: 0, index: 0, rect: [40.0, 105.0, 160.0, 20.0] }, Mark { page: 0, index: 1, rect: [40.0, 134.0, 160.0, 20.0] }];
+    let ink = Ink { marks: &marks, pictures: &[], sheets: &[a4()], clearance: 0.0 };
+    assert_eq!(drawings(&old, &ink).len(), 2);
+    let p = plan(&old, &new, &pairs, &ink);
+    assert_eq!(p.moves.iter().map(|m| (m.index, m.dy)).collect::<Vec<_>>(), vec![(1, 29.0)]);
+}
+
+/// A drawing that would be pushed past the page's bottom stays.
+#[test]
+fn a_drawing_never_leaves_its_page() {
+    let old = four();
+    let (new, pairs) = four_after_enter();
+    let marks = vec![Mark { page: 0, index: 0, rect: [300.0, 187.0, 100.0, 40.0] }];
+    let ink = Ink { marks: &marks, pictures: &[], sheets: &[Sheet { width: 1240.0, height: 240.0, fixed: false }], clearance: 0.0 };
+    assert!(plan(&old, &new, &pairs, &ink).moves.is_empty());
+}
+
+/// Ink on a PDF page, or touching a picture, never moves.
+#[test]
+fn ink_on_pdf_pages_or_pictures_stays() {
+    let old = four();
+    let (new, pairs) = four_after_enter();
+    let marks = vec![Mark { page: 0, index: 0, rect: [40.0, 134.0, 160.0, 20.0] }];
+    let pdf = Ink { marks: &marks, pictures: &[], sheets: &[Sheet { fixed: true, ..a4() }], clearance: 0.0 };
+    assert!(plan(&old, &new, &pairs, &pdf).moves.is_empty());
+    let picture = [Mark { page: 0, index: 9, rect: [30.0, 120.0, 300.0, 100.0] }];
+    let on_picture = Ink { marks: &marks, pictures: &picture, sheets: &[a4()], clearance: 0.0 };
+    assert!(plan(&old, &new, &pairs, &on_picture).moves.is_empty());
+    assert!(drawings(&old, &on_picture)[0].fixed);
+}
+
+/// A drawing clear of the text, below its last line: when the text grows down into its keep-out
+/// zone, the drawing goes down to keep the distance.
+#[test]
+fn a_clear_drawing_keeps_its_distance_when_the_text_comes_closer() {
+    let old = four();
+    let mut new = four();
+    new.push(line(0, 4, 0, 216.0));
+    let pairs = vec![Some(0), Some(1), Some(2), Some(3)];
+    // 30 px below the last line (it ends at 216), the clearance 12 px.
+    let marks = vec![Mark { page: 0, index: 0, rect: [60.0, 246.0, 100.0, 60.0] }];
+    let ink = Ink { marks: &marks, pictures: &[], sheets: &[a4()], clearance: 12.0 };
+    assert_eq!(drawings(&old, &ink)[0].relation, Relation::Clear);
+    let p = plan(&old, &new, &pairs, &ink);
+    assert_eq!(p.moves.len(), 1);
+    let m = p.moves[0];
+    assert!(m.dy > 0.0 && 246.0 + m.dy >= 245.0 + 12.0 - 0.01, "below the new line with its clearance: {m:?}");
+    assert!(m.dy < 40.0, "no further than needed: {m:?}");
+    assert_eq!(p.harmed, 0);
+}
+
+/// When the words of a line grow towards a drawing beside them, a small step sideways keeps the
+/// distance.
+#[test]
+fn a_small_step_sideways_keeps_the_distance() {
+    let old = vec![line(0, 0, 0, 100.0)];
+    let mut new = old.clone();
+    new[0].right = 295.0;
+    let marks = vec![Mark { page: 0, index: 0, rect: [300.0, 100.0, 60.0, 25.0] }];
+    let ink = Ink { marks: &marks, pictures: &[], sheets: &[a4()], clearance: 12.0 };
+    let p = plan(&old, &new, &[Some(0)], &ink);
+    assert_eq!(p.moves.len(), 1);
+    let m = p.moves[0];
+    assert_eq!(m.dy, 0.0);
+    assert!(m.dx > 0.0 && m.dx <= 30.0 && 300.0 + m.dx - 12.0 >= 295.0, "{m:?}");
+}
+
+/// What the debug view shows: drawings on text, near it and clear of it; the zone grows and
+/// shrinks with the clearance.
+#[test]
+fn drawings_know_how_they_lie_to_the_text() {
+    let old = four();
+    let marks = vec![
+        Mark { page: 0, index: 0, rect: [50.0, 105.0, 100.0, 20.0] },
+        Mark { page: 0, index: 1, rect: [205.0, 140.0, 40.0, 20.0] },
+        Mark { page: 0, index: 2, rect: [600.0, 400.0, 40.0, 20.0] },
+    ];
+    let sheets = [a4()];
+    let ink = |c: f64| Ink { marks: &marks, pictures: &[], sheets: &sheets, clearance: c };
+    let d = drawings(&old, &ink(12.0));
+    let rel: Vec<_> = d.iter().map(|d| (d.members.clone(), d.relation)).collect();
+    assert!(rel.contains(&(vec![0], Relation::OnText)));
+    assert!(rel.contains(&(vec![1], Relation::Near)));
+    assert!(rel.contains(&(vec![2], Relation::Clear)));
+    let far = d.iter().find(|d| d.members == [2]).unwrap();
+    assert_eq!(far.zone, [588.0, 388.0, 64.0, 44.0]);
+    let small = drawings(&old, &ink(-30.0));
+    let far = small.iter().find(|d| d.members == [2]).unwrap();
+    assert_eq!(far.zone, [620.0, 410.0, 0.0, 0.0], "shrunk no further than its middle");
 }
