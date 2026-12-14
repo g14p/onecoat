@@ -194,6 +194,12 @@ the CHANGES section, bump the version and commit with `tools/release/commit.sh`,
 10 as above, with `hotfix/X` in place of `release/X`.
 
 ## Known traps
+- `git push origin vX` from the cloud container fails with `HTTP 403` / "unexpected disconnect":
+  the session's git proxy lets branches through but refuses tags (seen Dec 14 with v0.44.0). Don't
+  work around it through the GitHub API. Give the owner the tag commands to run on their own
+  machine (`git fetch origin && git tag -a vX <release commit> -m "OneCoat X" && git push origin vX`).
+  CI builds the .deb and the GitHub Release only for commits that contain `.github/workflows/ci.yml`
+  (0.45.0 on); for older ones, send the .deb so the owner can attach it to the release by hand.
 - `nix build` "GitHub access … not enabled": `flake.lock` is missing or not `git add`ed, or you
   used `--inputs-from` or `nix flake update`. Lock with git URLs as in step 3.
 - Nix ignores files git doesn't know about: always `git init && git add -A` in the unpacked copy.
