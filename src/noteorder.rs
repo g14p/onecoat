@@ -240,6 +240,20 @@ impl DisplayOrder {
         std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
     }
 
+    /// Written over what another device of a synced vault may have saved since [base] was
+    /// loaded (INTENTIONS 165): a folder changed here goes as here; one left alone here takes
+    /// what the file now has. Returns what was written, the base for the next save.
+    pub fn save_over(&self, base: &DisplayOrder, root: &Path) -> Result<DisplayOrder, String> {
+        let disk = DisplayOrder::load(root);
+        let out = DisplayOrder {
+            folders: merge_keys(&base.folders, &self.folders, &disk.folders),
+            folder_order: merge_keys(&base.folder_order, &self.folder_order, &disk.folder_order),
+            sorts: merge_keys(&base.sorts, &self.sorts, &disk.sorts),
+        };
+        out.save(root)?;
+        Ok(out)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.folders.is_empty() && self.folder_order.is_empty() && self.sorts.is_empty()
     }
@@ -554,6 +568,18 @@ impl DisplayOrder {
             }
         }
     }
+}
+
+/// Per key: mine where it differs from [base] (changed or dropped here), else the file's.
+fn merge_keys<T: Clone + PartialEq>(base: &BTreeMap<String, T>, mine: &BTreeMap<String, T>, disk: &BTreeMap<String, T>) -> BTreeMap<String, T> {
+    let keys: std::collections::BTreeSet<&String> = base.keys().chain(mine.keys()).chain(disk.keys()).collect();
+    keys.into_iter()
+        .filter_map(|k| {
+            let m = mine.get(k);
+            let pick = if m != base.get(k) { m } else { disk.get(k) };
+            pick.map(|v| (k.clone(), v.clone()))
+        })
+        .collect()
 }
 
 /// Milliseconds since 1970, for the times of notes gone.

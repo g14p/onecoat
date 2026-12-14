@@ -829,6 +829,9 @@ impl Binding {
 pub struct Settings {
     /// Smart sync (merging changes from other devices, saving on its own) or manual saving.
     pub smart_sync: bool,
+    /// This device's name for the lineage file in the vault (md/sync_concept.md §5.4): random
+    /// hex, made once by [Settings::name_device]; never the user's name or address.
+    pub device: String,
     /// Wheel, touchpad and keys scroll this many times as far.
     pub scroll_speed: f32,
     /// The pen (xnotes' Speed pen): its thinning, smoothing and top speed, as in xnotes' pen menu.
@@ -896,6 +899,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             smart_sync: true,
+            device: String::new(),
             scroll_speed: 1.0,
             speed_pen: crate::draw::SpeedPen::default(),
             pen_width: 3.0,
@@ -992,6 +996,7 @@ impl Settings {
         json!({
             "version": 1,
             "smart_sync": self.smart_sync,
+            "device": self.device,
             "scroll_speed": self.scroll_speed,
             // xnotes' names for a tool's settings (Settings.toolConfigJson).
             "speed_pen": {
@@ -1034,6 +1039,9 @@ impl Settings {
         let f = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
         if let Some(b) = v.get("smart_sync").and_then(Value::as_bool) {
             s.smart_sync = b;
+        }
+        if let Some(d) = v.get("device").and_then(Value::as_str) {
+            s.device = d.to_string();
         }
         if let Some(b) = v.get("debug").and_then(Value::as_bool) {
             s.debug = b;
@@ -1125,6 +1133,15 @@ impl Settings {
             }
         }
         s
+    }
+
+    /// Give this device a random name unless it has a good one. True when it got one (save then).
+    pub fn name_device(&mut self) -> bool {
+        if self.device.len() == 16 && self.device.chars().all(|c| c.is_ascii_hexdigit()) {
+            return false;
+        }
+        self.device = format!("{:016x}", crate::doc::random());
+        true
     }
 
     pub fn load(path: &Path) -> Settings {
