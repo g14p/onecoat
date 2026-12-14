@@ -349,6 +349,8 @@ pub struct App {
     canvas_rect: Rect,
     /// A new upright note waiting to be zoomed to its width once shown (INTENTIONS 120).
     fit_new: Option<PathBuf>,
+    /// A desk was loaded: this note is fitted to the width (Ctrl+Shift+Plus) once shown (INTENTIONS 160).
+    fit_desk: Option<PathBuf>,
     /// Where the first page's white paper was drawn this frame.
     paper_top: f32,
     /// The white papers drawn this frame, as screen rects (for the markers between pages).
@@ -777,6 +779,7 @@ impl App {
             view: View::new(),
             canvas_rect: Rect::NOTHING,
             fit_new: None,
+            fit_desk: None,
             paper_top: 0.0,
             papers: Vec::new(),
             new_marker: None,
@@ -3480,6 +3483,14 @@ impl App {
                 self.fit_new = None;
                 if let Some(l) = self.page_layout() {
                     let (z, o) = crate::pagefit::fill_width(&l, 0, [area.width(), area.height()]);
+                    self.view.fly_to(z, o);
+                }
+            }
+            // A desk was loaded: as Ctrl+Shift+Plus, after the jump back to its last place (INTENTIONS 160).
+            if crate::desks::fit_due(self.fit_desk.as_deref(), &shown.path, area.width()) && self.resume_at.is_none() {
+                self.fit_desk = None;
+                if let Some(l) = self.page_layout() {
+                    let (z, o) = crate::pagefit::fit_width(&l, self.view.rest(), [area.width(), area.height()]);
                     self.view.fly_to(z, o);
                 }
             }

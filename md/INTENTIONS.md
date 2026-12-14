@@ -3057,3 +3057,43 @@ The owner's words: "please merge every release into the main branch".
   the sync clients and the OneCoat viewer. It describes only what is implemented (`src/sync/`).
 - `md/tutorials.md` lists the tutorials; both READMEs (`README.md` and `md/LONG-README.md`)
   link it.
+
+## 160. Loading a desk fits both notes to the width (Dec 14)
+
+- The owner, on loading a desk: "make that when i load a desk it always loads both notes with
+  the 'fit width' option that i otherwise have to manually invoke using ctrl shift +".
+- `Ctrl+W <digit>` (and View → Desks) now fits each note of the desk, once it is shown, exactly
+  as Ctrl+Shift+Plus would: the page in view fills its pane's width. It happens after the jump
+  back to the note's "Most Recent View" (128), so it is that page that fills the width. A desk
+  with one note fits that one.
+- Each side waits for its own note (`fit_desk`, kept per side in `Parked`); `desks::fit_due`
+  decides when, tested in `tests/desks.rs`.
+
+## 161. Planned next: several OneCoats and xnotes, on different versions, on one vault (Dec 14, planned)
+
+- The owner asked what it would take for two OneCoats (on two PCs) and the xnotes app, all on
+  different versions, to sync on one vault, and asked to note the answer down as the next planned
+  feature. What already holds: each OneCoat keeps its own history outside the synced folder;
+  merging and editing work on the raw JSON item by item (items have no ids, they are matched by
+  value), so fields OneCoat doesn't know should survive; conflict copies are merged by whichever
+  OneCoat sees them first. xnotes needs nothing new: it stays a writer that does not merge.
+- Planned, in this order:
+  1. **A simulation test** (start here): a synced folder in memory with a simulated clock,
+     delayed delivery and conflict copies; two OneCoat sessions and an "xnotes" writer that
+     overwrites whole files; random edits on all three. Every device must end with the same
+     content and nothing may be lost. No real timing. Version skew simulated with switches or with
+     fixtures written by older releases.
+  2. **Two mergers agree**: today the merge is lopsided (my order is the backbone; in a conflict
+     theirs goes right above mine). Make the result independent of which side is "mine" (order
+     and conflict placement), and never write when the merged result equals the file
+     (`Outcome::Unchanged`), so two PCs merging at once cannot flip back and forth.
+  3. **Format versions**: notes carry `"version": 1`. A OneCoat that meets a newer version opens
+     the note read-only and says so. Check that unknown `flow.xml` elements and unknown files
+     inside a note survive a round trip through OneCoat.
+  4. **Sidecar files**: `.onecoat/` files such as `note-display-order.json` are written whole by
+     every OneCoat; merge them like notes, or keep one file per device and combine them on reading.
+  5. **Clean diffs across versions**: a newer OneCoat never rewrites items it didn't touch (the
+     operations already ensure it); pin it with a test.
+  6. **A written compatibility promise** in `md/sync_concept.md`: which version gaps are supported
+     (e.g. the current release and the one before) and what an older version does with a newer
+     file.

@@ -63,8 +63,17 @@ impl App {
                 return;
             }
         };
+        // Both notes fill the width once shown, as with Ctrl+Shift+Plus (INTENTIONS 160).
+        let canon = |p: &PathBuf| p.canonicalize().unwrap_or_else(|_| p.clone());
         match right {
-            Some(r) => self.open_pair(ctx, left, r),
+            Some(r) => {
+                let (lc, rc) = (canon(&left), canon(&r));
+                self.open_pair(ctx, left, r);
+                if self.split.is_some() {
+                    self.fit_desk = Some(lc);
+                    self.with_parked(|app| app.fit_desk = Some(rc));
+                }
+            }
             None => {
                 if self.split.is_some() {
                     if self.unsaved_stays() {
@@ -72,8 +81,10 @@ impl App {
                     }
                     self.close_side();
                 }
+                let lc = canon(&left);
                 self.select(ctx, left);
                 self.set_pane(crate::panes::Pane::Content);
+                self.fit_desk = Some(lc);
             }
         }
         if !gone.is_empty() {
