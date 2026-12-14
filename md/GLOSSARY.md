@@ -80,7 +80,7 @@ is updated.
 | **README / long README** | `README.md` in the root is the short README: what OneCoat is, what it focuses on and the demo GIF. `md/LONG-README.md` is the long README: building, running, syncing and every feature. All other Markdown files are in `md/`. | |
 | **repo** | g14p/onecoat, cloned at `/home/user/onecoat`; the crate is its root. Branches follow git flow (see below). | shardulvs/xnotes-android, the phone app; only a reference for porting, cloned into the scratchpad when needed. |
 | **develop** | The bleeding-edge branch of the repo. Finished features and fixes are merged into it; after each such local merge it is pushed to g14p/onecoat without asking. | `main`. |
-| **main** | The release branch: only release (and hotfix) merges, each tagged `vX`. Pushed only with the owner's OK. | `develop`. |
+| **main** | The release branch: only release (and hotfix) merges, each tagged `vX`. Every release is merged into it and it is pushed at the end of the release. | `develop`. |
 | **feature / bugfix branch** | A local branch `feature/<name>` or `bugfix/<name>` from `develop`, merged back with `--no-ff` when done. | A release branch. |
 | **release branch** | `release/X`, made from `develop` for one release (CHANGES, version, checks); merged into `main` (tagged) and back into `develop`. | A hotfix branch (`hotfix/X`, from `main`). |
 | **git flow** | Vincent Driessen's branching model ("A successful Git branching model", 2010), used since Dec 14. | GitHub flow (one branch). |

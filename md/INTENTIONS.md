@@ -3035,3 +3035,14 @@ into develop. but only push to this one repository g14p/onecoat never to another
 - `main`, tags and other branches still need the owner's OK (156).
 - Written into `skills/feature.md`, `skills/bugfix.md`, `skills/release.md`, `skills/README.md`,
   `md/BUILD.md` and `md/GLOSSARY.md`.
+
+## 158. Every release is merged into main (Dec 14)
+The owner's words: "please merge every release into the main branch".
+- At the end of every release (`skills/release.md` step 9), `release/X` is merged into `main`
+  with `--no-ff`, tagged `vX`, and `main` is pushed to g14p/onecoat without asking, together
+  with `develop`. This replaces the "only with the owner's OK" for `main` from 156.
+- The tag is pushed too. The cloud container's git proxy refuses tag pushes (HTTP 403), so the
+  owner then runs the tag command; once the tag is on GitHub, CI builds the .deb and the
+  GitHub Release.
+- All releases up to 0.44.0 are already on `main` (the 0.44.0 release was published on GitHub
+  on Dec 14 with the .deb from the release, tag `v0.44.0` on a76cbcd).
