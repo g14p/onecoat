@@ -3006,3 +3006,22 @@ asked for a Build.md that explains:
 - The skills (`release.md`, `feature.md`, `bugfix.md`, `skills/README.md`) and
   `tools/release/commit.sh` were updated for the new layout. Release zips keep their layout
   (`onecoat-viewer-X/onecoat-viewer/`).
+
+## 156. Git flow: develop and main (Dec 14)
+The owner's words: "Use a develop branch for the bleeding edge where you always can push and a
+main branch that holds only releases. Basically use git flow model of Vincent Driessen."
+- `develop`: the bleeding edge. Agents may always push it (fast-forward only, never force).
+- `main`: only releases. Each release is a `--no-ff` merge of `release/X` and carries the tag
+  `vX`, which makes CI build the .deb and the GitHub Release.
+- Features and fixes go on local `feature/<name>` or `bugfix/<name>` branches from `develop`
+  and are merged back with `--no-ff` (a one-commit fix may go straight onto `develop`).
+- Releases: `release/X` from `develop`, then CHANGES, version bump, `tools/release/commit.sh` and
+  the checks, then a merge into `main` with the tag and a merge back into `develop`.
+- Hotfixes: `hotfix/X` from `main`, merged into both the same way.
+- Decided by the agent (the owner only allowed `develop`): `main`, tags and other branches are
+  pushed only with the owner's OK, asked at the end of each release. Feature branches stay local.
+- `main` already held commits after 0.44.0 when this started (docs, CI). They stay, since
+  rewriting a pushed `main` would need a force push. From 0.45.0 on, `main` moves only by
+  release merges. CI now also runs on pushes to `develop`.
+- The skills (`release.md` steps 0, 9, 10 and *Hotfix*; `feature.md`; `bugfix.md`), `ci.yml`
+  and `md/BUILD.md` follow this.

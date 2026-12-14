@@ -11,7 +11,12 @@ Most of the time lost on past bugs went to fixing the wrong thing. So spend your
 the start, not at the end.
 
 ## 0. Hard rules (the owner's)
-- Never `git push`. Commit locally on `main` in `/home/user/onecoat`.
+- Branches follow git flow (Vincent Driessen; INTENTIONS 156) in `/home/user/onecoat`
+  (g14p/onecoat): `develop` is the bleeding edge, `main` holds only releases. Work on a local
+  `bugfix/<short-name>` branch made from `develop` (a one-commit fix may go straight onto
+  `develop`). Never commit on `main` directly.
+- You may always push `develop` (`git push origin develop`, fast-forward only, never force). Never
+  push `main`, a tag or any other branch without the owner's OK in this conversation.
 - Test first: write a failing test, then make it pass. **Tests never depend on timing.** No
   sleeps, no real clocks, nothing that varies with file mtimes or core count. Pass times and
   durations in as plain values.
@@ -116,8 +121,12 @@ Use the entry format at the top of that file. Write what the user saw, the mode,
 lesson if there is one. Keep it to about 8 lines.
 
 ## 6. Commit and report
-- `git -C .. add -A onecoat-viewer && git -C .. commit -m "<what the user now sees working>"`,
-  with the attribution lines from the system reminder. No push.
+- `git add -A && git commit -m "<what the user now sees working>"`, with the attribution lines
+  from the system reminder, only after the full check passed.
+- On a `bugfix/<name>` branch: `git merge develop` into it, full check again, then
+  `git switch develop && git merge --no-ff bugfix/<name>`, `git branch -d bugfix/<name>`.
+  Then `git push origin develop`. A bug in a released version that can't wait for the next
+  release is a hotfix: see `skills/release.md`, *Hotfix*.
 - The md/CHANGES.md bullet (English + `de:`) is written at release time. If it's useful, mention the
   bullet text in your report.
 - Report briefly: the cause in one sentence, what changed, the test name, whether it was checked

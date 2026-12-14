@@ -78,7 +78,12 @@ is updated.
 | **kept notes** | The last 8 notes opened, held in memory so going back to one is instant. | |
 | **request / accepted change** | The two parts of every entry in INTENTIONS.md: what the owner asked, and the change the owner accepted, with concrete values. A change not tried yet is marked "awaiting the owner's test". | |
 | **README / long README** | `README.md` in the root is the short README: what OneCoat is, what it focuses on and the demo GIF. `md/LONG-README.md` is the long README: building, running, syncing and every feature. All other Markdown files are in `md/`. | |
-| **repo** | g14p/onecoat, cloned at `/home/user/onecoat`; the crate is its root. Work is committed on `main`. | shardulvs/xnotes-android, the phone app; only a reference for porting, cloned into the scratchpad when needed. |
+| **repo** | g14p/onecoat, cloned at `/home/user/onecoat`; the crate is its root. Branches follow git flow (see below). | shardulvs/xnotes-android, the phone app; only a reference for porting, cloned into the scratchpad when needed. |
+| **develop** | The bleeding-edge branch of the repo. Finished features and fixes are merged into it; it may always be pushed. | `main`. |
+| **main** | The release branch: only release (and hotfix) merges, each tagged `vX`. Pushed only with the owner's OK. | `develop`. |
+| **feature / bugfix branch** | A local branch `feature/<name>` or `bugfix/<name>` from `develop`, merged back with `--no-ff` when done. | A release branch. |
+| **release branch** | `release/X`, made from `develop` for one release (CHANGES, version, checks); merged into `main` (tagged) and back into `develop`. | A hotfix branch (`hotfix/X`, from `main`). |
+| **git flow** | Vincent Driessen's branching model ("A successful Git branching model", 2010), used since Dec 14. | GitHub flow (one branch). |
 | **CI** | The checks GitHub Actions runs on g14p/onecoat (`.github/workflows/ci.yml`): tests and clippy on every push; on a version tag also the Nix debug build, the .deb and a GitHub Release. | The local checks before a commit (`tools/release/commit.sh`). |
 | **GPU / graphics card** | The chip that draws the window. "Use GPU for strokes" (Settings) has it draw pencil strokes too; off by default. | The **processor** (CPU), which draws them otherwise. |
 | **shader** | A small program the graphics card runs once per pixel. OneCoat's pencil shader repeats the processor's pencil steps. | |

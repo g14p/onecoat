@@ -67,11 +67,14 @@ the README never rebuilds.
 
 `.github/workflows/ci.yml` runs on GitHub:
 
-- **every push to main and every pull request:** both test runs and clippy (with the libraries
+- **every push to `main` or `develop` and every pull request:** both test runs and clippy (with the libraries
   cached between runs);
 - **a version tag** such as `v0.45.0` (`git tag v0.45.0 && git push origin v0.45.0`): also the Nix
   debug build, the .deb and its check, then a GitHub Release with the .deb and that version's
   section of `md/CHANGES.md`. The tag must match `version` in `Cargo.toml`.
+
+Branches follow git flow (INTENTIONS 156): `develop` is the bleeding edge, `main` gets only
+releases, and each release on `main` carries its tag.
 
 The **Actions** tab on GitHub shows each run and its log; **Run workflow** there starts the tests
 and the Nix build by hand.
@@ -129,5 +132,5 @@ and, for the Nix store, downloads.
   it costs time once, but debug builds then render PDFs at nearly release speed.
 - **Use the debug Nix build to check** (`nix build .#debug`, 131 s) and the release one
   (`nix build`, 10+ min) only for the program you keep.
-- **Let GitHub build:** pushing to main runs the tests there (see *GitHub Actions*), so your own
+- **Let GitHub build:** pushing to `develop` runs the tests there (see *GitHub Actions*), so your own
   machine doesn't have to.

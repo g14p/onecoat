@@ -1,5 +1,5 @@
 # OneCoat CI (INTENTIONS 154).
-# Every push and pull request: the tests and clippy, built without debug info as
+# Every push to main or develop and every pull request: the tests and clippy, built without debug info as
 # tools/release/commit.sh does (with it, the test programs take some 20 GB).
 # A version tag (v0.45.0): also the Nix debug build (runs the tests again), the .deb built in
 # Debian 12, installed and started in Debian 12, Debian 13 and Ubuntu 24.04, and a GitHub
@@ -7,7 +7,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:

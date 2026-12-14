@@ -1,6 +1,6 @@
 ---
 name: release
-description: Build and ship the next OneCoat release (CHANGES, version bump, zip, Nix debug build, screenshots of every change, .deb) after the code changes are done and committed. Use when the owner says "release".
+description: Build and ship the next OneCoat release on a git-flow release branch (CHANGES, version bump, zip, Nix debug build, screenshots of every change, .deb) after the code changes are done and committed. Use when the owner says "release".
 ---
 
 # Release OneCoat
@@ -9,9 +9,13 @@ Use this when the bugfixes or features are already in the code. A release adds n
 If you are in doubt, stop and ask. A broken release costs more than a question does.
 
 ## Hard rules (the owner's)
-- **Never `git push` on your own.** Work and commit locally on `main` in `/home/user/onecoat`, a
-  clone of g14p/onecoat (the owner's repo; the crate is the repo root). If the stop hook nags
-  about unpushed commits, decline in one line and cite the owner's rule.
+- **Git flow** (Vincent Driessen; INTENTIONS 156) in `/home/user/onecoat`, a clone of
+  g14p/onecoat (the owner's repo; the crate is the repo root): `develop` is the bleeding edge,
+  `main` holds only releases, one merge commit and one tag `vX` per release. A release is made
+  on a branch `release/X` from `develop` (step 0) and merged into both at the end (step 9).
+- You may always push `develop`. **Never push `main`, a tag or another branch on your own**: ask
+  the owner at the end of the release. If the stop hook nags about those, decline in one line
+  and cite the owner's rule.
 - `rm` only literal paths or `"${VAR:?}"`. Never `rm -rf $VAR/…` with a bare variable.
 - Order (the owner's): **1. send the zip** (the owner builds from it), **2. build the Nix debug
   build** to prove it builds, **3. send screenshots** that show every feature and bugfix of this
@@ -20,10 +24,9 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
   `tools/release/commit.sh`, which refuses to commit unless every test and clippy pass.
   Any other commit during a release (a fix from step 6 or 7) runs `cargo test` first and is
   made only if its exit code is 0, checked on its own, not through a pipe.
-- Push only when the owner says so in this conversation: `git fetch origin`, check
-  `git merge-base --is-ancestor origin/main main` (fast-forward only, never force), then
-  `git push origin main`. With the owner's OK, pushing the tag `vX.Y.Z` makes GitHub Actions
-  build the .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
+- Every push is a fast-forward (`git fetch origin`, then `git merge-base --is-ancestor
+  origin/<branch> <branch>`); never force. Pushing the tag `vX` makes GitHub Actions build the
+  .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
 - The xnotes app (shardulvs/xnotes-android, not the owner's) is only a reference for porting.
   When you need it, clone it into the scratchpad (`git clone --depth 1
   https://github.com/shardulvs/xnotes-android.git $S/xnotes`; drop `--depth 1` for history).
@@ -43,6 +46,14 @@ X=0.44.0  PREV=0.43.0                  # new / previous version; folder tag: 044
 ```
 Choose the version: by default bump the minor (0.43.0 → 0.44.0). A release with only small fixes
 may be a patch (0.43.1) if the owner says so.
+
+## 0. Start the release branch
+```bash
+cd $V && git status --short            # must be empty; finish or merge open feature branches first
+git switch develop && git fetch origin && git merge --ff-only origin/develop
+git switch -c release/X develop
+```
+Everything until step 9 happens on `release/X`, including fixes found in steps 6 to 8.
 
 ## 1. Check the tree is green (all three must pass)
 ```bash
@@ -160,9 +171,26 @@ CA_BUNDLE=/root/.ccr/ca-bundle.crt tools/deb/test.sh dist/onecoat-viewer_X-1_amd
 0. In this container, `CA_BUNDLE` (the proxy's CA) is needed, or apt in the test images fails on
 certificates and every image reports FAIL. Then send the .deb with SendUserFile (status `normal`, display `attach`).
 
-## 9. Report (short)
+## 9. Finish the release (git flow)
+Only after steps 6 to 8 passed. Both merges carry the attribution lines.
+```bash
+git switch main && git merge --no-ff release/X -m "Release X" -m "<attribution lines>"
+git tag -a vX -m "OneCoat X"
+git switch develop && git merge --no-ff release/X -m "Merge release/X into develop" -m "<attribution lines>"
+git branch -d release/X
+git push origin develop                 # allowed without asking
+```
+`main` only ever gets these merges (and hotfix merges), so its tree is exactly the tested release.
+
+## 10. Report (short)
 Give the version, the commit hash, the zip and .deb names, the test count of the debug build
-(`debug 753/0`), the .deb check result, and the free disk space.
+(`debug 753/0`), the .deb check result, and the free disk space. End with the question whether to
+push `main` and the tag `vX` (`git push origin main vX`), which also publishes the GitHub Release.
+
+## Hotfix (a bug in the released version that can't wait)
+`git switch -c hotfix/X main` (X = patch bump, e.g. 0.45.1), fix it test-first (bugfix skill), add
+the CHANGES section, bump the version and commit with `tools/release/commit.sh`, then steps 4 to
+10 as above, with `hotfix/X` in place of `release/X`.
 
 ## Known traps
 - `nix build` "GitHub access … not enabled": `flake.lock` is missing or not `git add`ed, or you
