@@ -454,7 +454,10 @@ fn the_stroke_text_overlap_handler_settings_are_kept_and_clamped() {
     assert!(d.ink_follows_text);
     assert_eq!(d.drawing_clearance_mm, 2.0);
     assert!(!d.show_drawings);
+    assert!(!d.show_parents);
     let mut s = d.clone();
+    s.show_parents = true;
+    assert!(Settings::from_json(&s.to_json()).show_parents, "Show parents is kept");
     s.drawing_clearance_mm = -1.5;
     s.show_drawings = true;
     s.ink_follows_text = false;

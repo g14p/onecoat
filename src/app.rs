@@ -391,6 +391,11 @@ pub struct App {
     /// Debug mode's "Show detected drawings": the drawings of the shown note, for its path, its
     /// version and the clearance (md/stroke-text-overlap.md).
     drawings_seen: Option<((PathBuf, u64, u32), Vec<crate::inkfollow::Drawing>)>,
+    /// The debug view of what ink belongs to: the mark drawings with the character each follows.
+    parents_seen: Option<((PathBuf, u64), Vec<crate::inkfollow::Parented>)>,
+    /// What the stroke-text overlap handler remembers between edits of the open note (never
+    /// saved; INTENTIONS 174).
+    ink_memory: Option<(PathBuf, crate::inkfollow::Memory)>,
     /// What the pages ahead were last asked for: (note's PDF key, page in view, scale).
     ahead_for: Option<(u64, usize, u32)>,
     /// Pages on screen asked for a quick low-res render, not done yet: (key, note page).
@@ -811,6 +816,8 @@ impl App {
             pdf_inflight: Default::default(),
             ahead_px: None,
             drawings_seen: None,
+            parents_seen: None,
+            ink_memory: None,
             ahead_for: None,
             pdf_low_asked: Default::default(),
             pdf_on_screen: Default::default(),
@@ -3950,6 +3957,28 @@ impl App {
                         self.drawings_seen = Some((key, crate::inkfollow::drawings(&lines, &ink)));
                     }
                 }
+                let show_parents = debug() && self.settings.show_parents;
+                if show_parents {
+                    let key = (shown.path.clone(), shown.session.version());
+                    if self.parents_seen.as_ref().is_none_or(|(k, _)| *k != key) {
+                        let (marks, pictures) = crate::inkfollow::ink_of(shown.session.doc());
+                        let sheets = crate::inkfollow::sheets_of(&shown.note);
+                        let (lines, glyphs) = match (shown.flow.as_deref(), shown.flow_text.as_deref()) {
+                            (Some(frame), Some(flow)) => (crate::inkfollow::lines_of(frame), crate::inkfollow::glyphs_of(flow, frame)),
+                            _ => (Vec::new(), Vec::new()),
+                        };
+                        let ink = crate::inkfollow::Ink { marks: &marks, pictures: &pictures, sheets: &sheets, clearance: 0.0 };
+                        self.parents_seen = Some((key, crate::inkfollow::parents(&lines, &glyphs, &ink)));
+                    }
+                }
+                let seen_parents: &[crate::inkfollow::Parented] = match (&self.parents_seen, show_parents) {
+                    (Some((_, p)), true) => p,
+                    _ => &[],
+                };
+                let homes: Vec<(usize, [f64; 4])> = match (&self.ink_memory, show_parents) {
+                    (Some((p, m)), true) if *p == shown.path => m.homes.iter().filter_map(|k| Some((k.0, *m.rects.get(k)?))).collect(),
+                    _ => Vec::new(),
+                };
                 let seen_drawings: &[crate::inkfollow::Drawing] = match (&self.drawings_seen, show_drawings) {
                     (Some((_, d)), true) => d,
                     _ => &[],
@@ -4194,6 +4223,19 @@ impl App {
                         page_painter.rect_filled(r(d.zone), 0.0, fill);
                         page_painter.rect_stroke(r(d.zone), 0.0, Stroke::new(1.0, fill.gamma_multiply(3.0)), StrokeKind::Inside);
                         page_painter.rect_stroke(r(d.rect), 0.0, Stroke::new(1.5, line), StrokeKind::Inside);
+                    }
+                    let green = Color32::from_rgb(20, 160, 60);
+                    let at = |x: f64, y: f64| page_rect.min + Vec2::new(x as f32 * s, y as f32 * s);
+                    for (d, g) in seen_parents.iter().filter(|(d, _)| d.page == pi) {
+                        let from = at(d.rect[0] + d.rect[2] / 2.0, d.rect[1] + d.rect[3] / 2.0);
+                        let to = at((g.left + g.right) / 2.0, g.bottom);
+                        page_painter.line_segment([from, to], Stroke::new(1.5, green));
+                        page_painter.circle_filled(to, 3.0, green);
+                    }
+                    for (_, b) in homes.iter().filter(|(p, _)| *p == pi) {
+                        let rect = Rect::from_min_max(at(b[0], b[1]), at(b[0] + b[2], b[1] + b[3]));
+                        let dashes = egui::Shape::dashed_line(&[rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()], Stroke::new(1.5, green), 6.0, 4.0);
+                        page_painter.extend(dashes);
                     }
                     if let Some(search) = &self.search {
                         for (k, h) in search.hits.iter().enumerate().filter(|(_, h)| h.page == pi) {
@@ -7527,7 +7569,10 @@ impl App {
             (true, Some(old_frame), Some(old_flow)) => {
                 let sheets = crate::inkfollow::sheets_of(&shown.note);
                 let clearance = self.settings.drawing_clearance_mm as f64 * crate::inkfollow::PX_PER_MM;
-                crate::inkfollow::ops(shown.session.doc(), &sheets, clearance, (&old_flow, &old_frame), (&t.flow, &new_frame))
+                let memory = self.ink_memory.take().filter(|(p, _)| *p == shown.path).map(|(_, m)| m).unwrap_or_default();
+                let (ops, memory) = crate::inkfollow::ops(shown.session.doc(), &sheets, clearance, (&old_flow, &old_frame), (&t.flow, &new_frame), &memory);
+                self.ink_memory = Some((shown.path.clone(), memory));
+                ops
             }
             _ => Vec::new(),
         };

@@ -155,10 +155,11 @@ pub enum Toggle {
     ShowBookmarks,
     BookmarksFolded,
     ShowDrawings,
+    ShowParents,
 }
 
 impl Toggle {
-    pub const ALL: [Toggle; 17] = [
+    pub const ALL: [Toggle; 18] = [
         Toggle::SmartSync,
         Toggle::VimPaging,
         Toggle::GpuStrokes,
@@ -175,6 +176,7 @@ impl Toggle {
         Toggle::UsageMetrics,
         Toggle::Debug,
         Toggle::ShowDrawings,
+        Toggle::ShowParents,
         Toggle::TouchpadZoom,
     ];
 }
@@ -197,6 +199,7 @@ pub fn toggle_mut(s: &mut Settings, t: Toggle) -> &mut bool {
         Toggle::UsageMetrics => &mut s.usage_metrics,
         Toggle::Debug => &mut s.debug,
         Toggle::ShowDrawings => &mut s.show_drawings,
+        Toggle::ShowParents => &mut s.show_parents,
         Toggle::TouchpadZoom => &mut s.touchpad_zoom,
         Toggle::TapDragDraw => &mut s.tap_drag_draw,
     }
@@ -282,7 +285,7 @@ impl Item {
                     .concat(),
                 ),
                 Topic::Debug => (
-                    vec![Item::Toggle(Toggle::Debug), Item::Toggle(Toggle::ShowDrawings)],
+                    vec![Item::Toggle(Toggle::Debug), Item::Toggle(Toggle::ShowDrawings), Item::Toggle(Toggle::ShowParents)],
                     vec![],
                 ),
             };
@@ -301,7 +304,7 @@ impl Item {
             Item::Toggle(Toggle::FormatWholePart | Toggle::VimEditing | Toggle::InkFollowsText | Toggle::SmartOverflow) | Item::DrawingClearance => Topic::Typing,
             Item::Toggle(Toggle::NoteOrder | Toggle::Subnotes | Toggle::RememberPlace | Toggle::ShowBookmarks | Toggle::BookmarksFolded) | Item::NewNoteKind | Item::NotesWidth => Topic::Notes,
             Item::Language | Item::Toggle(Toggle::UsageMetrics) => Topic::App,
-            Item::Toggle(Toggle::Debug | Toggle::ShowDrawings) => Topic::Debug,
+            Item::Toggle(Toggle::Debug | Toggle::ShowDrawings | Toggle::ShowParents) => Topic::Debug,
             Item::Shortcut(a) => Topic::of_scope(a.scope()),
             Item::Fixed(f) => Topic::of_scope(f.scope()),
         }
@@ -309,7 +312,7 @@ impl Item {
 
     /// Shown in the settings window only in debug mode (or when searched for).
     pub fn debug_only(self) -> bool {
-        matches!(self, Item::Toggle(Toggle::ShowDrawings))
+        matches!(self, Item::Toggle(Toggle::ShowDrawings | Toggle::ShowParents))
     }
 
     pub fn label(self, de: bool) -> String {
@@ -324,6 +327,7 @@ impl Item {
             Item::Toggle(Toggle::InkFollowsText) => t("Stroke-text overlap handler: drawings follow the typed text", "Strich-Text-Überlappungsschutz: Zeichnungen folgen dem getippten Text"),
             Item::DrawingClearance => t("Space kept between drawings and text", "Abstand zwischen Zeichnungen und Text"),
             Item::Toggle(Toggle::ShowDrawings) => t("Show detected drawings", "Erkannte Zeichnungen zeigen"),
+            Item::Toggle(Toggle::ShowParents) => t("Show what ink belongs to", "Zeigen, wozu Tinte gehört"),
             Item::Toggle(Toggle::SmartOverflow) => t("Enter on a full page uses blank lines first", "Enter auf voller Seite nimmt zuerst leere Zeilen"),
             Item::Toggle(Toggle::NoteOrder) => t("Sort notes by dragging", "Notizen durch Ziehen sortieren"),
             Item::Toggle(Toggle::Subnotes) => t("Subnotes", "Unterseiten"),
@@ -355,6 +359,7 @@ impl Item {
             Item::Toggle(Toggle::SmartOverflow) => "When Enter would push the page's last line on to the next page, blank lines below the caret on that page go first (the lowest first), so the pages after stay as they are. With no blank line below the caret, or the caret on the last line, the text goes on to the next page. Off: Enter always pushes the text on.",
             Item::Toggle(Toggle::InkFollowsText) => "When typing in OneCoat moves lines up or down (Enter, deleting lines), the drawings on them move with them, in the same undo step: always whole, never torn apart. Ink close together is one drawing; circles, underlines and highlights on different lines stay apart. A drawing that was clear of the text stays clear (it may go a little up, down or sideways), one that would leave its page stays, and ink on PDF pages or on pictures never moves. Enter never eats a blank line when that would push text into a drawing. Edits on the phone do not move ink.",
             Item::DrawingClearance => "How much space a drawing that was clear of the text keeps from it when lines move (the keep-out zone around it), in mm. Negative: the zone is smaller than the drawing, so text may come that far into it.",
+            Item::Toggle(Toggle::ShowParents) => "Debug mode only: a green line links each mark on the text (strikethrough, underline, circle) to the character it follows, and a dashed green frame marks ink the text was on or in, which the text may leave and come back into without pushing it away.",
             Item::Toggle(Toggle::ShowDrawings) => "Debug mode only: frame each drawing the stroke-text overlap handler sees (blue) with its keep-out zone (light blue); orange: it already lies on the text; grey: it never moves (PDF page or picture).",
             Item::Toggle(Toggle::VimEditing) => "In the text and in text boxes, Escape goes to normal mode: h j k l move the caret, commands like 5jdd, dw, ciw, yy and p work, v and V select; i, a or o write on, u undoes, Escape again stops typing.",
             Item::Toggle(Toggle::NoteOrder) => "Drag a note up or down the list. Off: the notes are listed as they were made, oldest first. The order is kept in .onecoat/note-display-order.json at the top of the vault, never in the notes.",

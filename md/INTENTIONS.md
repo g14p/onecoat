@@ -3271,3 +3271,18 @@ The owner's words: "please merge every release into the main branch".
 - **Open**: when Backspace brings text back into a sketch it left, keep-distance ("a clear drawing stays
   clear", 162) pushes the sketch up ahead of the text; after N Enters and N
   Backspaces it ends N lines higher. Asked his majesty whether text may re-enter a drawing it left.
+
+## 174. Text parents ink; text may come back into a drawing (Dec 14)
+
+- **Asked**: his majesty: text lines parent the ink drawn on them; text may leave a drawing it was
+  in and come back; nothing is stored in the .xnote. This answers 173's open question.
+- **Decision** (spec: `md/text-parents-ink.md`):
+  - A text mark follows the first of its anchor characters that the edit kept, in x and y, so a
+    strike goes along when its word wraps. Deleting all its characters (a pure deletion) removes
+    the mark in the same undo step; typing over them keeps it.
+  - Ink that had text on or in it during the session is a home: text may pass through it without
+    pushing it. A pushed drawing springs back as far as the text allows.
+  - Homes and pushes are kept in memory per note, forgotten when the ink is changed by other
+    means, and never saved.
+  - Outlines (polygons) were not built; the anchors made them unnecessary for the reported case.
+  - Debug toggle "Show what ink belongs to" shows the links and the homes.
