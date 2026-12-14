@@ -4,6 +4,18 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.46.0
+- A strikethrough, underline or circle on a word follows that word as you type, also when the word moves to the next line or out of a bigger drawing round the text.
+  de: Eine Durchstreichung, Unterstreichung oder ein Kreis um ein Wort folgt beim Tippen diesem Wort, auch wenn es in die nächste Zeile rutscht oder aus einer größeren Zeichnung um den Text herauswandert.
+- Deleting a struck-through word also deletes its strike; Ctrl+Z brings both back.
+  de: Löschst du ein durchgestrichenes Wort, verschwindet auch der Strich; Strg+Z holt beides zurück.
+- Text may leave a drawing it was in and come back without pushing the drawing, and a drawing pushed away by text moves back when the text does.
+  de: Text darf eine Zeichnung, in der er stand, verlassen und zurückkehren, ohne sie wegzuschieben, und eine vom Text weggeschobene Zeichnung rückt zurück, wenn der Text zurückgeht.
+- Debug setting "Show what ink belongs to" shows which word each mark follows.
+  de: Die Debug-Einstellung "Zeigen, wozu Tinte gehört" zeigt, welchem Wort jede Markierung folgt.
+- The pencil button in the toolbar draws a real pencil line.
+  de: Der Bleistift-Knopf in der Werkzeugleiste zeigt einen echten Bleistiftstrich.
+
 ## 0.45.0
 - In paging mode, gg now stops high enough above the first page that its page markers show in full.
   de: Im Blättermodus hält gg jetzt so weit über der ersten Seite an, dass ihre Seitenlesezeichen ganz zu sehen sind.
