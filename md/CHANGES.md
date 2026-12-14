@@ -4,6 +4,20 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.45.0
+- In paging mode, gg now stops high enough above the first page that its page markers show in full.
+  de: Im Blättermodus hält gg jetzt so weit über der ersten Seite an, dass ihre Seitenlesezeichen ganz zu sehen sind.
+- Text you type no longer runs through your drawings: a drawing moves whole, keeps a small gap to the text (2 mm, adjustable), and Enter keeps the blank lines a drawing needs.
+  de: Getippter Text läuft nicht mehr durch deine Zeichnungen: eine Zeichnung rückt als Ganzes weiter, hält einen kleinen Abstand zum Text (2 mm, einstellbar), und Enter behält die Leerzeilen, die eine Zeichnung braucht.
+- Several OneCoats, or OneCoat and xnotes, can share one synced vault: both merge a note's changes the same way, and an order of notes or folders changed on one device no longer undoes the other's.
+  de: Mehrere OneCoats, oder OneCoat und xnotes, können einen synchronisierten Tresor teilen: beide führen Änderungen an einer Notiz gleich zusammen, und eine auf einem Gerät geänderte Reihenfolge von Notizen oder Ordnern macht die des anderen nicht mehr rückgängig.
+- Loading a desk fits both notes to the width of their half.
+  de: Beim Laden eines Schreibtischs passen beide Notizen in die Breite ihrer Hälfte.
+- A tutorial explains how to sync notes between your phone and computer (md/setup-syncing.md), and the README is short, with a demo.
+  de: Eine Anleitung erklärt, wie du Notizen zwischen Handy und Computer synchronisierst (md/setup-syncing.md), und die README ist kurz, mit einer Vorführung.
+- Each release is also on GitHub, with its .deb package.
+  de: Jedes Release steht auch auf GitHub, mit seinem .deb-Paket.
+
 ## 0.44.0
 - Desks: keep a split view in a slot with Ctrl+W A and a digit, and bring it back with Ctrl+W and the digit, or from Desks in the View ribbon.
   de: Schreibtische: eine geteilte Ansicht mit Strg+W A und einer Ziffer in einem Platz ablegen und mit Strg+W und der Ziffer zurückholen, oder über Schreibtische im Ansicht-Menüband.
