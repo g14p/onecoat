@@ -20,6 +20,8 @@ what you can't decide yourself.
   check passed), push `develop` without asking: `git push origin develop`, fast-forward only,
   never force. `main` is pushed only at the end of a release (`skills/release.md`); never push a tag or any
   other branch without the owner's OK in this conversation.
+- If the push is refused because `origin` moved (the owner edited on GitHub), follow
+  "When the owner changed something too" in `AGENTS.md`: merge his changes, never drop them.
 - Write the test first. Tests never depend on timing.
 - Don't extend the xnote format. Only `.xnote` files matter. A "page" is a page of an .xnote. If
   a feature seems to need new file data, stop and ask.

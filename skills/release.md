@@ -28,8 +28,9 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
   Any other commit during a release (a fix from step 6 or 7) runs `cargo test` first and is
   made only if its exit code is 0, checked on its own, not through a pipe.
 - Every push is a fast-forward (`git fetch origin`, then `git merge-base --is-ancestor
-  origin/<branch> <branch>`); never force. Pushing the tag `vX` makes GitHub Actions build the
-  .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
+  origin/<branch> <branch>`); never force. If `origin` moved because the owner edited on
+  GitHub, follow "When the owner changed something too" in `AGENTS.md`.
+  Pushing the tag `vX` makes GitHub Actions build the .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
 - The xnotes app (shardulvs/xnotes-android, not the owner's) is only a reference for porting.
   When you need it, clone it into the scratchpad (`git clone --depth 1
   https://github.com/shardulvs/xnotes-android.git $S/xnotes`; drop `--depth 1` for history).

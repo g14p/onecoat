@@ -20,6 +20,8 @@ the start, not at the end.
   check passed), push `develop` without asking: `git push origin develop`, fast-forward only,
   never force. `main` is pushed only at the end of a release (`skills/release.md`); never push a tag or any
   other branch without the owner's OK in this conversation.
+- If the push is refused because `origin` moved (the owner edited on GitHub), follow
+  "When the owner changed something too" in `AGENTS.md`: merge his changes, never drop them.
 - Test first: write a failing test, then make it pass. **Tests never depend on timing.** No
   sleeps, no real clocks, nothing that varies with file mtimes or core count. Pass times and
   durations in as plain values.
