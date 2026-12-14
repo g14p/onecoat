@@ -15,8 +15,11 @@ what you can't decide yourself.
   (g14p/onecoat): `develop` is the bleeding edge, `main` holds only releases. Work on a local
   `feature/<short-name>` branch made from `develop` (a one-commit fix may go straight onto
   `develop`). Never commit on `main` directly.
-- You may always push `develop` (`git push origin develop`, fast-forward only, never force). Never
-  push `main`, a tag or any other branch without the owner's OK in this conversation.
+- Push only to g14p/onecoat (`origin` of `/home/user/onecoat`), never to any other repository.
+  Whenever you have merged a feature or bugfix branch into `develop` locally (after the full
+  check passed), push `develop` without asking: `git push origin develop`, fast-forward only,
+  never force. Never push `main`, a tag or any other branch without the owner's OK in this
+  conversation.
 - Write the test first. Tests never depend on timing.
 - Don't extend the xnote format. Only `.xnote` files matter. A "page" is a page of an .xnote. If
   a feature seems to need new file data, stop and ask.
