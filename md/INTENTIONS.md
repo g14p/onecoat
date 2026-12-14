@@ -3243,3 +3243,16 @@ The owner's words: "please merge every release into the main branch".
 - **Why**: his majesty's clone may have another name or place. The release skill's step 10 no
   longer starts the commands with `cd onecoat`; it says "go into the onecoat git folder and there
   run the command:" and then gives them.
+
+## 172. Agent rules in AGENTS.md; the owner's edits are a prompt (Dec 14)
+
+- **Why**: the commit and push rules lived only in the skills and in an agent's memory of the
+  conversation, so a commit made outside a skill read none of them. His majesty may also switch to
+  another agent (Mistral, for example) one day.
+- **How**: `AGENTS.md` at the repo root holds the rules every agent follows (git flow, tests before
+  commits, pushing). `CLAUDE.md` only imports it (`@AGENTS.md`). The skills point to it.
+- **The owner's edits**: when his majesty changed something on GitHub while an agent worked and the
+  push is refused, the agent reads his changes as a prompt, not a must-have: it keeps them exactly
+  if they make sense and may polish them if they are unpolished. It never just deletes them or
+  force-pushes over them unless he says so; it merges `origin/develop`, resolves conflicts, adapts
+  where needed, and tells him what it kept and what it changed.
