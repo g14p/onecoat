@@ -28,7 +28,7 @@ OneCoat tries to look like OneNote. It has three user profiles:
 
 You can already use OneCoat for your university notes, and it usually feels quite snappy. Some
 features may be missing and bugs may occur. For example, releases before 0.43 could not drag and
-drop strokes onto another page or note. The author didn't notice, because they usually do that in the Android client.
+drop strokes onto another page or note. The author didn't notice, because his majesty usually does that in the Android client.
 
 ## Platforms
 
