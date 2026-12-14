@@ -2922,3 +2922,13 @@ The owner said that "execute the feature skill" means: ask which new feature the
   on Arch from pacman). `make install` goes to `~/.local` without sudo; `PREFIX=/usr/local` for all
   users. Arch is not actively supported (149): it is built on demand and fixed on demand.
 - **Owner: README tutorial** "build OneCoat yourself" for NixOS, Debian-based and Arch-based.
+
+## 152. No commit with failing tests (Dec 14)
+- **Owner**: committing something with failing tests is unacceptable; the release skill must make
+  it impossible. Cause: in 0.44.0 the release commit ran `cargo test --test about | grep … && git
+  commit`; the pipe gave grep's exit code, so a failing test (a `→` the window font lacks, in
+  CHANGES) was committed and only amended afterwards.
+- Now the release commit is made only by `tools/release/commit.sh X "<attribution>"`: it checks
+  the version and the CHANGES heading, runs every test and clippy, and commits only if all pass;
+  otherwise it prints "NOT COMMITTED". Checked: with a failing test it refused and HEAD stayed.
+- Other commits during a release run `cargo test` first and check its exit code on its own.

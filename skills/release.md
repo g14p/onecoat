@@ -15,6 +15,10 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
 - Order (the owner's): **1. send the zip** (the owner builds from it), **2. build the Nix debug
   build** to prove it builds, **3. send screenshots** that show every feature and bugfix of this
   release working, **4. build and send the .deb**.
+- **No commit with failing tests** (the owner's). The release commit is made only by
+  `tools/release/commit.sh`, which refuses to commit unless every test and clippy pass.
+  Any other commit during a release (a fix from step 6 or 7) runs `cargo test` first and is
+  made only if its exit code is 0, checked on its own, not through a pipe.
 - Report the container's free disk space (`df -h /home | tail -1`) at the end of every answer.
 - Never put the owner's e-mail address anywhere.
 - Commit messages end with the attribution lines that the system reminder gives.
@@ -56,7 +60,8 @@ existing sections.
 - `Cargo.toml` line 3: `version = "X"`.
 - `Cargo.lock`: the `[[package]] name = "onecoat-viewer"` entry, its `version` line. Edit only
   that one line. Do not run `cargo update`.
-- `cargo test --test about` must now pass.
+- Commit only through `tools/release/commit.sh` (last item below): it runs every test and
+  clippy and commits only when all pass.
 - **`flake.lock`** pins nixpkgs and crane, so the owner's `nix run .` uses the same recipe as your
   build (the same store path; needed for sharing builds and for `--rebuild` checks, INTENTIONS 150).
   Update it only when necessary: a new Rust or crate needs a newer compiler, a library bug or
@@ -64,7 +69,12 @@ existing sections.
   `nix flake lock --override-input nixpkgs 'git+https://github.com/NixOS/nixpkgs?ref=nixos-unstable&shallow=1' --override-input crane 'git+https://github.com/ipetkov/crane?shallow=1'`
   (git URLs: the container cannot use `github:` ones), the full check and the Nix debug build, and one line in CHANGES ("Built with
   nixpkgs of DATE"). Otherwise leave it unchanged. Never edit it by hand.
-- `git -C $R add -A onecoat-viewer && git -C $R commit -m "Release X"` plus the attribution lines.
+- Commit: `tools/release/commit.sh X "<the attribution lines>"`. It checks the version and the
+  CHANGES heading, runs the whole test suite and clippy, and commits "Release X" only if all
+  pass; otherwise it prints the failures and "NOT COMMITTED". Fix them and run it again.
+  **Never commit a release by hand**, never `--amend` a release commit past the script, and never
+  chain `cargo test … | grep … && git commit`: the pipe reports grep's exit code, so a failing
+  test still commits (this happened in 0.44.0, the owner's rule: no commit with failing tests).
 
 ## 4. Release folder → zip
 The outer folder holds files from outside the crate (LICENSE, docs, sample-notes, the outer
@@ -133,10 +143,11 @@ never the owner's private notes. `stop` the app afterwards.
 From `$V` (needs Docker; start `dockerd` in the background if `docker info` fails):
 ```bash
 tools/deb/build.sh > $S/deb.log 2>&1; echo deb $?     # → $V/dist/onecoat-viewer_X-1_amd64.deb
-tools/deb/test.sh dist/onecoat-viewer_X-1_amd64.deb > $S/debtest.log 2>&1; echo debtest $?
+CA_BUNDLE=/root/.ccr/ca-bundle.crt tools/deb/test.sh dist/onecoat-viewer_X-1_amd64.deb > $S/debtest.log 2>&1; echo debtest $?
 ```
 `test.sh` installs it in Debian 12, Debian 13 and Ubuntu 24.04 and starts it there. Both must exit
-0. Then send the .deb with SendUserFile (status `normal`, display `attach`).
+0. In this container, `CA_BUNDLE` (the proxy's CA) is needed, or apt in the test images fails on
+certificates and every image reports FAIL. Then send the .deb with SendUserFile (status `normal`, display `attach`).
 
 ## 9. Report (short)
 Give the version, the commit hash, the zip and .deb names, the test count of the debug build
