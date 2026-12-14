@@ -18,6 +18,6 @@ so, fix the skill in the same turn. Then tell the owner which file changed and w
 
 To load them as Claude Code skills, link each one in (the `.claude/` folder is git-ignored):
 ```bash
-for n in release bugfix feature; do mkdir -p ../../.claude/skills/$n && ln -sf ../../../onecoat-viewer/skills/$n.md ../../.claude/skills/$n/SKILL.md; done
+for n in release bugfix feature; do mkdir -p .claude/skills/$n && ln -sf ../../../skills/$n.md .claude/skills/$n/SKILL.md; done
 ```
-(run it from `onecoat-viewer/skills`).
+(run it from the repo root).

@@ -11,7 +11,7 @@ Most of the time lost on past bugs went to fixing the wrong thing. So spend your
 the start, not at the end.
 
 ## 0. Hard rules (the owner's)
-- Never `git push`. Commit locally on `xnote-smart-sync`.
+- Never `git push`. Commit locally on `main` in `/home/user/onecoat`.
 - Test first: write a failing test, then make it pass. **Tests never depend on timing.** No
   sleeps, no real clocks, nothing that varies with file mtimes or core count. Pass times and
   durations in as plain values.
@@ -85,7 +85,7 @@ pure function in a module (as `keyseq`, `modes`, `focuskeys` and `usage` do), te
 
 ## 4. Reproduce, fix, verify
 ```bash
-cd /home/user/xnotes-android/onecoat-viewer
+cd /home/user/onecoat
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 cargo test --test <file> <name>            # the new test must fail first, for the right reason
 ```

@@ -11,7 +11,7 @@ The owner explains things once. Your job is to turn that into decisions quickly,
 what you can't decide yourself.
 
 ## 0. Hard rules (the owner's), same as the bugfix skill
-- Never `git push`. Commit locally on `xnote-smart-sync`. Write the test first. Tests never
+- Never `git push`. Commit locally on `main` in `/home/user/onecoat`. Write the test first. Tests never
   depend on timing.
 - Don't extend the xnote format. Only `.xnote` files matter. A "page" is a page of an .xnote. If
   a feature seems to need new file data, stop and ask.
@@ -132,7 +132,7 @@ Build test-first: put the decision in a pure function in a module (as `keyseq`, 
 `usage` and `clip` do) and test it in `tests/<module>.rs`. Keep `app.rs` as glue only. Then run
 the full check:
 ```bash
-cd /home/user/xnotes-android/onecoat-viewer && export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+cd /home/user/onecoat && export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 cargo test --no-fail-fast 2>&1 | grep -E "FAILED|panicked|^test result: F"
 mkdir -p /dev/shm/oc-tmp && TMPDIR=/dev/shm/oc-tmp cargo test --no-fail-fast -- --test-threads=1 2>&1 | grep -E "FAILED|panicked"
 cargo clippy --all-targets 2>&1 | grep -E "^(warning|error)" | sort | uniq -c

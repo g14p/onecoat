@@ -21,9 +21,9 @@ Words are used as in [GLOSSARY.md](GLOSSARY.md): a **folder** is what OneNote ca
 *inside* a note. Sizes are in egui **points** (1 point = 1 pixel at 100 % display scale; 96 points
 = 1 inch).
 
-The code is in `onecoat-viewer/` on the branch `xnote-smart-sync` of the local repository (never
-pushed). Earlier stages are on the branches `onecoat` (the first, full design), `xnote-viewer` (the
-stripped-down viewer) and `xnote-editor`.
+The code is in g14p/onecoat (local clone `/home/user/onecoat`, branch `main`). Until Dec 14 it was
+the subfolder `onecoat-viewer/` of a local clone of shardulvs/xnotes-android (branch
+`xnote-smart-sync`; earlier stages `onecoat`, `xnote-viewer`, `xnote-editor`), see 155.
 
 ---
 
@@ -2995,3 +2995,14 @@ asked for a Build.md that explains:
     version's CHANGES section;
   - the tag must match `Cargo.toml`.
 - Screenshots of CHANGES bullets and live checks stay local: they need someone to look at them.
+
+## 155. Develop directly in g14p/onecoat (Dec 14)
+- The owner asked to develop directly in a clone of g14p/onecoat (`/home/user/onecoat`, branch
+  `main`) instead of the subfolder `onecoat-viewer/` of the local xnotes-android clone. The
+  `git subtree split` step is gone; pushing is a plain fast-forward `git push origin main`, still
+  only when the owner says so.
+- When the xnotes app is needed as a reference, clone it again, shallow or full, into the
+  scratchpad. Nothing is ever committed or pushed there.
+- The skills (`release.md`, `feature.md`, `bugfix.md`, `skills/README.md`) and
+  `tools/release/commit.sh` were updated for the new layout. Release zips keep their layout
+  (`onecoat-viewer-X/onecoat-viewer/`).

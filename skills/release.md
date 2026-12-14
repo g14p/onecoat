@@ -9,8 +9,9 @@ Use this when the bugfixes or features are already in the code. A release adds n
 If you are in doubt, stop and ask. A broken release costs more than a question does.
 
 ## Hard rules (the owner's)
-- **Never `git push` on your own.** Commit locally on branch `xnote-smart-sync`. The stop hook
-  nags about unpushed commits. Decline that in one line, citing the owner's rule.
+- **Never `git push` on your own.** Work and commit locally on `main` in `/home/user/onecoat`, a
+  clone of g14p/onecoat (the owner's repo; the crate is the repo root). If the stop hook nags
+  about unpushed commits, decline in one line and cite the owner's rule.
 - `rm` only literal paths or `"${VAR:?}"`. Never `rm -rf $VAR/…` with a bare variable.
 - Order (the owner's): **1. send the zip** (the owner builds from it), **2. build the Nix debug
   build** to prove it builds, **3. send screenshots** that show every feature and bugfix of this
@@ -19,11 +20,15 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
   `tools/release/commit.sh`, which refuses to commit unless every test and clippy pass.
   Any other commit during a release (a fix from step 6 or 7) runs `cargo test` first and is
   made only if its exit code is 0, checked on its own, not through a pipe.
-- Pushing happens only when the owner says so in this conversation, and then only the crate
-  to g14p/onecoat: `git subtree split --prefix=onecoat-viewer -b onecoat-split`, then
-  `git push https://github.com/g14p/onecoat.git onecoat-split:main`. Never push to `origin`
-  (shardulvs/xnotes-android). With the owner's OK, pushing the tag `vX.Y.Z` there makes GitHub
-  Actions build the .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
+- Push only when the owner says so in this conversation: `git fetch origin`, check
+  `git merge-base --is-ancestor origin/main main` (fast-forward only, never force), then
+  `git push origin main`. With the owner's OK, pushing the tag `vX.Y.Z` makes GitHub Actions
+  build the .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
+- The xnotes app (shardulvs/xnotes-android, not the owner's) is only a reference for porting.
+  When you need it, clone it into the scratchpad (`git clone --depth 1
+  https://github.com/shardulvs/xnotes-android.git $S/xnotes`; drop `--depth 1` for history).
+  Never commit into it or push to it. Until Dec 14 OneCoat lived in its subfolder
+  `onecoat-viewer/` on the local branch `xnote-smart-sync`; that history is on g14p/onecoat.
 - Build and test without debug info (`CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
   CARGO_INCREMENTAL=0`); with it, the test build is about 20 GB and fills the container.
 - Report the container's free disk space (`df -h /home | tail -1`) at the end of every answer.
@@ -32,8 +37,7 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
 
 ## Variables
 ```bash
-R=/home/user/xnotes-android            # git root
-V=$R/onecoat-viewer                    # the crate; cargo, tests and nix run here
+V=/home/user/onecoat                   # git root = the crate; cargo, tests and nix run here
 S=<your scratchpad dir>                # release folders live here, NOT in the repo
 X=0.44.0  PREV=0.43.0                  # new / previous version; folder tag: 044 / 043
 ```
@@ -90,12 +94,12 @@ README). Copy it from the previous release and replace only the crate:
 cp -a $S/relPREVTAG $S/relXTAG && mv $S/relXTAG/onecoat-viewer-PREV $S/relXTAG/onecoat-viewer-X
 D=$S/relXTAG/onecoat-viewer-X
 rm -rf "${D:?}/onecoat-viewer"
-(cd $R && git archive HEAD onecoat-viewer | tar -x -C "$D")
+(cd $V && git archive --prefix=onecoat-viewer/ HEAD | tar -x -C "$D")
 ```
 If `$S/relPREVTAG` is gone (fresh container), rebuild it from the previous zip, which is still in
-`$R/dist/onecoat-viewer-PREV.zip`:
+`$V/dist/onecoat-viewer-PREV.zip`:
 ```bash
-mkdir $S/relPREVTAG && cd $S/relPREVTAG && unzip -q $R/dist/onecoat-viewer-PREV.zip
+mkdir $S/relPREVTAG && cd $S/relPREVTAG && unzip -q $V/dist/onecoat-viewer-PREV.zip
 ```
 Then edit the outer `$D/README.md`:
 - line 1 becomes `# OneCoat X`;
@@ -105,16 +109,16 @@ Then edit the outer `$D/README.md`:
 
 Zip it and send it:
 ```bash
-(cd $S/relXTAG && zip -qr $R/dist/onecoat-viewer-X.zip onecoat-viewer-X)
+(cd $S/relXTAG && zip -qr $V/dist/onecoat-viewer-X.zip onecoat-viewer-X)
 ```
-Send `$R/dist/onecoat-viewer-X.zip` with SendUserFile (status `normal`) **now, before the Nix
+Send `$V/dist/onecoat-viewer-X.zip` with SendUserFile (status `normal`) **now, before the Nix
 build**. The owner builds from it.
 
 ## 5. Free disk, unpack a clean copy
 ```bash
 rm -rf "${S:?}/relPREVTAG" "${S:?}"/unz0*      # old release and unpacked folders
 rm -rf "${V:?}/target/debug"                    # the biggest item (several GB)
-mkdir $S/unzXTAG && cd $S/unzXTAG && unzip -q $R/dist/onecoat-viewer-X.zip
+mkdir $S/unzXTAG && cd $S/unzXTAG && unzip -q $V/dist/onecoat-viewer-X.zip
 cd onecoat-viewer-X/onecoat-viewer && git init -q && git add -A   # flakes only see tracked files
 ```
 
