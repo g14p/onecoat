@@ -2965,3 +2965,33 @@ The owner said that "execute the feature skill" means: ask which new feature the
   - A screenkey-like row at the bottom shows every shortcut used.
 - The GIF lives in `md/`, not `assets/`. `assets/` is in the Nix fileset, so a GIF there
   would make Nix rebuild OneCoat.
+
+## 154. BUILD.md and GitHub Actions (Dec 14)
+
+**Request:** The owner asked how long builds take and how big they are, after the container's
+disk filled up twice. They agreed to building on GitHub Actions now that g14p/onecoat exists, and
+asked for a Build.md that explains:
+- how to run the tests;
+- how to debug and how to build;
+- how long each build takes;
+- which folders and files each build creates and what can be deleted;
+- how to make builds faster.
+
+**Accepted change:**
+- `md/BUILD.md` (all Markdown lives in `md/`), with the times measured on a 4-core machine at
+  0.44.0:
+  - tests run in 31 s (41 s single-threaded);
+  - a small change rebuilds in 29 s;
+  - rebuilding OneCoat with the libraries kept takes 4 min 45 s;
+  - the Nix debug build takes 131 s;
+  - the Nix release build takes over 10 min.
+  - Test builds take 3 GB without debug info and about 20 GB with it.
+  - It has a table of every build folder and what deletes it.
+- `.github/workflows/ci.yml`:
+  - every push to main and every pull request runs both test runs (normal, then one thread in
+    `/dev/shm`) and clippy, without debug info;
+  - a `v*` tag also runs the Nix debug build, builds the .deb in Debian 12, checks it in
+    Debian 12, Debian 13 and Ubuntu 24.04, and publishes a GitHub Release with the .deb and the
+    version's CHANGES section;
+  - the tag must match `Cargo.toml`.
+- Screenshots of CHANGES bullets and live checks stay local: they need someone to look at them.

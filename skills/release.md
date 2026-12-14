@@ -9,8 +9,8 @@ Use this when the bugfixes or features are already in the code. A release adds n
 If you are in doubt, stop and ask. A broken release costs more than a question does.
 
 ## Hard rules (the owner's)
-- **Never `git push`.** Commit locally on branch `xnote-smart-sync`. The stop hook nags about
-  unpushed commits. Decline that in one line, citing the owner's rule.
+- **Never `git push` on your own.** Commit locally on branch `xnote-smart-sync`. The stop hook
+  nags about unpushed commits. Decline that in one line, citing the owner's rule.
 - `rm` only literal paths or `"${VAR:?}"`. Never `rm -rf $VAR/…` with a bare variable.
 - Order (the owner's): **1. send the zip** (the owner builds from it), **2. build the Nix debug
   build** to prove it builds, **3. send screenshots** that show every feature and bugfix of this
@@ -19,6 +19,13 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
   `tools/release/commit.sh`, which refuses to commit unless every test and clippy pass.
   Any other commit during a release (a fix from step 6 or 7) runs `cargo test` first and is
   made only if its exit code is 0, checked on its own, not through a pipe.
+- Pushing happens only when the owner says so in this conversation, and then only the crate
+  to g14p/onecoat: `git subtree split --prefix=onecoat-viewer -b onecoat-split`, then
+  `git push https://github.com/g14p/onecoat.git onecoat-split:main`. Never push to `origin`
+  (shardulvs/xnotes-android). With the owner's OK, pushing the tag `vX.Y.Z` there makes GitHub
+  Actions build the .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
+- Build and test without debug info (`CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+  CARGO_INCREMENTAL=0`); with it, the test build is about 20 GB and fills the container.
 - Report the container's free disk space (`df -h /home | tail -1`) at the end of every answer.
 - Never put the owner's e-mail address anywhere.
 - Commit messages end with the attribution lines that the system reminder gives.

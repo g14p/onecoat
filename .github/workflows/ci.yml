@@ -1,0 +1,74 @@
+# OneCoat CI (INTENTIONS 154).
+# Every push and pull request: the tests and clippy, built without debug info as
+# tools/release/commit.sh does (with it, the test programs take some 20 GB).
+# A version tag (v0.45.0): also the Nix debug build (runs the tests again), the .deb built in
+# Debian 12, installed and started in Debian 12, Debian 13 and Ubuntu 24.04, and a GitHub
+# Release with the .deb and the release notes from md/CHANGES.md.
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test
+        run: cargo test --locked --no-fail-fast
+      - name: cargo test, one thread, temp files in /dev/shm
+        run: mkdir -p /dev/shm/oc-tmp && TMPDIR=/dev/shm/oc-tmp cargo test --locked --no-fail-fast -- --test-threads=1
+      - name: clippy
+        run: cargo clippy --locked --all-targets
+
+  nix:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: nix build .#debug (runs the tests)
+        run: nix build .#debug -L --no-link
+
+  deb:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, nix]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches Cargo.toml
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $v"; exit 1; }
+          grep -qx "## $v" md/CHANGES.md || { echo "md/CHANGES.md has no '## $v'"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Build the .deb in Debian 12
+        run: tools/deb/build.sh
+      - name: Install and start it in Debian 12, Debian 13, Ubuntu 24.04
+        run: tools/deb/test.sh dist/onecoat-viewer_${VERSION}-1_amd64.deb
+      - name: Release notes from md/CHANGES.md
+        run: awk -v h="## $VERSION" '$0==h {on=1; next} /^## / && on {exit} on' md/CHANGES.md > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: notes.md
+          files: dist/onecoat-viewer_${{ env.VERSION }}-1_amd64.deb

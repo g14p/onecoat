@@ -56,7 +56,8 @@ cargo test
 
 `cargo run` and `cargo test` build in debug mode by default; their files go to `target/debug/`,
 which grows to several GB (every test file is linked as its own program).
-`cargo clean` empties it.
+`cargo clean` empties it. [BUILD.md](BUILD.md) lists every build with its time and size,
+what can be deleted, how to debug and how to make builds faster.
 
 ### Installing it for good on a NixOS that uses flakes
 
