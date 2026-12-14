@@ -103,3 +103,40 @@ fn lines_of_spaces_are_blank_and_words_are_not() {
     assert_eq!(eat_blanks(&before, &mut after, 1, &lay), 1);
     assert_eq!(texts(&after), ["h1", "", "x", "h2", "y", "z"]);
 }
+
+/// Enter doesn't eat a blank line when that brings text closer to a drawing than allowed; a blank
+/// line higher up that harms nothing is eaten instead (INTENTIONS 162, md/stroke-text-overlap.md).
+#[test]
+fn enter_eats_no_blank_line_that_would_push_text_into_a_drawing() {
+    use onecoat_viewer::inkfollow::{harm, Ink, Mark, Sheet};
+    let lay = pages(8);
+    let before = flow(&["", "heading1", "", "", "heading2", "", "", "", "next page"]);
+    let old = lay(&before);
+    assert_eq!(page_of(&old, 8), 1, "the example page is full");
+    let line = |para: usize| old.pages[0].lines.iter().find(|l| l.para_index == para).unwrap();
+    // A drawing on the two blank lines at the bottom, a line and a bit below heading2, with no room
+    // below it on the page.
+    let (top, bottom) = (line(6).top + 8.0, line(7).bottom - 2.0);
+    let marks = [Mark { page: 0, index: 0, rect: [118.0, top, 300.0, bottom - top] }];
+    let sheets = [Sheet { width: 1240.0, height: line(7).bottom + 1.0, fixed: false }];
+    let ink = Ink { marks: &marks, pictures: &[], sheets: &sheets, clearance: 12.0 };
+    let harmed = |after: &TextFlow| harm(&ink, (&before, &old), (after, &lay(after)));
+    let mut plain = enter(&before, 1);
+    assert_eq!(harmed(&plain), 1, "plain Enter pushes heading2 into the drawing's zone");
+    assert_eq!(eat_blanks(&before, &mut plain.clone(), 2, &lay), 1);
+    assert_eq!(onecoat_viewer::overflowstop::eat_blanks_guarded(&before, &mut plain, 2, &lay, &harmed), 1);
+    assert_eq!(texts(&plain), texts(&before), "a blank line above heading2 went: it stays where it was");
+    assert_eq!(harmed(&plain), 0);
+}
+
+/// When every blank line would harm a drawing more than plain Enter, none is eaten and the text
+/// overflows.
+#[test]
+fn enter_eats_nothing_when_every_blank_line_would_harm_a_drawing() {
+    let lay = pages(6);
+    let before = flow(&["", "heading1", "", "", "heading2", "", "next page"]);
+    let mut after = enter(&before, 1);
+    let harm = |f: &TextFlow| if f.paragraphs.len() == 7 { 1 } else { 0 };
+    assert_eq!(onecoat_viewer::overflowstop::eat_blanks_guarded(&before, &mut after, 2, &lay, &harm), 0);
+    assert_eq!(texts(&after).len(), 8);
+}
