@@ -3237,3 +3237,9 @@ The owner's words: "please merge every release into the main branch".
   the paper's tooth), in the lead's grade, at the screen's pixel density; the app keeps the picture
   until the lead or the scale changes. The lead is drawn broad (about 3 points) and the paper coarse
   enough that the grain still shows at icon size. Pen and highlighter keep their smooth strokes.
+
+## 171. "Go into the onecoat git folder" instead of `cd onecoat` (Dec 14)
+
+- **Why**: his majesty's clone may have another name or place. The release skill's step 10 no
+  longer starts the commands with `cd onecoat`; it says "go into the onecoat git folder and there
+  run the command:" and then gives them.
