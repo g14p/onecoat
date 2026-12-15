@@ -6155,8 +6155,11 @@ impl App {
         // The pens and the eraser start where the button went down, at once; the other tools
         // once egui is sure it is a drag (6 points), so a click stays a click.
         let on_press = crate::editor::starts_on_press(self.tool, self.tap_draw_on());
-        let pressed_here = ui.input(|i| i.pointer.primary_pressed()) && resp.is_pointer_button_down_on();
-        if !flow_dragging && self.gesture.is_none() && (if on_press { pressed_here } else { resp.drag_started_by(egui::PointerButton::Primary) }) {
+        let strokes = on_press && !flow_dragging && !matches!(self.gesture, Some(Gesture::Lasso { .. } | Gesture::Move { .. } | Gesture::Resize { .. }));
+        if strokes {
+            self.stroke_input(resp, ui);
+        }
+        if !strokes && !flow_dragging && self.gesture.is_none() && resp.drag_started_by(egui::PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin()).or(pos);
             self.gesture = origin.and_then(|o| self.begin_gesture(o));
         }
@@ -6171,7 +6174,7 @@ impl App {
         }
         self.press_moves.extend(moves);
         let stroking = matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) && ui.input(|i| i.pointer.primary_down());
-        if let (Some(p), true) = (pos, resp.dragged_by(egui::PointerButton::Primary) || stroking) {
+        if let (Some(p), true) = (pos, !strokes && (resp.dragged_by(egui::PointerButton::Primary) || stroking)) {
             let free = ui.input(|i| i.modifiers.shift);
             self.drag_copy = ui.input(|i| i.modifiers.command);
             let moves = std::mem::take(&mut self.press_moves);
@@ -6183,7 +6186,7 @@ impl App {
             self.follow_gesture(p, free);
         }
         let tap_drawn = self.tap_draw_input(resp, ui);
-        if !tap_drawn && (resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down()))) {
+        if !tap_drawn && !strokes && (resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down()))) {
             // The moves of the frame the button was let go in end the stroke.
             if matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) {
                 let free = ui.input(|i| i.modifiers.shift);
@@ -6211,6 +6214,50 @@ impl App {
             }
         }
         self.gesture.is_none() && !flow_dragging && matches!(self.tool, Tool::Hand | Tool::Text)
+    }
+
+    /// The pens and the eraser: every press, move and release of the frame in order
+    /// ([crate::editor::stroke_steps]). A fast hand puts a release and the next press into one
+    /// frame; the moves between them, with the button up, must not join the two strokes (owner:
+    /// a fast H got lines he did not draw).
+    fn stroke_input(&mut self, resp: &egui::Response, ui: &egui::Ui) {
+        use crate::editor::{PointerStep, StrokeStep};
+        let events: Vec<PointerStep> = ui.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::PointerMoved(m) => Some(PointerStep::Moved([m.x, m.y])),
+                    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } => {
+                        Some(if *pressed { PointerStep::Pressed([pos.x, pos.y]) } else { PointerStep::Released([pos.x, pos.y]) })
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        let (rect, layer, ctx) = (resp.rect, resp.layer_id, ui.ctx().clone());
+        // On the page canvas, and no window or menu above it there.
+        let on_canvas = |p: [f32; 2]| {
+            let p = Pos2::new(p[0], p[1]);
+            rect.contains(p) && ctx.layer_id_at(p) == Some(layer)
+        };
+        let stroking = self.gesture.is_some();
+        let (steps, _) = crate::editor::stroke_steps(&events, stroking, on_canvas);
+        let free = ui.input(|i| i.modifiers.shift);
+        for step in steps {
+            match step {
+                StrokeStep::Begin([x, y]) => {
+                    self.finish_gesture();
+                    self.gesture = self.begin_gesture(Pos2::new(x, y));
+                }
+                StrokeStep::Follow([x, y]) => self.follow_gesture(Pos2::new(x, y), free),
+                StrokeStep::End => self.finish_gesture(),
+            }
+        }
+        // A release egui never reported (the window lost the pointer) still ends the stroke.
+        if self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+            self.finish_gesture();
+        }
+        self.press_moves.clear();
     }
 
     /// Whether a tap then a move draws (INTENTIONS 102): the setting, with a drawing tool.

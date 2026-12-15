@@ -35,6 +35,47 @@ pub fn starts_on_press(tool: Tool, tap_draw: bool) -> bool {
     }
 }
 
+/// What the pointer did during one frame, in order (egui's events, primary button only).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PointerStep {
+    Moved([f32; 2]),
+    Pressed([f32; 2]),
+    Released([f32; 2]),
+}
+
+/// What a stroke (pen, pencil, highlighter, eraser) does with them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StrokeStep {
+    Begin([f32; 2]),
+    Follow([f32; 2]),
+    End,
+}
+
+/// The strokes in one frame's pointer events, in order. A fast hand (or a busy frame) can put
+/// several presses and releases into one frame; the moves made with the button up between them
+/// draw nothing, so they never join two strokes (owner: a fast H got lines he did not draw).
+/// [stroking]: a stroke is under way from the frame before. [starts_here]: whether a press at
+/// that point is on the page. Returns the steps and whether a stroke is still under way.
+pub fn stroke_steps(events: &[PointerStep], mut stroking: bool, starts_here: impl Fn([f32; 2]) -> bool) -> (Vec<StrokeStep>, bool) {
+    let mut steps = vec![];
+    for e in events {
+        match *e {
+            PointerStep::Pressed(p) if !stroking && starts_here(p) => {
+                steps.push(StrokeStep::Begin(p));
+                stroking = true;
+            }
+            PointerStep::Moved(p) if stroking => steps.push(StrokeStep::Follow(p)),
+            PointerStep::Released(p) if stroking => {
+                steps.push(StrokeStep::Follow(p));
+                steps.push(StrokeStep::End);
+                stroking = false;
+            }
+            _ => {}
+        }
+    }
+    (steps, stroking)
+}
+
 /// The tool after something was pasted: a picture switches to the hand, so it can be dragged
 /// where it belongs right away (owner); text keeps the tool.
 pub fn tool_after_paste(tool: Tool, picture: bool) -> Tool {
