@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 fn page(items: Vec<Value>) -> Doc {
     let m = json!({"format": "xnote", "pages": [{"width": 1240, "height": 1754, "items": items}]});
-    Doc { manifest: m, entries: vec![] }
+    Doc { manifest: std::sync::Arc::new(m), entries: vec![] }
 }
 
 fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {

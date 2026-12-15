@@ -496,7 +496,9 @@ fn inverse(map: &[Option<usize>], len: usize) -> Vec<Option<usize>> {
 /// What an ancestor of a note keeps: its manifest, and its entries by hash (md/sync_concept.md §5.1).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Base {
-    pub manifest: Value,
+    /// Shared: a version is kept in several places (the session, its known versions, the
+    /// history), and copying a big note's manifest takes long.
+    pub manifest: std::sync::Arc<Value>,
     pub entries: HashMap<String, u64>,
 }
 
@@ -506,7 +508,8 @@ pub const RECENT_BOOKMARKS: [&str; 2] = ["Most Recent View", "Most Recent Edit"]
 
 impl Base {
     pub fn of(d: &Doc) -> Base {
-        Base { manifest: d.manifest.clone(), entries: d.entries.iter().map(|e| (e.name.clone(), fnv(&e.data))).collect() }
+        // A copy of its own: shared with the note, the next edit would copy it on the UI thread.
+        Base { manifest: std::sync::Arc::new((*d.manifest).clone()), entries: d.entries.iter().map(|e| (e.name.clone(), fnv(&e.data))).collect() }
     }
 
     fn pages(&self) -> &[Value] {
@@ -529,9 +532,9 @@ impl Base {
             p["items"] = Value::Array(kept);
             pages.push(p);
         }
-        let mut manifest = self.manifest.clone();
+        let mut manifest = (*self.manifest).clone();
         manifest["pages"] = Value::Array(pages);
-        Base { manifest, entries: self.entries.clone() }
+        Base { manifest: std::sync::Arc::new(manifest), entries: self.entries.clone() }
     }
 }
 
@@ -872,7 +875,7 @@ fn merge3_sided(base: &Base, theirs: &Doc, mine: &Doc, say: Say) -> (Merge, Vec<
 
     // Entries: mine, plus theirs; a picture name both used for different pictures is renamed on
     // their side (§6.5).
-    let mut doc = Doc { manifest: Value::Null, entries: mine.entries.clone() };
+    let mut doc = Doc { manifest: std::sync::Arc::new(Value::Null), entries: mine.entries.clone() };
     let mut renamed: HashMap<String, String> = HashMap::new();
     for e in &theirs.entries {
         let h = fnv(&e.data);
@@ -929,7 +932,7 @@ fn merge3_sided(base: &Base, theirs: &Doc, mine: &Doc, say: Say) -> (Merge, Vec<
         }
     }
     ordered.extend(top);
-    doc.manifest = Value::Object(ordered);
+    doc.manifest = std::sync::Arc::new(Value::Object(ordered));
 
     // Safety net (§6.7).
     let assets = doc.entries.iter().map(|e| (e.name.clone(), e.data.clone())).collect();

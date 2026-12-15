@@ -28,7 +28,35 @@ pub trait Store: Send {
     fn sibling(&self, _label: &str) -> Option<Box<dyn Store>> {
         None
     }
+    /// Something that writes bytes aside on any thread (the slow part of a save, INTENTIONS 176),
+    /// for [Store::commit] to put in place. By default it just keeps them.
+    fn stager(&self) -> Stager {
+        Box::new(|bytes| Ok(Staged { bytes: Some(bytes), file: None }))
+    }
+    /// Put bytes written aside in place: like [Store::write], all at once.
+    fn commit(&mut self, mut staged: Staged) -> io::Result<()> {
+        match staged.bytes.take() {
+            Some(b) => self.write(&b),
+            None => Err(io::Error::other("nothing was written aside")),
+        }
+    }
 }
+
+/// Bytes a [Stager] wrote aside. Dropped without [Store::commit], they go away.
+pub struct Staged {
+    bytes: Option<Vec<u8>>,
+    file: Option<PathBuf>,
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if let Some(f) = self.file.take() {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+pub type Stager = Box<dyn FnOnce(Vec<u8>) -> io::Result<Staged> + Send>;
 
 /// A file name next to [path] that is not taken: "Name (label).xnote", then "(label 2)", ….
 pub fn free_sibling(path: &Path, label: &str) -> PathBuf {
@@ -57,6 +85,12 @@ impl FileStore {
     pub fn temp_path(&self) -> PathBuf {
         let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.path.with_file_name(format!(".{name}.~onecoat"))
+    }
+
+    /// Where a save in the background writes the note aside ([Store::stager]).
+    fn staged_path(&self) -> PathBuf {
+        let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.path.with_file_name(format!(".{name}.~onecoat-save"))
     }
 }
 
@@ -92,6 +126,31 @@ impl Store for FileStore {
 
     fn sibling(&self, label: &str) -> Option<Box<dyn Store>> {
         Some(Box::new(FileStore::new(free_sibling(&self.path, label))))
+    }
+
+    fn stager(&self) -> Stager {
+        let tmp = self.staged_path();
+        Box::new(move |bytes| {
+            use std::io::Write;
+            // From here on a failure leaves no file behind.
+            let staged = Staged { bytes: None, file: Some(tmp.clone()) };
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+            Ok(staged)
+        })
+    }
+
+    fn commit(&mut self, mut staged: Staged) -> io::Result<()> {
+        match staged.file.take() {
+            Some(f) => std::fs::rename(&f, &self.path).inspect_err(|_| {
+                let _ = std::fs::remove_file(&f);
+            }),
+            None => match staged.bytes.take() {
+                Some(b) => self.write(&b),
+                None => Err(io::Error::other("nothing was written aside")),
+            },
+        }
     }
 }
 

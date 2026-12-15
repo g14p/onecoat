@@ -11,7 +11,7 @@ use crate::editor::{Gesture, Selection, Tool, Typing};
 use crate::ink;
 use crate::inkwork::Pages;
 use crate::settings::{Action, Settings};
-use crate::sync::{Choice, FileStore, History, Mode as SyncMode, Outcome, Session};
+use crate::sync::{Choice, FileStore, History, Mode as SyncMode, Outcome, SaveDone, Session};
 use crate::recent::Recent;
 use crate::view::View;
 use crate::library::{scan, Folder};
@@ -124,6 +124,8 @@ struct Shown {
     flow: Option<Arc<crate::flowlayout::FlowFrame>>,
     flow_text: Option<Arc<crate::flow::TextFlow>>,
     flow_key: Option<crate::flowview::FlowKey>,
+    /// A save running on its own thread (INTENTIONS 176): its result, when done.
+    saving: Option<Receiver<SaveDone>>,
 }
 
 /// Overlapping pencil strokes drawn as one image (layering.rs).
@@ -197,6 +199,7 @@ impl Shown {
             pdf_links: None,
             pdf_links_rx: None,
             flow: None,
+            saving: None,
             flow_text: None,
             flow_key: None,
         };
@@ -998,6 +1001,7 @@ impl App {
             self.status = format!("{} is not a folder", dir.display());
             return;
         }
+        self.finish_saving(); // a save still running belongs to the old folder's note
         self.watch = Some(Self::watcher(ctx, &dir, self.mode, self.poll, &self.changed));
         self.root = dir.clone();
         self.lib = scan(&dir);
@@ -1498,6 +1502,7 @@ impl App {
     /// Smart sync: write the open note's unsaved edits now. (Manual saving writes only on Ctrl+S.)
     fn save_now(&mut self) {
         self.save_at = None;
+        self.finish_saving();
         if let Some(shown) = self.open.as_mut() {
             if shown.session.mode() == SyncMode::Smart && shown.session.dirty() {
                 let outcome = shown.session.save();
@@ -1506,9 +1511,83 @@ impl App {
         }
     }
 
+    /// Smart sync, shortly after the last edit: write the open note on another thread, so a big
+    /// note does not hold up the pen (INTENTIONS 176). [poll_saving] puts it in place when done.
+    fn save_in_background(&mut self, ctx: &egui::Context) {
+        self.save_at = None;
+        let Some(shown) = self.open.as_mut() else { return };
+        // One at a time: when the one running is done, a note still unsaved is saved again.
+        if shown.saving.is_some() || shown.session.mode() != SyncMode::Smart || !shown.session.dirty() {
+            return;
+        }
+        match shown.session.begin_save() {
+            Err(outcome) => self.after_sync(outcome),
+            Ok(job) => {
+                let checked = job.checked().clone();
+                let (tx, rx) = channel();
+                let c = ctx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(job.run());
+                    c.request_repaint();
+                });
+                shown.saving = Some(rx);
+                // What catching up merged in is shown now; the save itself is reported when done.
+                if checked != Outcome::Unchanged {
+                    self.after_sync(checked);
+                }
+            }
+        }
+    }
+
+    /// Put a save running in the background in place once it is done.
+    fn poll_saving(&mut self) {
+        let Some(shown) = self.open.as_mut() else { return };
+        let Some(rx) = &shown.saving else { return };
+        let done = match rx.try_recv() {
+            Ok(done) => Some(done),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        shown.saving = None;
+        if let Some(done) = done {
+            let outcome = Self::finished(shown.session.finish_save(done));
+            self.after_sync(outcome);
+        }
+        self.save_again();
+    }
+
+    /// Wait for a save running in the background and put it in place (before a save that must be
+    /// done now: leaving the note, closing the window, Ctrl+S).
+    fn finish_saving(&mut self) {
+        let Some(shown) = self.open.as_mut() else { return };
+        let Some(rx) = shown.saving.take() else { return };
+        if let Ok(done) = rx.recv() {
+            let outcome = Self::finished(shown.session.finish_save(done));
+            self.after_sync(outcome);
+        }
+    }
+
+    /// A merge found when the save began was shown then already.
+    fn finished(outcome: Outcome) -> Outcome {
+        match outcome {
+            Outcome::Merged(_) => Outcome::Saved,
+            o => o,
+        }
+    }
+
+    /// Edits made while the save ran, or a save thrown away because the file changed meanwhile:
+    /// the note is saved again soon (catching up with the file first).
+    fn save_again(&mut self) {
+        let Some(shown) = self.open.as_ref() else { return };
+        if self.save_at.is_none() && shown.session.mode() == SyncMode::Smart && shown.session.dirty() {
+            self.save_at = Some(Instant::now() + SAVE_DELAY);
+        }
+    }
+
     /// Ctrl+S: smart sync saves now; manual saving writes the note over whatever the file holds.
     fn save_key(&mut self) {
         self.commit_typing();
+        self.finish_saving();
         let Some(shown) = self.open.as_mut() else { return };
         let outcome = match shown.session.mode() {
             SyncMode::Smart => shown.session.save(),
@@ -1804,10 +1883,15 @@ impl eframe::App for App {
         self.preload(ctx);
         self.render_ahead();
         self.drop_pages_scrolled_past();
-        // Write the edits shortly after the last one, but not in the middle of a gesture.
+        // Write the edits shortly after the last one, but not in the middle of a gesture; the
+        // writing itself runs on another thread.
+        self.poll_saving();
+        if self.split.as_ref().is_some_and(|(_, p)| p.open.as_ref().is_some_and(|s| s.saving.is_some())) {
+            self.with_parked(|app| app.poll_saving());
+        }
         if let Some(t) = self.save_at {
             if Instant::now() >= t && self.gesture.is_none() {
-                self.save_now();
+                self.save_in_background(ctx);
             } else {
                 ctx.request_repaint_after(t.saturating_duration_since(Instant::now()).max(Duration::from_millis(50)));
             }
@@ -1815,7 +1899,7 @@ impl eframe::App for App {
         // The note beside it too: items dragged into it are written though it has no keys.
         if let Some(t) = self.split.as_ref().and_then(|(_, p)| p.save_at) {
             if Instant::now() >= t {
-                self.with_parked(|app| app.save_now());
+                self.with_parked(|app| app.save_in_background(ctx));
             } else {
                 ctx.request_repaint_after(t.saturating_duration_since(Instant::now()).max(Duration::from_millis(50)));
             }
@@ -5448,6 +5532,12 @@ impl App {
         match what {
             Do::Nothing => {}
             Do::Overwrite => {
+                if let Some(rx) = shown.saving.take() {
+                    // Settle the save running in the background first.
+                    if let Ok(done) = rx.recv() {
+                        shown.session.finish_save(done);
+                    }
+                }
                 let o = shown.session.force_save();
                 self.after_sync(o);
                 self.lib = scan(&self.root);

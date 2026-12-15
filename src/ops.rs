@@ -124,7 +124,7 @@ impl Op {
 
 /// Bookmarks on pages from [from] on move by [by] (a page was put in or taken out there).
 fn shift_bookmarks(doc: &mut Doc, from: usize, by: i64) {
-    if let Some(b) = doc.manifest.get_mut("bookmarks").and_then(Value::as_array_mut) {
+    if let Some(b) = doc.manifest_mut().get_mut("bookmarks").and_then(Value::as_array_mut) {
         for m in b {
             if let Some(p) = m.get("page").and_then(Value::as_u64) {
                 if p as usize > from || (by > 0 && p as usize == from) {

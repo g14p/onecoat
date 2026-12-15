@@ -25,7 +25,7 @@ fn page(items: Vec<Value>) -> Value {
 }
 
 fn doc(pages: Vec<Value>) -> Doc {
-    Doc { manifest: json!({"format": "xnote", "version": 1, "writer": 67, "pages": pages}), entries: vec![] }
+    Doc { manifest: std::sync::Arc::new(json!({"format": "xnote", "version": 1, "writer": 67, "pages": pages})), entries: vec![] }
 }
 
 fn recolor(it: &Value, rgba: [u8; 4]) -> Value {
@@ -208,11 +208,11 @@ fn rewriting_numbers_and_key_order_is_not_a_change() {
     let a = base();
     // Another writer: integers as floats, a rounding error, keys in another order.
     let mut t = a.clone();
-    let s: String = serde_json::to_string(&t.manifest).unwrap();
+    let s: String = serde_json::to_string(&*t.manifest).unwrap();
     let mut v: Value = serde_json::from_str(&s).unwrap();
     v["pages"][0]["items"][0]["samples"][0][0] = json!(100.000_000_1);
     v["pages"][0]["items"][0]["config"]["base_width"] = json!(3.0000001);
-    t.manifest = v;
+    t.manifest = std::sync::Arc::new(v);
     assert_eq!(distance(&Base::of(&a), &t), 0);
     let m = edit(&a, |d| d.items_mut(0).unwrap()[2] = recolor(&a.items(0)[2], BLUE));
     let r = m3(&a, &t, &m);
@@ -248,7 +248,7 @@ fn words_merge_three_ways() {
 fn a_page_inserted_there_does_not_shift_my_edits() {
     let a = base();
     let inserted = page(vec![text(10.0, 10.0, "new page from the phone")]);
-    let t = edit(&a, |d| d.manifest["pages"].as_array_mut().unwrap().insert(1, inserted.clone()));
+    let t = edit(&a, |d| d.manifest_mut()["pages"].as_array_mut().unwrap().insert(1, inserted.clone()));
     let mine = recolor(&a.items(1)[0], BLUE);
     let m = edit(&a, |d| d.items_mut(1).unwrap()[0] = mine.clone());
     let r = m3(&a, &t, &m);
@@ -276,7 +276,7 @@ fn a_page_whose_every_item_changed_is_still_the_same_page() {
 fn a_page_deleted_there_goes_unless_i_drew_on_it() {
     let a = base();
     let t = edit(&a, |d| {
-        d.manifest["pages"].as_array_mut().unwrap().remove(1);
+        d.manifest_mut()["pages"].as_array_mut().unwrap().remove(1);
     });
     let m = edit(&a, |d| d.items_mut(0).unwrap().push(text(1.0, 1.0, "elsewhere")));
     assert_eq!(m3(&a, &t, &m).doc.page_count(), 1);
@@ -291,8 +291,8 @@ fn pages_inserted_at_the_same_place_on_both_sides_are_both_kept_in_one_order() {
     let a = base();
     let pm = page(vec![text(1.0, 1.0, "mine")]);
     let pt = page(vec![text(1.0, 1.0, "theirs")]);
-    let m = edit(&a, |d| d.manifest["pages"].as_array_mut().unwrap().insert(1, pm.clone()));
-    let t = edit(&a, |d| d.manifest["pages"].as_array_mut().unwrap().insert(1, pt.clone()));
+    let m = edit(&a, |d| d.manifest_mut()["pages"].as_array_mut().unwrap().insert(1, pm.clone()));
+    let t = edit(&a, |d| d.manifest_mut()["pages"].as_array_mut().unwrap().insert(1, pt.clone()));
     let r = both_ways(&a, &t, &m);
     assert_eq!(r.doc.page_count(), 4);
     let pair = (&r.doc.pages()[1], &r.doc.pages()[2]);
@@ -302,7 +302,7 @@ fn pages_inserted_at_the_same_place_on_both_sides_are_both_kept_in_one_order() {
 #[test]
 fn an_empty_page_added_here_survives_and_blank_pages_keep_their_order() {
     let a = doc(vec![page(vec![]), page(vec![stroke(1.0, 1.0, BLACK)]), page(vec![])]);
-    let m = edit(&a, |d| d.manifest["pages"].as_array_mut().unwrap().insert(0, page(vec![])));
+    let m = edit(&a, |d| d.manifest_mut()["pages"].as_array_mut().unwrap().insert(0, page(vec![])));
     let t = edit(&a, |d| d.items_mut(2).unwrap().push(text(3.0, 3.0, "on the last page")));
     let r = m3(&a, &t, &m);
     assert_eq!(r.doc.page_count(), 4);
@@ -312,19 +312,19 @@ fn an_empty_page_added_here_survives_and_blank_pages_keep_their_order() {
 #[test]
 fn note_fields_merge_per_field_and_bookmarks_follow_their_pages() {
     let mut a = base();
-    a.manifest["bookmarks"] = json!([{"page": 1, "label": "Second"}]);
+    a.manifest_mut()["bookmarks"] = json!([{"page": 1, "label": "Second"}]);
     let t = edit(&a, |d| {
-        d.manifest["style"] = json!({"page_color": [255, 250, 240, 255]});
-        d.manifest["pages"].as_array_mut().unwrap().insert(0, page(vec![text(1.0, 1.0, "cover")]));
-        d.manifest["bookmarks"] = json!([{"page": 2, "label": "Second"}]);
+        d.manifest_mut()["style"] = json!({"page_color": [255, 250, 240, 255]});
+        d.manifest_mut()["pages"].as_array_mut().unwrap().insert(0, page(vec![text(1.0, 1.0, "cover")]));
+        d.manifest_mut()["bookmarks"] = json!([{"page": 2, "label": "Second"}]);
     });
-    let m = edit(&a, |d| d.manifest["margins"] = json!({"left": 50}));
+    let m = edit(&a, |d| d.manifest_mut()["margins"] = json!({"left": 50}));
     let r = m3(&a, &t, &m);
     assert_eq!(r.doc.manifest["style"], t.manifest["style"]);
     assert_eq!(r.doc.manifest["margins"], m.manifest["margins"]);
     assert_eq!(r.doc.manifest["bookmarks"], json!([{"page": 2, "label": "Second"}]), "once, on the moved page");
     // Both changed the same field: mine, with a notice.
-    let m2 = edit(&a, |d| d.manifest["style"] = json!({"page_color": [0, 0, 0, 255]}));
+    let m2 = edit(&a, |d| d.manifest_mut()["style"] = json!({"page_color": [0, 0, 0, 255]}));
     let r = m3(&a, &t, &m2);
     assert_eq!(r.doc.manifest["style"], m2.manifest["style"]);
     assert_eq!(r.notices.len(), 1);
@@ -413,7 +413,7 @@ fn distance_counts_deletions_double() {
 fn a_merge_that_would_not_read_back_is_refused() {
     let a = base();
     let mut t = a.clone();
-    t.manifest["pages"][0]["items"] = json!("broken");
+    t.manifest_mut()["pages"][0]["items"] = json!("broken");
     let r = m3(&a, &t, &a);
     // A page whose items are not a list reads as an empty page; the merge still reads back.
     assert!(onecoat_viewer::note::Note::from_parts(&r.doc.manifest, Default::default()).is_ok());
@@ -460,7 +460,7 @@ fn random_edits_never_lose_work() {
             }
             // What this side made: everything it has that the ancestor does not.
             let made: Vec<Value> = d.items(0).iter().filter(|v| !a.items(0).contains(v)).cloned().collect();
-            d.manifest["pages"][0]["items"] = json!(d.items(0).to_vec());
+            d.manifest_mut()["pages"][0]["items"] = json!(d.items(0).to_vec());
             (d, made)
         };
         let (m, made_m) = side(BLUE, 11.0);

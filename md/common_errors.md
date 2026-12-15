@@ -18,6 +18,21 @@ Entry format:
 
 ---
 
+## Cursor freezes, then catches up, about 0.8 s after the last stroke (0.46.1)
+- Seen as: "the cursor ... wouldnt move for a fraction of a second ... then delayed it would catch
+  up at once", sometimes, right after drawing; Navigation page; gone with smart sync off.
+- Keywords: SAVE_DELAY, save_now, Session::save, begin_save, finish_save, to_vec, record_base, flush
+- Cause: the autosave ran on the UI thread: serialize + zip + fsync + history, up to 2.6 s on a big
+  note (debug builds compile serde's generic `to_vec` unoptimized); `record_base` also joined the
+  previous history thread.
+- Fix: the UI thread only takes a snapshot (manifest is an `Arc<Value>`, O(1)); a save thread
+  writes a staged file; the UI commits it only if the note and file are unchanged (else merged and
+  saved next). JSON via `Display`/`FromStr`; history threads chain instead of joining.
+- Files: src/sync/{mod,store,history,merge}.rs, src/doc.rs, src/app.rs, examples/savebench.rs
+- Test: tests/sync.rs::an_edit_made_while_saving_is_still_unsaved_and_written_next (and 7 more),
+  tests/doc.rs::a_snapshot_shares_the_manifest_and_an_edit_after_it_leaves_it_as_it_was
+- Lesson: "sometimes lags" right after an edit: suspect the 800 ms autosave first; toggle smart sync.
+
 ## Ink and erasing start late at the beginning of a stroke (0.46.1)
 - Seen as: "lag when i draw or erase when starting a stroke", sometimes (a slow or small start);
   pen, pencil, highlighter, eraser (E and Shift+E alike); Navigation page.

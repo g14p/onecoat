@@ -335,7 +335,7 @@ fn copy_file(path: &Path, dir: &Path, fresh: bool) -> Result<PathBuf, String> {
         .and_then(|b| crate::doc::Doc::from_bytes(&b).ok())
         .filter(|d| d.manifest.get("created").is_some())
         .and_then(|mut d| {
-            d.manifest["created"] = serde_json::json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+            d.manifest_mut()["created"] = serde_json::json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
             d.to_bytes().ok()
         });
     match fresh_bytes {

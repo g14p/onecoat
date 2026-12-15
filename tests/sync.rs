@@ -23,10 +23,10 @@ fn page(items: Vec<Value>) -> Value {
 /// Two pages: three strokes on the first, one on the second.
 fn note() -> Doc {
     Doc {
-        manifest: json!({"format": "xnote", "version": 1, "writer": 67, "pages": [
+        manifest: std::sync::Arc::new(json!({"format": "xnote", "version": 1, "writer": 67, "pages": [
             page(vec![stroke(100.0, 100.0, BLACK), stroke(100.0, 300.0, BLACK), stroke(100.0, 500.0, BLACK)]),
             page(vec![stroke(100.0, 100.0, BLACK)]),
-        ]}),
+        ]})),
         entries: vec![],
     }
 }
@@ -514,7 +514,7 @@ fn recent_bookmarks_are_set_once_each_saved_and_not_undone() {
     assert_eq!(on_disk(&store).manifest["bookmarks"].as_array().unwrap().len(), 2);
     // The phone draws on page 0 meanwhile: the bookmarks survive the merge.
     elsewhere(&store, |d| {
-        d.manifest["pages"][0]["items"].as_array_mut().unwrap().push(stroke(5.0, 5.0, [0, 0, 0, 255]));
+        d.manifest_mut()["pages"][0]["items"].as_array_mut().unwrap().push(stroke(5.0, 5.0, [0, 0, 0, 255]));
     });
     assert!(s.set_bookmark("Most Recent View", 1));
     let _ = s.save();
@@ -556,4 +556,138 @@ fn any_edit_marks_its_page_as_most_recent_edit() {
     assert!(s.mark_edited_in_view(1));
     assert_eq!(s.bookmark("Most Recent Edit"), Some(1));
     assert!(!s.mark_edited_in_view(1), "unchanged");
+}
+
+// ------------------------------------------------ saving in the background (INTENTIONS 176)
+
+/// A save started now and finished later: the zipping runs off the window's thread.
+fn save_in_background(s: &mut Session) -> Outcome {
+    let job = match s.begin_save() {
+        Ok(job) => job,
+        Err(outcome) => return outcome,
+    };
+    let done = std::thread::spawn(move || job.run()).join().unwrap();
+    s.finish_save(done)
+}
+
+#[test]
+fn a_save_in_the_background_writes_what_a_save_writes() {
+    let (mut s, store) = session();
+    add(&mut s, 0, stroke(500.0, 900.0, RED));
+    assert_eq!(save_in_background(&mut s), Outcome::Saved);
+    assert!(!s.dirty());
+    assert_eq!(on_disk(&store).items(0).len(), 4);
+    let (mut t, store2) = session();
+    add(&mut t, 0, stroke(500.0, 900.0, RED));
+    assert_eq!(t.save(), Outcome::Saved);
+    assert_eq!(store.bytes(), store2.bytes());
+    // Nothing more to write, and the file is as written.
+    assert_eq!(s.check(), Outcome::Unchanged);
+    assert!(matches!(s.begin_save(), Err(Outcome::Unchanged)));
+}
+
+#[test]
+fn an_edit_made_while_saving_is_still_unsaved_and_written_next() {
+    let (mut s, store) = session();
+    add(&mut s, 0, stroke(500.0, 900.0, RED));
+    let job = s.begin_save().ok().unwrap();
+    add(&mut s, 1, stroke(500.0, 900.0, BLUE));
+    assert_eq!(s.finish_save(job.run()), Outcome::Saved);
+    assert_eq!(on_disk(&store).items(0).len(), 4);
+    assert_eq!(on_disk(&store).items(1).len(), 1, "the file holds what was there when the save began");
+    assert!(s.dirty(), "the edit made meanwhile is not saved yet");
+    assert_eq!(s.save(), Outcome::Saved);
+    assert_eq!(on_disk(&store).items(1).len(), 2);
+    assert!(!s.dirty());
+}
+
+#[test]
+fn a_file_changed_while_saving_is_not_overwritten_but_merged_next() {
+    let (mut s, store) = session();
+    add(&mut s, 0, stroke(500.0, 900.0, RED));
+    let job = s.begin_save().ok().unwrap();
+    elsewhere(&store, |d| d.items_mut(1).unwrap().push(stroke(300.0, 300.0, BLUE)));
+    let theirs = store.bytes();
+    assert_eq!(s.finish_save(job.run()), Outcome::Unchanged);
+    assert_eq!(store.bytes(), theirs, "the other device's version is kept");
+    assert!(s.dirty());
+    assert!(matches!(s.save(), Outcome::Merged(_)));
+    let d = on_disk(&store);
+    assert_eq!((d.items(0).len(), d.items(1).len()), (4, 2), "both changes are in the file");
+}
+
+#[test]
+fn a_merge_while_saving_throws_the_save_away() {
+    let (mut s, store) = session();
+    add(&mut s, 0, stroke(500.0, 900.0, RED));
+    let job = s.begin_save().ok().unwrap();
+    elsewhere(&store, |d| d.items_mut(1).unwrap().push(stroke(300.0, 300.0, BLUE)));
+    assert!(matches!(s.check(), Outcome::Merged(_)));
+    let merged = store.bytes();
+    assert_eq!(s.finish_save(job.run()), Outcome::Unchanged);
+    assert!(s.dirty());
+    assert_eq!(store.bytes(), merged);
+    assert_eq!(s.save(), Outcome::Saved);
+    let d = on_disk(&store);
+    assert_eq!((d.items(0).len(), d.items(1).len()), (4, 2));
+}
+
+#[test]
+fn a_canvas_saved_in_the_background_stays_a_canvas() {
+    let canvas = json!({"format": "xcanvas", "version": 1, "items": [stroke(10.0, 10.0, BLACK)]});
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    z.start_file("manifest.json", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut z, canvas.to_string().as_bytes()).unwrap();
+    let store = MemoryStore::new(z.finish().unwrap().into_inner());
+    let mut s = Session::open_with(Box::new(store.clone()), History::memory(), Mode::Smart).unwrap();
+    add(&mut s, 0, stroke(50.0, 50.0, RED));
+    assert_eq!(save_in_background(&mut s), Outcome::Saved);
+    let d = on_disk(&store);
+    assert!(d.is_canvas());
+    assert_eq!(d.items(0).len(), 2);
+    assert_eq!(s.check(), Outcome::Unchanged);
+    assert!(!s.dirty());
+}
+
+#[test]
+fn manual_saving_and_read_only_notes_start_no_background_save() {
+    let (mut s, _) = session_with(Mode::Manual);
+    add(&mut s, 0, stroke(500.0, 900.0, RED));
+    assert!(s.begin_save().is_err());
+}
+
+#[test]
+fn a_save_thrown_away_leaves_no_file_behind() {
+    let dir = tempdir("bg-save");
+    let path = dir.join("n.xnote");
+    std::fs::write(&path, note().to_bytes().unwrap()).unwrap();
+    let mut s = Session::open_with(Box::new(FileStore::new(&path)), History::memory(), Mode::Smart).unwrap();
+    add(&mut s, 0, stroke(500.0, 900.0, RED));
+    let job = s.begin_save().ok().unwrap();
+    let mut d = Doc::from_bytes(&std::fs::read(&path).unwrap()).unwrap();
+    d.items_mut(1).unwrap().push(stroke(300.0, 300.0, BLUE));
+    let theirs = d.to_bytes().unwrap();
+    std::fs::write(&path, &theirs).unwrap();
+    assert_eq!(s.finish_save(job.run()), Outcome::Unchanged);
+    assert_eq!(std::fs::read(&path).unwrap(), theirs);
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, vec![std::ffi::OsString::from("n.xnote")], "no hidden file is left behind");
+    assert!(matches!(s.save(), Outcome::Merged(_)));
+    let d = Doc::from_bytes(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!((d.items(0).len(), d.items(1).len()), (4, 2));
+}
+
+/// Versions handed to the history one after another are all kept, in order, although each is
+/// written on its own thread and the caller never waits for the one before (INTENTIONS 176).
+#[test]
+fn versions_recorded_quickly_one_after_another_are_all_kept_in_order() {
+    use onecoat_viewer::sync::merge::Base;
+    let dir = tempdir("history-chain");
+    let mut h = History::at(&dir);
+    for i in 0..4u64 {
+        let base = Base { manifest: std::sync::Arc::new(serde_json::json!({"n": i})), entries: Default::default() };
+        h.record_base(base, 1_000_000 + i);
+    }
+    let got: Vec<serde_json::Value> = h.versions(10).into_iter().map(|(_, b)| b.manifest["n"].clone()).collect();
+    assert_eq!(got, vec![serde_json::json!(3), serde_json::json!(2), serde_json::json!(1), serde_json::json!(0)]);
 }

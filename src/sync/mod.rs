@@ -64,6 +64,56 @@ pub enum Outcome {
     Error(String),
 }
 
+/// A save begun by [Session::begin_save]: [SaveJob::run] it on any thread, then hand the result
+/// to [Session::finish_save].
+pub struct SaveJob {
+    snapshot: crate::doc::Snapshot,
+    stager: store::Stager,
+    /// The file's hash and stamp, and the note's version, when it began.
+    hash: u64,
+    stamp: Option<Stamp>,
+    version: u64,
+    /// What catching up with the file found first.
+    checked: Outcome,
+}
+
+/// A [SaveJob] that ran: the note written aside, not yet in place.
+pub struct SaveDone {
+    result: Result<Written, String>,
+    hash: u64,
+    stamp: Option<Stamp>,
+    version: u64,
+    checked: Outcome,
+}
+
+struct Written {
+    staged: store::Staged,
+    hash: u64,
+    base: Base,
+}
+
+impl SaveJob {
+    /// What catching up with the file found before the save began (a merge is to be shown now,
+    /// not when the save is done).
+    pub fn checked(&self) -> &Outcome {
+        &self.checked
+    }
+
+    /// The slow part of a save: zip the note, write it aside, and work out the version it is.
+    pub fn run(self) -> SaveDone {
+        let SaveJob { snapshot, stager, hash, stamp, version, checked } = self;
+        let result = (|| {
+            let crate::doc::Written { bytes, json, all } = snapshot.into_file()?;
+            let written = fnv(&bytes);
+            let manifest = crate::doc::Snapshot::manifest_of(&json)?;
+            let base = Base { manifest: std::sync::Arc::new(manifest), entries: all.iter().map(|e| (e.name.clone(), fnv(&e.data))).collect() };
+            let staged = stager(bytes).map_err(|e| format!("cannot save: {e}"))?;
+            Ok(Written { staged, hash: written, base })
+        })();
+        SaveDone { result, hash, stamp, version, checked }
+    }
+}
+
 pub struct Session {
     store: Box<dyn Store>,
     history: History,
@@ -265,7 +315,7 @@ impl Session {
         }
         let mut marks: Vec<Value> = marks.into_iter().filter(|b| !same(b)).collect();
         marks.push(serde_json::json!({"page": page, "label": label}));
-        if let Some(m) = self.doc.manifest.as_object_mut() {
+        if let Some(m) = self.doc.manifest_mut().as_object_mut() {
             m.insert("bookmarks".into(), Value::Array(marks));
         }
         self.changed();
@@ -283,7 +333,7 @@ impl Session {
         if self.read_only().is_some() {
             return false;
         }
-        let Some(marks) = self.doc.manifest.get_mut("bookmarks").and_then(Value::as_array_mut) else { return false };
+        let Some(marks) = self.doc.manifest_mut().get_mut("bookmarks").and_then(Value::as_array_mut) else { return false };
         let n = marks.len();
         marks.retain(|b| b.get("label").and_then(Value::as_str) != Some(label));
         if marks.len() == n {
@@ -448,7 +498,10 @@ impl Session {
         self.known.retain(|(h, _)| *h != hash);
         self.known.push_back((hash, base));
         if self.known.len() > Self::KNOWN {
-            self.known.pop_front();
+            // Freeing a big note's manifest takes tens of milliseconds: not on the UI thread.
+            if let Some(old) = self.known.pop_front() {
+                std::thread::spawn(move || drop(old));
+            }
         }
     }
 
@@ -604,29 +657,51 @@ impl Session {
     /// Write the note (smart mode: after catching up with the file, §8.1; manual mode: nothing
     /// is written on its own, so this only checks).
     pub fn save(&mut self) -> Outcome {
+        match self.begin_save() {
+            Ok(job) => self.finish_save(job.run()),
+            Err(outcome) => outcome,
+        }
+    }
+
+    /// Start a save that runs on another thread ([SaveJob::run]), so a big note does not hold up
+    /// the window (INTENTIONS 176). Catching up with the file happens here, first. Err: there is
+    /// nothing to write, with what the check found (manual mode only checks).
+    pub fn begin_save(&mut self) -> Result<SaveJob, Outcome> {
         if self.mode == Mode::Manual {
-            return self.check();
+            return Err(self.check());
         }
         for _ in 0..3 {
             let checked = self.check();
             match checked {
-                Outcome::Busy(_) | Outcome::Error(_) | Outcome::Gone | Outcome::ChangedOnDisk => return checked,
+                Outcome::Busy(_) | Outcome::Error(_) | Outcome::Gone | Outcome::ChangedOnDisk => return Err(checked),
                 _ => {}
             }
             if !self.dirty {
-                return checked;
+                return Err(checked);
             }
             // Changed again since it was read: catch up once more.
             if self.store.stamp() != self.stamp {
                 continue;
             }
-            return match self.write() {
-                Err(e) => Outcome::Error(e),
-                Ok(()) if matches!(checked, Outcome::Merged(_)) => checked,
-                Ok(()) => Outcome::Saved,
-            };
+            return self.job(checked).map_err(Outcome::Error);
         }
-        Outcome::Busy("the file keeps changing".into())
+        Err(Outcome::Busy("the file keeps changing".into()))
+    }
+
+    /// Finish a save [begin_save] started. If the file or the version it was merged against
+    /// changed meanwhile (written elsewhere, merged, reloaded), nothing is written: that would
+    /// overwrite theirs. The edits then stay unsaved, and the next save catches up first. Edits
+    /// made while it ran stay unsaved too.
+    pub fn finish_save(&mut self, done: SaveDone) -> Outcome {
+        if self.hash != done.hash || self.store.stamp() != done.stamp {
+            return Outcome::Unchanged;
+        }
+        let checked = done.checked.clone();
+        match self.put(done) {
+            Err(e) => Outcome::Error(e),
+            Ok(()) if matches!(checked, Outcome::Merged(_)) => checked,
+            Ok(()) => Outcome::Saved,
+        }
     }
 
     /// Write the note over whatever the file holds now (manual saving; saving a note again that
@@ -647,21 +722,32 @@ impl Session {
     }
 
     fn write(&mut self) -> Result<(), String> {
+        let job = self.job(Outcome::Saved)?;
+        self.put(job.run())
+    }
+
+    /// The note as it is now, to be written.
+    fn job(&self, checked: Outcome) -> Result<SaveJob, String> {
         if let Some(r) = self.read_only() {
             return Err(r);
         }
-        let bytes = self.doc.to_bytes()?;
-        self.store.write(&bytes).map_err(|e| format!("cannot save: {e}"))?;
-        self.hash = fnv(&bytes);
+        Ok(SaveJob { snapshot: self.doc.snapshot()?, stager: self.store.stager(), hash: self.hash, stamp: self.stamp, version: self.version, checked })
+    }
+
+    /// Put what [SaveJob::run] wrote aside in place.
+    fn put(&mut self, done: SaveDone) -> Result<(), String> {
+        let w = done.result?;
+        self.store.commit(w.staged).map_err(|e| format!("cannot save: {e}"))?;
+        self.hash = w.hash;
         self.stamp = self.store.stamp();
-        self.base = Base::of(&self.doc);
+        self.base = w.base;
         let from = std::mem::replace(&mut self.grew_from, vec![self.hash]);
         if let Some(l) = self.lineage.as_mut() {
             l.record(self.hash, &from);
         }
         self.remember(self.hash, self.base.clone());
         self.history.record_base(self.base.clone(), now_ms());
-        self.dirty = false;
+        self.dirty = self.version != done.version;
         self.seen = None;
         self.gone = false;
         Ok(())
