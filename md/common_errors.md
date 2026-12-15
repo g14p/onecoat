@@ -18,6 +18,19 @@ Entry format:
 
 ---
 
+## Ink and erasing start late at the beginning of a stroke (0.46.1)
+- Seen as: "lag when i draw or erase when starting a stroke", sometimes (a slow or small start);
+  pen, pencil, highlighter, eraser (E and Shift+E alike); Navigation page.
+- Keywords: drag_started_by, is_decidedly_dragging, max_click_dist 6.0, max_click_duration 0.8,
+  Sense::click_and_drag, begin_gesture, press_moves, starts_on_press
+- Cause: the page canvas senses click-and-drag, so egui reports a drag only after 6 points of
+  movement or 0.8 s still; the stroke began then and jumped to catch up.
+- Fix: the pens and the eraser begin their gesture on the press and follow every move while the
+  button is down; `click()` no longer draws the dot or erases for them (the gesture does).
+- Files: src/editor.rs (starts_on_press), src/app.rs (edit_input, click)
+- Test: tests/editor.rs::pens_and_eraser_start_on_the_press_not_after_six_points
+- Lesson: anything that must react on the press must not wait for egui's drag_started.
+
 ## Strikethrough and circle left behind when Enter moves text out of a sketch (0.46.0)
 - Seen as: text in the middle of a page, struck through, a word circled, a big scribble round it;
   Enter before the text, then Backspace: the ink stayed, the text moved; Typing text (flow).

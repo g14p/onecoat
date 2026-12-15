@@ -23,6 +23,18 @@ pub enum Tool {
     Erase,
 }
 
+/// Whether a press on the page starts [tool]'s gesture at once: the pen, pencil, highlighter and
+/// eraser (E and Shift+E alike) do. egui calls a press a drag only after 6 points of movement or
+/// 0.8 s, and waiting for that made strokes and erasing start late (owner). With drawing after a
+/// tap ([tap_draw]) a tap arms the pen, so a press does not draw there.
+pub fn starts_on_press(tool: Tool, tap_draw: bool) -> bool {
+    match tool {
+        Tool::Draw(_) => !tap_draw,
+        Tool::Erase => true,
+        Tool::Hand | Tool::Lasso | Tool::Text => false,
+    }
+}
+
 /// The tool after something was pasted: a picture switches to the hand, so it can be dragged
 /// where it belongs right away (owner); text keeps the tool.
 pub fn tool_after_paste(tool: Tool, picture: bool) -> Tool {

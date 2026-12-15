@@ -6062,7 +6062,11 @@ impl App {
         }
         let pos = resp.interact_pointer_pos().or(resp.hover_pos());
         let flow_dragging = self.flow_pointer(resp, ui);
-        if resp.drag_started_by(egui::PointerButton::Primary) && !flow_dragging {
+        // The pens and the eraser start where the button went down, at once; the other tools
+        // once egui is sure it is a drag (6 points), so a click stays a click.
+        let on_press = crate::editor::starts_on_press(self.tool, self.tap_draw_on());
+        let pressed_here = ui.input(|i| i.pointer.primary_pressed()) && resp.is_pointer_button_down_on();
+        if !flow_dragging && self.gesture.is_none() && (if on_press { pressed_here } else { resp.drag_started_by(egui::PointerButton::Primary) }) {
             let origin = ui.input(|i| i.pointer.press_origin()).or(pos);
             self.gesture = origin.and_then(|o| self.begin_gesture(o));
         }
@@ -6076,7 +6080,8 @@ impl App {
             self.press_moves.clear();
         }
         self.press_moves.extend(moves);
-        if let (Some(p), true) = (pos, resp.dragged_by(egui::PointerButton::Primary)) {
+        let stroking = matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) && ui.input(|i| i.pointer.primary_down());
+        if let (Some(p), true) = (pos, resp.dragged_by(egui::PointerButton::Primary) || stroking) {
             let free = ui.input(|i| i.modifiers.shift);
             self.drag_copy = ui.input(|i| i.modifiers.command);
             let moves = std::mem::take(&mut self.press_moves);
@@ -6607,13 +6612,9 @@ impl App {
         let is_text = |i: usize| matches!(p.items.get(i), Some(Item::Text(_)));
         let p_canvas = shown.note.canvas;
         match (self.tool, hit) {
-            (Tool::Erase, _) => {
-                let taken = self.erased_at(page, c, c, &[]);
-                if !taken.is_empty() {
-                    let ops = crate::editor::delete_ops(shown.session.doc(), page, &taken);
-                    self.edit(ops);
-                }
-            }
+            // The press already erased under the pointer, or drew the dot (its gesture).
+            (Tool::Erase, _) => {}
+            (Tool::Draw(_), _) if crate::editor::starts_on_press(self.tool, self.tap_draw_on()) => {}
             (Tool::Draw(kind), _) => {
                 if !double {
                     self.add_stroke(page, kind, &[[c[0], c[1], 0.5]], &[]); // a dot
