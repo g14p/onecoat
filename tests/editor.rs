@@ -119,3 +119,25 @@ fn shift_e_erases_only_while_held_then_the_tool_before_comes_back() {
     use onecoat_viewer::settings::{Action, Settings};
     assert_eq!(Settings::default().binding(Action::EraserHold).label(), "Shift+E");
 }
+
+#[test]
+fn pens_and_eraser_start_on_the_press_not_after_six_points() {
+    // Owner: "i sometimes get lag when i draw or erase when starting a stroke." egui only calls
+    // a press a drag after 6 points of movement (or 0.8 s), so ink and erasing started late.
+    use onecoat_viewer::draw::Kind;
+    use onecoat_viewer::editor::{starts_on_press, HeldTool, Tool};
+    for kind in [Kind::Pen, Kind::Pencil, Kind::Highlighter] {
+        assert!(starts_on_press(Tool::Draw(kind), false), "{kind:?}");
+        // Drawing after a tap: a tap arms the pen, so a press must not draw yet.
+        assert!(!starts_on_press(Tool::Draw(kind), true), "{kind:?} with tap drawing");
+    }
+    assert!(starts_on_press(Tool::Erase, false));
+    for t in [Tool::Hand, Tool::Lasso, Tool::Text] {
+        assert!(!starts_on_press(t, false), "{t:?}");
+    }
+    // Shift+E held and E are the same eraser: same tool, same start.
+    let mut h = HeldTool::default();
+    let held = h.press(Tool::Draw(Kind::Pencil), Tool::Erase);
+    assert_eq!(held, Tool::Erase);
+    assert_eq!(starts_on_press(held, false), starts_on_press(Tool::Erase, false));
+}
