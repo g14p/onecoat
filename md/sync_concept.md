@@ -275,7 +275,8 @@ read as a note is left alone.
 1. About 0.8 s after the last edit, and when switching notes or closing.
 2. Read the file. If its content hash is what was last read or written, skip to 4.
 3. Otherwise, merge (§6) with the file as theirs, and show the result.
-4. Write to a hidden temp file in the same folder. Just before renaming it over the note,
+4. Write to a hidden temp file in the same folder, on a save thread so drawing never waits
+   (INTENTIONS 176); the rename happens back on the UI thread. Just before renaming it over the note,
    read the note's stamp (time and size). If the note changed since step 2, go back to 2, at
    most three times, then report busy and try again in a second.
 5. Record the version written in the history.
