@@ -18,6 +18,19 @@ Entry format:
 
 ---
 
+## A fast H gets lines between its strokes (0.46.1)
+- Seen as: drawing an H fast (3 to 4 a second) joined its strokes with lines not drawn; pen,
+  pencil, highlighter (the eraser too); Navigation page. The owner guessed undersampling: not it.
+- Keywords: press_moves, primary_down, PointerButton, stroke_steps, stroke_input, edit_input
+- Cause: a pen-up between strokes lasts 30 to 50 ms; when a frame took longer, the release and the
+  next press came in one frame, `primary_down` was true again, so the stroke never ended and the
+  moves made with the button up (and the next stroke) were added to it.
+- Fix: the pens and the eraser walk the frame's press, move and release events in order
+  (`editor::stroke_steps`); moves with the button up draw nothing.
+- Files: src/editor.rs, src/app.rs (stroke_input)
+- Test: tests/editor.rs::strokes_in_one_frame::a_fast_h_in_one_frame_makes_three_strokes_and_no_line_between_them
+- Lesson: per-frame pointer state (down, pressed) loses order; for strokes read `i.events`.
+
 ## Cursor freezes, then catches up, about 0.8 s after the last stroke (0.46.1)
 - Seen as: "the cursor ... wouldnt move for a fraction of a second ... then delayed it would catch
   up at once", sometimes, right after drawing; Navigation page; gone with smart sync off.
