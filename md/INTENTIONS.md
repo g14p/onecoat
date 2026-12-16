@@ -3319,3 +3319,32 @@ The owner's words: "please merge every release into the main branch".
   (Settings → Debug). Off, no tooltip opens anywhere; the F1 help still answers every question.
 - Done in one place: the tooltip delay (`Settings::tooltip_delay`) is egui's 0.5 s in debug mode
   and practically endless otherwise, so new hover texts follow the rule without extra code.
+
+## 178. A tribe of OneCoats on one shared folder; who wrote a note (Dec 16)
+- His majesty: "I want to extend the idea to syncing between up to 10 (theoretically unlimited)
+  onecoats that all can edit in the same vault inside a shared nextcloud folder and no changes are
+  lost. maybe you can mock waht nextcloud would do to the shared folder in the tests and see how
+  resilient the tribe of onecoats is against that."
+- His majesty: each OneCoat gets a unique id and, made from it, an alliterative animal name
+  ("Wandering Wombat"), unique enough but not guaranteed. Left of "Saved" in the top bar, a light
+  blue circle with the name's initial; hovering says "Wandering Wombat edited this 5 minutes
+  ago". Right-click → "Set alias" gives it a local name ("Tom": the circle shows T); the id stays
+  what is used inside, so nothing collides. His screenshot showed a small light-blue filled
+  circle (about #C9DCFB) with a white "W".
+- **Tribe.** The 2-device sync (161, 163, 165) already kept one lineage file per device and
+  merged symmetrically, so it holds for any number of devices; it was only tested with two. The
+  simulation (`tests/syncsim.rs`) now plays tribes of 2, 4, 5 and 10 OneCoats plus xnotes on a
+  mocked Nextcloud folder: conflict copies named by time only (two in one second give a copy of
+  a copy), hidden temp files and `.db` files of the client, devices going offline for a while,
+  downloads written in place and cut off half way. Every device ends with the same note, no copy
+  is left, nothing drawn is lost. No sync bug turned up; the one failure found was in the test.
+- **Who wrote it.** The id is the existing device name (16 random hex digits, INTENTIONS 165).
+  Each lineage line gets the time it was written: ` @<ms since 1970>` after the hashes. Older
+  OneCoats skip words they don't know, so nothing breaks. The writer of the shown version is the
+  device whose lineage line for its hash is the latest. A new note (no parent) gets a line too.
+- Decided: the circle shows only when a lineage line names the writer. A version xnotes wrote
+  has none, so no circle: better none than a wrong name. The own OneCoat shows as "You (Name)".
+- Decided: aliases live only in this computer's settings.json (`aliases`, by device id), never
+  in the vault; blank ones are dropped. The circle re-reads the lineage every 5 s.
+- Names: about 800 alliterative adjective + animal pairs (`src/tribe.rs`), picked by a hash of
+  the id. Ten devices mostly get ten names; two may share one, the id still tells them apart.
