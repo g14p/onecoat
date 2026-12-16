@@ -3365,3 +3365,26 @@ The owner's words: "please merge every release into the main branch".
   **team**, and what they edit together are **shared notes**. Decided: the code keeps its names
   (`src/tribe.rs`, `tests/syncsim.rs`, "tribe" in comments and in sections 178 and the sync
   concept), as a rename would touch many files for no user-visible gain; the glossary says so.
+
+## 181. Only the newest release gets a tag (Dec 16)
+- His majesty: "no older tags we focus always on the newest release it is not a problem if an old
+  release is missing (->intentions, releaseskill)".
+- The release report names only the newest release. An older release without a tag or GitHub
+  Release stays that way; no agent lists commands to tag it later. Recorded in
+  `skills/release.md`, step 10.
+
+## 182. CI tags and publishes the release itself (Dec 16)
+- His majesty asked whether the container's git proxy, which refuses tag pushes, could be changed.
+  It can't from our side, so the agent offered a GitHub Actions job that makes the tag; his
+  majesty: "do it".
+- `.github/workflows/ci.yml`: a push to `main` whose `Cargo.toml` version has no tag `vX` on
+  GitHub is a release. After the tests, the Nix debug build and the .deb check pass,
+  `softprops/action-gh-release` creates the tag `vX` at that commit together with the GitHub
+  Release. His majesty runs no commands any more; the report only links the Releases page.
+- Decided: a version that already has a tag is never released again (a later hotfix bumps the
+  version anyway). A pushed tag still works as a fallback. Runs on `main` and on tags are never
+  cancelled by a newer push, so a release run is not lost. A tag made with the workflow's own
+  token starts no second run (GitHub's rule), so there is no double build. The first release that
+  tags itself is the first one whose `main` contains this workflow (after 0.48.0); 0.48.0 is
+  tagged by hand once.
+
