@@ -3348,3 +3348,12 @@ The owner's words: "please merge every release into the main branch".
   in the vault; blank ones are dropped. The circle re-reads the lineage every 5 s.
 - Names: about 800 alliterative adjective + animal pairs (`src/tribe.rs`), picked by a hash of
   the id. Ten devices mostly get ten names; two may share one, the id still tells them apart.
+
+## 179. Release commands: plain `git pull`, one tag per `git push origin vX` (Dec 16)
+- His majesty: "why do i need git fetch origin when git pull is run afterwards", then "then
+  adjust this". `git pull` fetches first, so the release report gives only `git pull --ff-only`.
+- His majesty asked whether `git tag` plus `git push --tags` would do. `git push --tags` pushes every
+  local tag, and each `v…` tag starts CI and a GitHub Release. His majesty: "i approve what you said
+  before that git push origin vX is used because you said it only triggers the newest build which
+  makes senese". So the tag command stays `git tag -a vX <hash> -m "OneCoat X" && git push origin vX`.
+- See `skills/release.md`, the end of the release.

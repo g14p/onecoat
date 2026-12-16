@@ -202,14 +202,18 @@ owner to publish it from his majesty's own machine, with these commands filled i
 His majesty already has a clone of g14p/onecoat; don't tell him to clone it again, and don't put
 a `cd` in front of the commands (his folder's name and place are his). Introduce the commands with
 exactly: "go into the onecoat git folder and there run the command:", then give them. The first
-pulls the newest state (the fetch brings the release commit, without which the tag command fails
-with "not a valid object name"):
+pulls the newest state; `git pull` fetches first, which brings the release commit (without it the
+tag command fails with "not a valid object name"). Don't put a separate `git fetch origin` in front:
+it is redundant, and his majesty asked why it was there (Dec 16):
 ```bash
-git fetch origin && git pull --ff-only
+git pull --ff-only
 ```
 ```bash
 git tag -a vX <main hash> -m "OneCoat X" && git push origin vX
 ```
+(Keep `git push origin vX`, not `git push --tags`: it pushes only this release's tag, so only its CI
+build and GitHub Release start, and no stray local tag goes up. His majesty chose this, Dec 16,
+INTENTIONS 179.)
 Pushing the tag starts CI (`.github/workflows/ci.yml`), which runs the tests, the Nix debug
 build, builds and checks the .deb and publishes the GitHub Release with the CHANGES notes. Give
 him only the two commands above, never `gh run watch` or `gh release view` (INTENTIONS 175).
