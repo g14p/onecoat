@@ -4,6 +4,10 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.48.1
+- New releases appear on the GitHub Releases page by themselves, with the .deb; nobody has to push a tag any more.
+  de: Neue Versionen erscheinen von selbst mit der .deb auf der GitHub-Releases-Seite; niemand muss mehr einen Tag pushen.
+
 ## 0.48.0
 - Shared notes: up to ten (or more) OneCoats can edit one vault in a shared Nextcloud folder as a team, and no change is lost.
   de: Geteilte Notizen: bis zu zehn (oder mehr) OneCoats können als Team einen Tresor in einem geteilten Nextcloud-Ordner bearbeiten, ohne dass eine Änderung verloren geht.
