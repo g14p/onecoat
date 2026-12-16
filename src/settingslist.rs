@@ -368,7 +368,7 @@ impl Item {
             Item::Toggle(Toggle::BookmarksFolded) => "Only the feet of the page markers show, on the page; they still go to their page. The small v on the + marker does the same.",
             Item::Toggle(Toggle::Subnotes) => "Tab (or right-click → Make subnote) puts the picked notes under the note above them, Shift+Tab takes them back out; the triangle before a note folds its subnotes away. Kept in the same file as the order.",
             Item::Toggle(Toggle::UsageMetrics) => "Count how often each OneCoat feature is used (bold, full screen, new note …) and on which day last: no keys, no mouse positions, no names of notes, no text. Kept on this computer only (metrics.json beside settings.json); in debug mode the settings show it as a chart and export it. Helps find features few use. The Rentner's reminders of learnt shortcuts need it.",
-            Item::Toggle(Toggle::Debug) => "Show status messages, and log input and frame times on the terminal.",
+            Item::Toggle(Toggle::Debug) => "Show status messages and the help texts that open when you rest the mouse on a button or note, and log input and frame times on the terminal.",
             Item::Toggle(Toggle::TouchpadZoom) => "Pinch or Ctrl with two fingers zooms. Off: the touchpad only scrolls; zoom with Ctrl+wheel or Ctrl+Plus/Minus.",
             Item::Language => "The language of the date under a note's name and of OneCoat's messages.",
             Item::NotesWidth => "How wide the list of notes is, in inches. Dragging its right edge changes it too; nothing else does.",

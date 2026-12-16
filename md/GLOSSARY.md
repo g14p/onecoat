@@ -121,6 +121,7 @@ is updated.
 | **icon folder** | `onecoat-viewer/icons/`: every icon as an SVG file artists can change; missing ones are written on start, none are overwritten. | Fonts (`fonts/`), app icon (`assets/`). |
 | **subnote** | A note indented under the note above it in the notes list (Tab, Shift+Tab, right-click → Make subnote); its **parent** is the first note above with a lower level. Up to two levels. Only a matter of the list: the files stay side by side. | A subfolder. |
 | **`.onecoat` folder** | The hidden folder at the vault's top where OneCoat keeps what is about showing the vault (now only the display order), never anything of the notes. | settings.json, which is per computer, not per vault. |
+| **hover help** | The text (a tooltip) that opens when the mouse rests on a button, note or setting. Shown only in debug mode (INTENTIONS 177). | The **help** (F1). |
 | **how-to** | An answer of the help (F1): a title, what is not possible, its shortcut or none, and the clicks that show the way (`src/howto.rs`). Written by hand for buttons and menus; made from the settings list for every setting and shortcut. | A help page (File → Help pages), which is text to read. |
 | **walk** (of the help) | The help showing a how-to's way: a drawn pointer and mouse click through the buttons in OneCoat's window, the last one lit yellow, then what it opened closes. | The real mouse, which is never moved. |
 | **mark** (of a button) | The name a button is drawn under (`helpui::mark`), so a how-to can name it. | |

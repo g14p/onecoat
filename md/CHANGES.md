@@ -4,6 +4,10 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.47.0
+- Help texts on buttons and notes appear only in debug mode (Settings, Debug), so resting the mouse no longer opens long texts.
+  de: Hilfetexte an Knöpfen und Notizen erscheinen nur noch im Debug-Modus (Einstellungen, Debug), damit beim Verweilen mit der Maus keine langen Texte mehr aufgehen.
+
 ## 0.46.1
 - Pens and the eraser start right where you press, without a short lag at the start of a stroke.
   de: Stifte und Radierer beginnen genau dort, wo du drückst, ohne kurze Verzögerung am Anfang eines Strichs.
