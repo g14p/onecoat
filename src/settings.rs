@@ -838,7 +838,8 @@ pub struct Settings {
     pub speed_pen: crate::draw::SpeedPen,
     /// The pen's width, kept between runs.
     pub pen_width: f64,
-    /// Debug mode: status messages, and the input is logged on the terminal.
+    /// Debug mode: status messages, hover help on buttons and notes, and the input is logged on
+    /// the terminal.
     pub debug: bool,
     /// Zooming with the touchpad (pinch, Ctrl+two fingers). Off by default (INTENTIONS 112).
     pub touchpad_zoom: bool,
@@ -945,6 +946,13 @@ pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=10.0;
 pub const TAP_DELAY_RANGE: std::ops::RangeInclusive<f64> = 100.0..=3000.0;
 
 impl Settings {
+    /// How long the pointer must rest on a button or note before its hover help opens, in
+    /// seconds. Only debug mode shows hover help (INTENTIONS 177); otherwise the delay is so long
+    /// that it never opens.
+    pub fn tooltip_delay(&self) -> f32 {
+        if self.debug { 0.5 } else { 1.0e9 }
+    }
+
     pub fn default_file() -> Option<PathBuf> {
         crate::recent::Recent::default_file().map(|f| f.with_file_name("settings.json"))
     }

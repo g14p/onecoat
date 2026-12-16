@@ -489,3 +489,14 @@ fn this_device_gets_a_random_name_once_and_keeps_it() {
     assert!(bad.name_device());
     assert_ne!(bad.device, "../x");
 }
+
+/// His majesty found the hover help texts on notes and buttons far too much: they show only in
+/// debug mode (INTENTIONS 177). Off, the tooltip delay is so long that no tooltip ever opens.
+#[test]
+fn hover_help_shows_only_in_debug_mode() {
+    let mut s = Settings::default();
+    assert!(!s.debug);
+    assert!(s.tooltip_delay() > 1.0e6, "no tooltips outside debug mode");
+    s.debug = true;
+    assert_eq!(s.tooltip_delay(), 0.5, "egui's usual delay in debug mode");
+}
