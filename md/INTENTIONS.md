@@ -3308,3 +3308,14 @@ The owner's words: "please merge every release into the main branch".
 - Exit, leaving a note, switching vaults and Ctrl+S wait for a running save to finish.
 - An edit during the first part of a save (before the JSON is made) copies the note's manifest
   once; later edits don't.
+
+## 177. Hover help only in debug mode (Dec 16)
+- His majesty, with two screenshots (the long tooltip on a note in the notes list: "Doppelklick:
+  umbenennen. Strg+Klick oder Umschalt+Klick wählt mehrere. Ziehen zum Sortieren; Tab macht eine
+  Unterseite."; and the one on the pencil button: "Pencil: grey graphite on the paper's grain
+  (Shift+P)"): "when i hover notes or buttons i see incredible amounts of help text. can you make
+  that text only show when debug is checked in settings?"
+- Decided: every hover text (buttons, notes, folders, settings, the rail) opens only in debug mode
+  (Settings → Debug). Off, no tooltip opens anywhere; the F1 help still answers every question.
+- Done in one place: the tooltip delay (`Settings::tooltip_delay`) is egui's 0.5 s in debug mode
+  and practically endless otherwise, so new hover texts follow the rule without extra code.

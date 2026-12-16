@@ -1863,6 +1863,11 @@ impl eframe::App for App {
         let clock = ctx.input(|i| i.time);
         self.view.set_clock(clock);
         self.gpu.set_gl(frame.gl());
+        // Hover help only in debug mode (INTENTIONS 177).
+        let delay = self.settings.tooltip_delay();
+        if ctx.global_style().interaction.tooltip_delay != delay {
+            ctx.all_styles_mut(|s| s.interaction.tooltip_delay = delay);
+        }
         self.flow_faces.register(ui.ctx(), crate::flowview::shared_fonts());
         if self.changed.swap(false, Ordering::SeqCst) {
             self.refresh(ctx);
