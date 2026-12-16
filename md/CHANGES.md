@@ -4,6 +4,14 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.48.0
+- Shared notes: up to ten (or more) OneCoats can edit one vault in a shared Nextcloud folder as a team, and no change is lost.
+  de: Geteilte Notizen: bis zu zehn (oder mehr) OneCoats können als Team einen Tresor in einem geteilten Nextcloud-Ordner bearbeiten, ohne dass eine Änderung verloren geht.
+- A light-blue circle next to "Saved" shows who of the team last edited the open note; hover it for e.g. "Wandering Wombat edited this 5 minutes ago".
+  de: Ein hellblauer Kreis neben "Saved" zeigt, wer im Team die offene Notiz zuletzt bearbeitet hat; beim Darüberfahren steht da z. B. "Wandering Wombat hat das vor 5 Minuten geändert".
+- Right-click the circle and choose "Set alias…" to call a OneCoat by a name you know, like "Tom"; the alias stays on your computer.
+  de: Rechtsklick auf den Kreis und "Alias festlegen…" gibt einem OneCoat einen Namen, den du kennst, etwa "Tom"; der Alias bleibt auf deinem Rechner.
+
 ## 0.47.0
 - Help texts on buttons and notes appear only in debug mode (Settings, Debug), so resting the mouse no longer opens long texts.
   de: Hilfetexte an Knöpfen und Notizen erscheinen nur noch im Debug-Modus (Einstellungen, Debug), damit beim Verweilen mit der Maus keine langen Texte mehr aufgehen.

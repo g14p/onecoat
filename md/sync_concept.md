@@ -157,6 +157,11 @@ For an incoming file whose hash is in some device's lineage, the ancestor is the
 it grew from that this device also knows. Without a line (a version written by xnotes, or the
 line not synced yet), the search of §5.3 is used.
 
+A line ends with the time it was written, ` @<ms since 1970>` (INTENTIONS 178); older OneCoats
+skip the word. A new note gets a line with no parents. So the device that last wrote a version
+is known: the one with the latest line for its hash. The top bar shows it as the writer avatar.
+Nothing else depends on the time; clocks may differ.
+
 * **Stranded versions.** A version that comes back as a conflict copy lost to another device's
   version. It never was the file the others had, so it is no ancestor of theirs: what it has
   and theirs lacks would look removed. It is left out of the §5.3 search, and with it the
@@ -405,9 +410,13 @@ OneCoat. What each promises the others:
     other fields kept.
 
 `tests/syncsim.rs` checks the whole: a synced folder in memory (a cloud, one local folder per
-device, sync clients that move one file at a time and make conflict copies), two OneCoats and
-an xnotes that keeps the note in memory and writes it whole, random edits from many seeds. Every
-device ends with the same note, no conflict copy is left, and nothing added is lost.
+device, sync clients that move one file at a time and make conflict copies), a **tribe** of 2 to
+10 OneCoats and an xnotes that keeps the note in memory and writes it whole, random edits from
+many seeds. With the Nextcloud quirks on, conflict copies are named by time only (two in one
+second make a copy of a copy), the client leaves hidden temp and `.db` files, devices go offline
+for a while, and downloads may be written in place and cut off half way. Every device ends with
+the same note, no conflict copy is left, and nothing added is lost. `one_game` (ignored) replays
+one game: `SEED`, `STEPS`, `TRIBE`, `NEXTCLOUD=1`, `INPLACE=1`, `WATCH=<stroke id>`.
 `tests/compat.rs` and `tests/cleandiff.rs` check the promises above.
 
 ## 12. Where it lives
