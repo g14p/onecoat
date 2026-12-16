@@ -3357,3 +3357,11 @@ The owner's words: "please merge every release into the main branch".
   before that git push origin vX is used because you said it only triggers the newest build which
   makes senese". So the tag command stays `git tag -a vX <hash> -m "OneCoat X" && git push origin vX`.
 - See `skills/release.md`, the end of the release.
+
+## 180. It is called a team or shared notes, not a tribe (Dec 16)
+- His majesty: "release the tribes feature however in the glossary i want it to be known that is
+  is called teams or shared notes not tribes".
+- In the glossary, in CHANGES and in anything a user reads, the OneCoats sharing one vault are a
+  **team**, and what they edit together are **shared notes**. Decided: the code keeps its names
+  (`src/tribe.rs`, `tests/syncsim.rs`, "tribe" in comments and in sections 178 and the sync
+  concept), as a rename would touch many files for no user-visible gain; the glossary says so.
