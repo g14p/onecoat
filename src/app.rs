@@ -129,6 +129,9 @@ struct Shown {
 }
 
 /// Overlapping pencil strokes drawn as one image (layering.rs).
+/// The device that last wrote a note and when (ms since the epoch), from the lineage.
+type Writer = (String, Option<u64>);
+
 struct Cluster {
     /// Its strokes in drawing order: item, and the image it was made from (its address).
     members: Vec<(usize, usize)>,
@@ -371,6 +374,12 @@ pub struct App {
     watch: Option<Watch>,
     status: String,
     refreshed: String,
+    /// Who of the tribe last wrote the open note, as the lineage says (INTENTIONS 178): for the
+    /// file version (hash) it was read for, and when it was read (refreshed every few seconds, as
+    /// other devices' lineage files may arrive after the note).
+    writer: Option<(u64, Instant, Option<Writer>)>,
+    /// The alias being typed in the avatar's menu: (device id, text).
+    alias_edit: Option<(String, String)>,
     retry_at: Option<Instant>,
     screenshot: Option<(PathBuf, u32)>,
     screenshot_at: Instant,
@@ -805,6 +814,8 @@ impl App {
             changed,
             status: String::new(),
             refreshed: clock(),
+            writer: None,
+            alias_edit: None,
             retry_at: None,
             screenshot: o.screenshot.map(|p| (p, 0)),
             screenshot_at: Instant::now() + o.screenshot_delay,
@@ -2186,6 +2197,8 @@ impl App {
                         if !self.settings.smart_sync {
                             r.on_hover_text(format!("Manual saving: {} writes the note", self.settings.binding(Action::Save).label()));
                         }
+                        ui.add_space(6.0);
+                        self.writer_avatar(ui);
                     }
                 });
             });
@@ -7125,6 +7138,95 @@ impl App {
             self.sel = None;
             self.search_stale();
             self.status = format!("Page {} deleted ({} brings it back)", at + 1, self.settings.binding(Action::Undo).label());
+        }
+    }
+
+    /// The device of the tribe that last wrote the open note and when, cached per file version
+    /// and read again every 5 s (INTENTIONS 178).
+    fn last_writer(&mut self) -> Option<Writer> {
+        let s = self.open.as_ref()?;
+        let hash = s.session.file_hash();
+        let fresh = self.writer.as_ref().is_some_and(|(h, at, _)| *h == hash && at.elapsed() < Duration::from_secs(5));
+        if !fresh {
+            self.writer = Some((hash, Instant::now(), s.session.last_writer()));
+        }
+        self.writer.as_ref()?.2.clone()
+    }
+
+    /// A light-blue circle with the initial of whoever last wrote the note, left of "Saved":
+    /// hover tells who and when, right-click gives that OneCoat an alias of the user's own.
+    /// Nothing when the lineage does not know the writer (xnotes wrote it, or no vault).
+    fn writer_avatar(&mut self, ui: &mut egui::Ui) {
+        let Some((device, at)) = self.last_writer() else { return };
+        let name = crate::tribe::display_name(&device, &self.settings.aliases);
+        let own = device == self.settings.device;
+        let de = self.settings.language == crate::when::Language::German;
+        let ago = at.map(|at| crate::tribe::ago(crate::sync::history::now_ms(), at, de));
+        let text = crate::tribe::edited_text(&name, own, ago.as_deref(), de);
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+        ui.painter().circle_filled(rect.center(), 9.0, Color32::from_rgb(0xC9, 0xDC, 0xFB));
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, crate::tribe::initial(&name), egui::FontId::proportional(11.0), Color32::WHITE);
+        // Shown at once, whether hover help (debug) is on or not: this is no help text. Never
+        // while its menu opens or is open: both are the same popup, and egui panics (debug) when
+        // one widget's popup changes layer within a frame.
+        if resp.hovered() && !resp.secondary_clicked() && !resp.context_menu_opened() {
+            resp.show_tooltip_text(text);
+        }
+        // A quick click presses and lets go in one frame: the click that opens the alias box
+        // must not count as a click beside it.
+        let was_editing = self.alias_edit.is_some();
+        resp.context_menu(|ui| {
+            ui.label(egui::RichText::new(crate::tribe::animal_name(&device)).strong());
+            if ui.button(self.tr("Set alias…", "Alias festlegen…")).clicked() {
+                let old = self.settings.aliases.get(&device).cloned().unwrap_or_default();
+                self.alias_edit = Some((device.clone(), old));
+                ui.close();
+            }
+            if self.settings.aliases.contains_key(&device) && ui.button(self.tr("Remove alias", "Alias entfernen")).clicked() {
+                self.settings.aliases.remove(&device);
+                self.alias_edit = None;
+                self.save_settings();
+                ui.close();
+            }
+        });
+        // The alias is typed in a little box of its own under the circle: a menu closes on the
+        // click that asks for it. Enter or "Set" keeps it (empty removes it), Escape drops it.
+        if self.alias_edit.as_ref().is_some_and(|(d, _)| *d == device) {
+            let (mut keep, mut drop) = (false, false);
+            let (set, label) = (self.tr("Set", "Übernehmen"), self.tr("Alias for", "Alias für"));
+            let area = egui::Area::new(resp.id.with("alias"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(egui::pos2(rect.right() - 220.0, rect.bottom() + 6.0))
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.label(format!("{label} {}", crate::tribe::animal_name(&device)));
+                        ui.horizontal(|ui| {
+                            if let Some((_, t)) = self.alias_edit.as_mut() {
+                                let r = ui.add(egui::TextEdit::singleline(t).desired_width(140.0));
+                                r.request_focus();
+                            }
+                            keep = ui.button(set).clicked();
+                        });
+                    });
+                });
+            ui.input(|i| {
+                keep |= i.key_pressed(egui::Key::Enter);
+                drop |= i.key_pressed(egui::Key::Escape);
+            });
+            let outside = was_editing && ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p)));
+            if keep {
+                if let Some((d, t)) = self.alias_edit.take() {
+                    let t = t.trim().to_string();
+                    if t.is_empty() {
+                        self.settings.aliases.remove(&d);
+                    } else {
+                        self.settings.aliases.insert(d, t);
+                    }
+                    self.save_settings();
+                }
+            } else if drop || outside {
+                self.alias_edit = None;
+            }
         }
     }
 

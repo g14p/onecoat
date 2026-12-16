@@ -488,6 +488,13 @@ impl Session {
         self.lineage = Some(lineage);
     }
 
+    /// Which OneCoat of the tribe last wrote the note as it is on disk now, and when (ms since
+    /// the epoch; None for a line of an older OneCoat). None when the lineage does not know the
+    /// version (written by xnotes) or there is no lineage.
+    pub fn last_writer(&self) -> Option<(String, Option<u64>)> {
+        self.lineage.as_ref()?.last_writer(self.hash)
+    }
+
     /// How many file versions are kept to merge against.
     const KNOWN: usize = 200;
 
@@ -743,7 +750,7 @@ impl Session {
         self.base = w.base;
         let from = std::mem::replace(&mut self.grew_from, vec![self.hash]);
         if let Some(l) = self.lineage.as_mut() {
-            l.record(self.hash, &from);
+            l.record(self.hash, &from, now_ms());
         }
         self.remember(self.hash, self.base.clone());
         self.history.record_base(self.base.clone(), now_ms());

@@ -18,6 +18,28 @@ Entry format:
 
 ---
 
+## Crash "changed layer_id during the frame" on right-clicking the writer avatar (0.48.0, before release)
+- Seen as: the debug build closed on a right-click on the light-blue writer circle in the top bar.
+- Keywords: DEBUG ASSERT, widget_rect.rs, changed layer_id, with("popup"), Tooltip, Foreground,
+  show_tooltip_text, context_menu, writer_avatar
+- Cause: the hover tooltip and the context menu of one response share the popup id
+  `id.with("popup")`; showing both in one frame moves it from the Tooltip to the Foreground layer.
+- Fix: no tooltip on the right-click frame nor while the menu is open
+  (`!secondary_clicked() && !context_menu_opened()`).
+- Files: src/app.rs (`writer_avatar`)
+- Test: live check only (needs a window); found by the live check of the avatar.
+- Lesson: a widget that has both a forced tooltip and a context menu needs this guard.
+
+## A simulated xnotes "drew" a stroke into a note it could not open (syncsim, 0.48.0)
+- Seen as: `a_tribe_survives_downloads_written_in_place_and_cut_off` failed: "seed 11: strokes lost: [8]".
+- Keywords: syncsim, xnotes_acts, new_stroke, drawn, in_place, cut off, strokes lost
+- Cause: the test counted a new stroke before checking that xnotes had opened the note; a
+  half-downloaded file does not parse, so the stroke was never drawn. Not a sync bug.
+- Fix: xnotes draws nothing when the note did not open.
+- Files: tests/syncsim.rs
+- Test: tests/syncsim.rs::a_tribe_survives_downloads_written_in_place_and_cut_off
+- Lesson: when a stroke is never "Y" anywhere in a trace, suspect the test's bookkeeping first.
+
 ## Crash "index out of bounds: the len is 26 but the index is 37" on opening a note (0.46.1)
 - Seen as: OneCoat closed right after clicking a PDF note while far down in a longer note;
   Navigation notes list. Panic at app.rs `render_ahead` (`&pages[i]`).

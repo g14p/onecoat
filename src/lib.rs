@@ -30,6 +30,7 @@ pub mod editor;
 pub mod files;
 pub mod ops;
 pub mod sync;
+pub mod tribe;
 pub mod pdfwork;
 pub mod pagepool;
 pub mod pencil;

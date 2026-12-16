@@ -832,6 +832,9 @@ pub struct Settings {
     /// This device's name for the lineage file in the vault (md/sync_concept.md §5.4): random
     /// hex, made once by [Settings::name_device]; never the user's name or address.
     pub device: String,
+    /// The user's own names for other OneCoats of the tribe ("Tom" for Wandering Wombat), by
+    /// device id (INTENTIONS 178). Kept only here, never written to the vault.
+    pub aliases: BTreeMap<String, String>,
     /// Wheel, touchpad and keys scroll this many times as far.
     pub scroll_speed: f32,
     /// The pen (xnotes' Speed pen): its thinning, smoothing and top speed, as in xnotes' pen menu.
@@ -904,6 +907,7 @@ impl Default for Settings {
         Settings {
             smart_sync: true,
             device: String::new(),
+            aliases: BTreeMap::new(),
             scroll_speed: 1.0,
             speed_pen: crate::draw::SpeedPen::default(),
             pen_width: 3.0,
@@ -1009,6 +1013,7 @@ impl Settings {
             "version": 1,
             "smart_sync": self.smart_sync,
             "device": self.device,
+            "aliases": self.aliases,
             "scroll_speed": self.scroll_speed,
             // xnotes' names for a tool's settings (Settings.toolConfigJson).
             "speed_pen": {
@@ -1055,6 +1060,13 @@ impl Settings {
         }
         if let Some(d) = v.get("device").and_then(Value::as_str) {
             s.device = d.to_string();
+        }
+        if let Some(m) = v.get("aliases").and_then(Value::as_object) {
+            s.aliases = m
+                .iter()
+                .filter_map(|(id, a)| Some((id.clone(), a.as_str()?.trim().to_string())))
+                .filter(|(_, a)| !a.is_empty())
+                .collect();
         }
         if let Some(b) = v.get("debug").and_then(Value::as_bool) {
             s.debug = b;

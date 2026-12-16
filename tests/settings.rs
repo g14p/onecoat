@@ -500,3 +500,14 @@ fn hover_help_shows_only_in_debug_mode() {
     s.debug = true;
     assert_eq!(s.tooltip_delay(), 0.5, "egui's usual delay in debug mode");
 }
+
+#[test]
+fn aliases_for_other_onecoats_are_kept_locally_and_blank_ones_dropped() {
+    let mut s = Settings::default();
+    s.aliases.insert("3fa94c0e1b2d7a65".into(), "Tom".into());
+    s.aliases.insert("0000000000000001".into(), "  ".into());
+    let back = Settings::from_json(&s.to_json());
+    assert_eq!(back.aliases.get("3fa94c0e1b2d7a65").map(String::as_str), Some("Tom"));
+    assert_eq!(back.aliases.len(), 1, "a blank alias is no alias");
+    assert!(Settings::from_json(&serde_json::json!({})).aliases.is_empty());
+}

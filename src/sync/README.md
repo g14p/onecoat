@@ -43,6 +43,9 @@ file changed under unsaved edits), `Gone`, `Busy` (the file isn't a whole note y
   of the move): which place to keep, the merge, what to ask the user. Told apart by the
   manifest's `created` time and this machine's history, which notes the places a note had.
 * `copies.rs`: recognising sync clients' conflict copies.
+* `lineage.rs`: which version grew from which, one file per device under `.onecoat/lineage/`,
+  each line with the time it was written; `last_writer` names the device that wrote a version
+  (the writer avatar, `src/tribe.rs` names it).
 * `store.rs`: where the bytes live. `FileStore` writes through a hidden temp file plus a rename,
   so a sync client never uploads half a note. `MemoryStore` is for tests.
 
