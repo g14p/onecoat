@@ -69,9 +69,11 @@ the README never rebuilds.
 
 - **every push to `main` or `develop` and every pull request:** both test runs and clippy (with the libraries
   cached between runs);
-- **a version tag** such as `v0.45.0` (`git tag v0.45.0 && git push origin v0.45.0`): also the Nix
-  debug build, the .deb and its check, then a GitHub Release with the .deb and that version's
-  section of `md/CHANGES.md`. The tag must match `version` in `Cargo.toml`.
+- **a release**, that is a push to `main` whose `version` in `Cargo.toml` has no tag `vX` yet: also
+  the Nix debug build, the .deb and its check, then the tag `vX` at that commit and a GitHub Release
+  with the .deb and that version's section of `md/CHANGES.md` (INTENTIONS 182). Nobody pushes the
+  tag by hand. A pushed version tag (`git push origin v0.45.0`) still works as a fallback; it must
+  match `version` in `Cargo.toml`.
 
 Branches follow git flow (INTENTIONS 156): `develop` is the bleeding edge, `main` gets only
 releases, and each release on `main` carries its tag. Agents push `develop` after every local

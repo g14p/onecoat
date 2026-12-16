@@ -16,8 +16,8 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
 - Push only to g14p/onecoat (`origin`), never to any other repository. Push `develop` without
   asking whenever a feature, bugfix or release branch was merged into it locally. **Every
   release is merged into `main`** and `main` is pushed without asking at the end of the release
-  (step 9; INTENTIONS 158). Never push another branch on your own. The tag `vX` is pushed as part
-  of the release; if the container refuses it (see *Known traps*), give the owner the commands. If the stop hook nags about those, decline in one line
+  (step 9; INTENTIONS 158). Never push another branch on your own. Nobody pushes the tag `vX`:
+  CI creates it with the GitHub Release when `main` arrives with a new version (INTENTIONS 182). If the stop hook nags about those, decline in one line
   and cite the owner's rule.
 - `rm` only literal paths or `"${VAR:?}"`. Never `rm -rf $VAR/…` with a bare variable.
 - Order (the owner's): **1. send the zip** (the owner builds from it), **2. build the Nix debug
@@ -30,7 +30,8 @@ If you are in doubt, stop and ask. A broken release costs more than a question d
 - Every push is a fast-forward (`git fetch origin`, then `git merge-base --is-ancestor
   origin/<branch> <branch>`); never force. If `origin` moved because the owner edited on
   GitHub, follow "When the owner changed something too" in `AGENTS.md`.
-  Pushing the tag `vX` makes GitHub Actions build the .deb and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`).
+  Pushing `main` with a version that has no tag yet makes GitHub Actions build the .deb, create the
+  tag `vX` and a GitHub Release (`.github/workflows/ci.yml`, `md/BUILD.md`, INTENTIONS 182).
 - The xnotes app (shardulvs/xnotes-android, not the owner's) is only a reference for porting.
   When you need it, clone it into the scratchpad (`git clone --depth 1
   https://github.com/shardulvs/xnotes-android.git $S/xnotes`; drop `--depth 1` for history).
@@ -181,13 +182,13 @@ fails, so every image reports FAIL. A failed build can leave an empty *directory
 Only after steps 6 to 8 passed. Both merges carry the attribution lines.
 ```bash
 git switch main && git merge --no-ff release/X -m "Release X" -m "<attribution lines>"
-git tag -a vX -m "OneCoat X"
 git switch develop && git merge --no-ff release/X -m "Merge release/X into develop" -m "<attribution lines>"
 git branch -d release/X
 git fetch origin && git merge-base --is-ancestor origin/main main && git merge-base --is-ancestor origin/develop develop
 git push origin main develop            # both without asking (INTENTIONS 158)
-git push origin vX                      # refused from the cloud container: then see Known traps
 ```
+No `git tag` and no tag push: the push of `main` starts the CI release, which creates `vX` itself
+(INTENTIONS 182). A local tag would only differ from the one CI makes.
 `main` only ever gets these merges (and hotfix merges), so its tree is exactly the tested release.
 
 ## 10. Report (short), then hand the publishing to the owner
@@ -195,39 +196,38 @@ Give the version, the commit hash, the zip and .deb names, the test count of the
 (`debug 753/0`), the .deb check result, that `main` and `develop` are pushed, and the free disk
 space.
 
-**The agent cannot publish the release.** The cloud container's git proxy refuses tag pushes
-(see *Known traps*), and a GitHub Release hangs on the tag. So end every release by asking the
-owner to publish it from his majesty's own machine, with these commands filled in (X, and the hash of
-`main` after step 9), each in its own `bash` block:
-His majesty already has a clone of g14p/onecoat; don't tell him to clone it again, and don't put
-a `cd` in front of the commands (his folder's name and place are his). Introduce the commands with
-exactly: "go into the onecoat git folder and there run the command:", then give them. The first
-pulls the newest state; `git pull` fetches first, which brings the release commit (without it the
-tag command fails with "not a valid object name"). Don't put a separate `git fetch origin` in front:
-it is redundant, and his majesty asked why it was there (Dec 16):
+**CI publishes the release itself** (INTENTIONS 182). The push of `main` in step 9 starts
+`.github/workflows/ci.yml`; since `Cargo.toml` has a version without a tag, it runs the tests, the
+Nix debug build, builds and checks the .deb, then creates the tag `vX` at that `main` commit and
+the GitHub Release with the CHANGES notes. His majesty runs nothing. End the report by telling him
+to look at the release on the GitHub Releases page, https://github.com/g14p/onecoat/releases/tag/vX
+(it appears once CI has finished, roughly half an hour). Never give him `gh run watch` or
+`gh release view` (INTENTIONS 175). If he asks how the run went, check it yourself with REST, e.g.
+`gh api repos/g14p/onecoat/actions/runs?per_page=3` (gh's GraphQL commands are refused from the
+container).
+
+**Only the newest release counts** (INTENTIONS 181). Never list or make up tags for older releases
+that have none: a missing old release is not a problem.
+
+**Fallback, only if CI did not publish it** (he tells you, or the run failed for a reason other
+than the code), or for a `main` whose `ci.yml` predates INTENTIONS 182 (0.48.0 and older): give him
+the tag commands for the newest release only. Introduce them with exactly: "go into the onecoat git
+folder and there run the command:", each in its own `bash` block. He already has a clone; no
+`clone`, no `cd`. `git pull` fetches first, which brings the release commit (without it the tag
+command fails with "not a valid object name"); no separate `git fetch origin` (Dec 16):
 ```bash
 git pull --ff-only
 ```
 ```bash
 git tag -a vX <main hash> -m "OneCoat X" && git push origin vX
 ```
-(Keep `git push origin vX`, not `git push --tags`: it pushes only this release's tag, so only its CI
-build and GitHub Release start, and no stray local tag goes up. His majesty chose this, Dec 16,
-INTENTIONS 179.)
-Pushing the tag starts CI (`.github/workflows/ci.yml`), which runs the tests, the Nix debug
-build, builds and checks the .deb and publishes the GitHub Release with the CHANGES notes. Give
-him only the two commands above, never `gh run watch` or `gh release view` (INTENTIONS 175).
-After them, tell him to look at the release on the GitHub Releases page,
-https://github.com/g14p/onecoat/releases/tag/vX (it appears once CI has finished). If he asks how
-the run went, check it yourself with REST, e.g. `gh api repos/g14p/onecoat/actions/runs?per_page=3`.
-Only if CI did not publish it (and he tells you so), his majesty publishes it by hand with the
-.deb sent in step 8:
+(`git push origin vX`, not `git push --tags`: only this release's tag goes up, so only its build
+starts; INTENTIONS 179.) If CI still does not publish, he publishes it by hand with the .deb sent
+in step 8:
 ```bash
 awk '/^## X$/{f=1;next} /^## /{f=0} f' md/CHANGES.md > notes.md && gh release create vX onecoat-viewer_X-1_amd64.deb --repo g14p/onecoat --title "OneCoat X" --notes-file notes.md
 ```
-Never try to push the tag or create the release through the API from the container instead. Later
-you can check the result with `gh api repos/g14p/onecoat/releases/tags/vX` (REST; gh's GraphQL
-commands such as `gh release view` are refused from the container).
+Never try to push the tag or create the release through the API from the container instead.
 
 ## Hotfix (a bug in the released version that can't wait)
 `git switch -c hotfix/X main` (X = patch bump, e.g. 0.45.1), fix it test-first (bugfix skill), add
@@ -237,8 +237,8 @@ the CHANGES section, bump the version and commit with `tools/release/commit.sh`,
 ## Known traps
 - `git push origin vX` from the cloud container fails with `HTTP 403` / "unexpected disconnect":
   the session's git proxy lets branches through but refuses tags (seen Dec 14 with v0.44.0). Don't
-  work around it through the GitHub API. Step 10 gives the owner the commands to run on
-  his majesty's own machine.
+  work around it through the GitHub API. Since INTENTIONS 182 CI makes the tag, so this matters
+  only for the fallback in step 10.
   CI builds the .deb and the GitHub Release only for commits that contain `.github/workflows/ci.yml`
   (0.45.0 on); for older ones, send the .deb so the owner can attach it to the release by hand.
 - `nix build` "GitHub access … not enabled": `flake.lock` is missing or not `git add`ed, or you
