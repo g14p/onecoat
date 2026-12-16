@@ -93,6 +93,12 @@ pub const AHEAD_BACK: usize = 3;
 /// [max]: the next [AHEAD_NEXT], then the [AHEAD_BACK] before it, then the rest outward by
 /// distance (after before before), so the whole note gets done, nearest first.
 pub fn ahead_order(current: usize, pages: usize, max: usize) -> Vec<usize> {
+    // Right after a note switch the page in view can still be one of the old note's: take its
+    // last page then (owner's crash, "the len is 26 but the index is 37").
+    if pages == 0 {
+        return vec![];
+    }
+    let current = current.min(pages - 1);
     let mut out: Vec<usize> = (current + 1..pages).take(AHEAD_NEXT).collect();
     out.extend((0..current).rev().take(AHEAD_BACK));
     let (mut after, mut before) = (current + AHEAD_NEXT + 1, current.checked_sub(AHEAD_BACK + 1));
