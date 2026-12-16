@@ -3388,3 +3388,23 @@ The owner's words: "please merge every release into the main branch".
   tags itself is the first one whose `main` contains this workflow (after 0.48.0); 0.48.0 is
   tagged by hand once.
 
+
+## 183. Show the Nextcloud account that last changed a note, not the device (Dec 16)
+- His majesty asked whether OneCoat can also tell which **xnotes** app made an edit (xnotes writes
+  no lineage line, so today the writer avatar just disappears), and whether giving each xnotes app
+  its own subfolder of the vault would do it without storing the vault twice. The agent found that
+  Nextcloud keeps an author for every file version (WebDAV property `nc:version-author`, the
+  account that uploaded it, shown in the web UI's Versions tab).
+- His majesty: "it is less useful to tell apart the phone tablet and pc of the same user. Much more
+  interesting is to see the nextcloud account of the user that last changed a file regardless on
+  which device. nevertheless when i myself change sth on my tablet and sync it should of course
+  show me in onecoat that my xnotes app has made this change".
+- So the **person (Nextcloud account)** is what the last-editor display is about; which of a
+  person's devices did it does not matter. One exception: when the last change is **his majesty's
+  own** and came from his **xnotes app** (phone or tablet), OneCoat says so ("you, in xnotes"),
+  so it is never mistaken for an edit made in this OneCoat.
+- Consequence: a subfolder per xnotes app is not needed (and would store the vault twice on the
+  server); one shared folder, with one Nextcloud account per person, is enough.
+- Not built yet. Open: OneCoat would have to sign in to Nextcloud (server address and app
+  password) to read `nc:version-author`; his majesty has not decided on that yet. Until then the
+  per-device writer avatar (INTENTIONS 178) stays as it is.
