@@ -18,8 +18,8 @@ fn stroke(x: f64, y: f64) -> Value {
 fn note(created: &str, strokes: &[(f64, f64)]) -> Vec<u8> {
     let items: Vec<Value> = strokes.iter().map(|(x, y)| stroke(*x, *y)).collect();
     Doc {
-        manifest: json!({"format": "xnote", "version": 1, "created": created,
-                         "pages": [{"width": 1240, "height": 1754, "pdf_page": null, "items": items}]}),
+        manifest: std::sync::Arc::new(json!({"format": "xnote", "version": 1, "created": created,
+                         "pages": [{"width": 1240, "height": 1754, "pdf_page": null, "items": items}]})),
         entries: vec![],
     }
     .to_bytes()

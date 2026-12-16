@@ -11,7 +11,7 @@ use crate::editor::{Gesture, Selection, Tool, Typing};
 use crate::ink;
 use crate::inkwork::Pages;
 use crate::settings::{Action, Settings};
-use crate::sync::{Choice, FileStore, History, Mode as SyncMode, Outcome, Session};
+use crate::sync::{Choice, FileStore, History, Mode as SyncMode, Outcome, SaveDone, Session};
 use crate::recent::Recent;
 use crate::view::View;
 use crate::library::{scan, Folder};
@@ -124,6 +124,8 @@ struct Shown {
     flow: Option<Arc<crate::flowlayout::FlowFrame>>,
     flow_text: Option<Arc<crate::flow::TextFlow>>,
     flow_key: Option<crate::flowview::FlowKey>,
+    /// A save running on its own thread (INTENTIONS 176): its result, when done.
+    saving: Option<Receiver<SaveDone>>,
 }
 
 /// Overlapping pencil strokes drawn as one image (layering.rs).
@@ -197,6 +199,7 @@ impl Shown {
             pdf_links: None,
             pdf_links_rx: None,
             flow: None,
+            saving: None,
             flow_text: None,
             flow_key: None,
         };
@@ -998,6 +1001,7 @@ impl App {
             self.status = format!("{} is not a folder", dir.display());
             return;
         }
+        self.finish_saving(); // a save still running belongs to the old folder's note
         self.watch = Some(Self::watcher(ctx, &dir, self.mode, self.poll, &self.changed));
         self.root = dir.clone();
         self.lib = scan(&dir);
@@ -1498,6 +1502,7 @@ impl App {
     /// Smart sync: write the open note's unsaved edits now. (Manual saving writes only on Ctrl+S.)
     fn save_now(&mut self) {
         self.save_at = None;
+        self.finish_saving();
         if let Some(shown) = self.open.as_mut() {
             if shown.session.mode() == SyncMode::Smart && shown.session.dirty() {
                 let outcome = shown.session.save();
@@ -1506,9 +1511,83 @@ impl App {
         }
     }
 
+    /// Smart sync, shortly after the last edit: write the open note on another thread, so a big
+    /// note does not hold up the pen (INTENTIONS 176). [poll_saving] puts it in place when done.
+    fn save_in_background(&mut self, ctx: &egui::Context) {
+        self.save_at = None;
+        let Some(shown) = self.open.as_mut() else { return };
+        // One at a time: when the one running is done, a note still unsaved is saved again.
+        if shown.saving.is_some() || shown.session.mode() != SyncMode::Smart || !shown.session.dirty() {
+            return;
+        }
+        match shown.session.begin_save() {
+            Err(outcome) => self.after_sync(outcome),
+            Ok(job) => {
+                let checked = job.checked().clone();
+                let (tx, rx) = channel();
+                let c = ctx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(job.run());
+                    c.request_repaint();
+                });
+                shown.saving = Some(rx);
+                // What catching up merged in is shown now; the save itself is reported when done.
+                if checked != Outcome::Unchanged {
+                    self.after_sync(checked);
+                }
+            }
+        }
+    }
+
+    /// Put a save running in the background in place once it is done.
+    fn poll_saving(&mut self) {
+        let Some(shown) = self.open.as_mut() else { return };
+        let Some(rx) = &shown.saving else { return };
+        let done = match rx.try_recv() {
+            Ok(done) => Some(done),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        shown.saving = None;
+        if let Some(done) = done {
+            let outcome = Self::finished(shown.session.finish_save(done));
+            self.after_sync(outcome);
+        }
+        self.save_again();
+    }
+
+    /// Wait for a save running in the background and put it in place (before a save that must be
+    /// done now: leaving the note, closing the window, Ctrl+S).
+    fn finish_saving(&mut self) {
+        let Some(shown) = self.open.as_mut() else { return };
+        let Some(rx) = shown.saving.take() else { return };
+        if let Ok(done) = rx.recv() {
+            let outcome = Self::finished(shown.session.finish_save(done));
+            self.after_sync(outcome);
+        }
+    }
+
+    /// A merge found when the save began was shown then already.
+    fn finished(outcome: Outcome) -> Outcome {
+        match outcome {
+            Outcome::Merged(_) => Outcome::Saved,
+            o => o,
+        }
+    }
+
+    /// Edits made while the save ran, or a save thrown away because the file changed meanwhile:
+    /// the note is saved again soon (catching up with the file first).
+    fn save_again(&mut self) {
+        let Some(shown) = self.open.as_ref() else { return };
+        if self.save_at.is_none() && shown.session.mode() == SyncMode::Smart && shown.session.dirty() {
+            self.save_at = Some(Instant::now() + SAVE_DELAY);
+        }
+    }
+
     /// Ctrl+S: smart sync saves now; manual saving writes the note over whatever the file holds.
     fn save_key(&mut self) {
         self.commit_typing();
+        self.finish_saving();
         let Some(shown) = self.open.as_mut() else { return };
         let outcome = match shown.session.mode() {
             SyncMode::Smart => shown.session.save(),
@@ -1804,10 +1883,15 @@ impl eframe::App for App {
         self.preload(ctx);
         self.render_ahead();
         self.drop_pages_scrolled_past();
-        // Write the edits shortly after the last one, but not in the middle of a gesture.
+        // Write the edits shortly after the last one, but not in the middle of a gesture; the
+        // writing itself runs on another thread.
+        self.poll_saving();
+        if self.split.as_ref().is_some_and(|(_, p)| p.open.as_ref().is_some_and(|s| s.saving.is_some())) {
+            self.with_parked(|app| app.poll_saving());
+        }
         if let Some(t) = self.save_at {
             if Instant::now() >= t && self.gesture.is_none() {
-                self.save_now();
+                self.save_in_background(ctx);
             } else {
                 ctx.request_repaint_after(t.saturating_duration_since(Instant::now()).max(Duration::from_millis(50)));
             }
@@ -1815,7 +1899,7 @@ impl eframe::App for App {
         // The note beside it too: items dragged into it are written though it has no keys.
         if let Some(t) = self.split.as_ref().and_then(|(_, p)| p.save_at) {
             if Instant::now() >= t {
-                self.with_parked(|app| app.save_now());
+                self.with_parked(|app| app.save_in_background(ctx));
             } else {
                 ctx.request_repaint_after(t.saturating_duration_since(Instant::now()).max(Duration::from_millis(50)));
             }
@@ -4985,6 +5069,10 @@ impl App {
             let d = |r: &Rect| if pos.y < r.min.y { r.min.y - pos.y } else if pos.y > r.max.y { pos.y - r.max.y } else { 0.0 };
             d(a).total_cmp(&d(b))
         })?;
+        // Right after a note switch the layout is still the old note's (see current_page).
+        if self.open.as_ref().is_some_and(|o| i >= o.note.pages.len()) {
+            return None;
+        }
         Some((i, [((pos.x - r.min.x) / s) as f64, ((pos.y - r.min.y) / s) as f64]))
     }
 
@@ -5448,6 +5536,12 @@ impl App {
         match what {
             Do::Nothing => {}
             Do::Overwrite => {
+                if let Some(rx) = shown.saving.take() {
+                    // Settle the save running in the background first.
+                    if let Ok(done) = rx.recv() {
+                        shown.session.finish_save(done);
+                    }
+                }
                 let o = shown.session.force_save();
                 self.after_sync(o);
                 self.lib = scan(&self.root);
@@ -6062,7 +6156,14 @@ impl App {
         }
         let pos = resp.interact_pointer_pos().or(resp.hover_pos());
         let flow_dragging = self.flow_pointer(resp, ui);
-        if resp.drag_started_by(egui::PointerButton::Primary) && !flow_dragging {
+        // The pens and the eraser start where the button went down, at once; the other tools
+        // once egui is sure it is a drag (6 points), so a click stays a click.
+        let on_press = crate::editor::starts_on_press(self.tool, self.tap_draw_on());
+        let strokes = on_press && !flow_dragging && !matches!(self.gesture, Some(Gesture::Lasso { .. } | Gesture::Move { .. } | Gesture::Resize { .. }));
+        if strokes {
+            self.stroke_input(resp, ui);
+        }
+        if !strokes && !flow_dragging && self.gesture.is_none() && resp.drag_started_by(egui::PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin()).or(pos);
             self.gesture = origin.and_then(|o| self.begin_gesture(o));
         }
@@ -6076,7 +6177,8 @@ impl App {
             self.press_moves.clear();
         }
         self.press_moves.extend(moves);
-        if let (Some(p), true) = (pos, resp.dragged_by(egui::PointerButton::Primary)) {
+        let stroking = matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) && ui.input(|i| i.pointer.primary_down());
+        if let (Some(p), true) = (pos, !strokes && (resp.dragged_by(egui::PointerButton::Primary) || stroking)) {
             let free = ui.input(|i| i.modifiers.shift);
             self.drag_copy = ui.input(|i| i.modifiers.command);
             let moves = std::mem::take(&mut self.press_moves);
@@ -6088,7 +6190,7 @@ impl App {
             self.follow_gesture(p, free);
         }
         let tap_drawn = self.tap_draw_input(resp, ui);
-        if !tap_drawn && (resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down()))) {
+        if !tap_drawn && !strokes && (resp.drag_stopped() || (self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down()))) {
             // The moves of the frame the button was let go in end the stroke.
             if matches!(self.gesture, Some(Gesture::Draw { .. } | Gesture::Erase { .. })) {
                 let free = ui.input(|i| i.modifiers.shift);
@@ -6116,6 +6218,50 @@ impl App {
             }
         }
         self.gesture.is_none() && !flow_dragging && matches!(self.tool, Tool::Hand | Tool::Text)
+    }
+
+    /// The pens and the eraser: every press, move and release of the frame in order
+    /// ([crate::editor::stroke_steps]). A fast hand puts a release and the next press into one
+    /// frame; the moves between them, with the button up, must not join the two strokes (owner:
+    /// a fast H got lines he did not draw).
+    fn stroke_input(&mut self, resp: &egui::Response, ui: &egui::Ui) {
+        use crate::editor::{PointerStep, StrokeStep};
+        let events: Vec<PointerStep> = ui.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::PointerMoved(m) => Some(PointerStep::Moved([m.x, m.y])),
+                    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } => {
+                        Some(if *pressed { PointerStep::Pressed([pos.x, pos.y]) } else { PointerStep::Released([pos.x, pos.y]) })
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        let (rect, layer, ctx) = (resp.rect, resp.layer_id, ui.ctx().clone());
+        // On the page canvas, and no window or menu above it there.
+        let on_canvas = |p: [f32; 2]| {
+            let p = Pos2::new(p[0], p[1]);
+            rect.contains(p) && ctx.layer_id_at(p) == Some(layer)
+        };
+        let stroking = self.gesture.is_some();
+        let (steps, _) = crate::editor::stroke_steps(&events, stroking, on_canvas);
+        let free = ui.input(|i| i.modifiers.shift);
+        for step in steps {
+            match step {
+                StrokeStep::Begin([x, y]) => {
+                    self.finish_gesture();
+                    self.gesture = self.begin_gesture(Pos2::new(x, y));
+                }
+                StrokeStep::Follow([x, y]) => self.follow_gesture(Pos2::new(x, y), free),
+                StrokeStep::End => self.finish_gesture(),
+            }
+        }
+        // A release egui never reported (the window lost the pointer) still ends the stroke.
+        if self.gesture.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+            self.finish_gesture();
+        }
+        self.press_moves.clear();
     }
 
     /// Whether a tap then a move draws (INTENTIONS 102): the setting, with a drawing tool.
@@ -6607,13 +6753,9 @@ impl App {
         let is_text = |i: usize| matches!(p.items.get(i), Some(Item::Text(_)));
         let p_canvas = shown.note.canvas;
         match (self.tool, hit) {
-            (Tool::Erase, _) => {
-                let taken = self.erased_at(page, c, c, &[]);
-                if !taken.is_empty() {
-                    let ops = crate::editor::delete_ops(shown.session.doc(), page, &taken);
-                    self.edit(ops);
-                }
-            }
+            // The press already erased under the pointer, or drew the dot (its gesture).
+            (Tool::Erase, _) => {}
+            (Tool::Draw(_), _) if crate::editor::starts_on_press(self.tool, self.tap_draw_on()) => {}
             (Tool::Draw(kind), _) => {
                 if !double {
                     self.add_stroke(page, kind, &[[c[0], c[1], 0.5]], &[]); // a dot
@@ -6954,6 +7096,9 @@ impl App {
                 d(a).total_cmp(&d(b))
             })
             .map_or(0, |(i, _)| i)
+            // The layout is made while drawing, so right after a note switch it is still the old
+            // note's: never name a page the open note does not have.
+            .min(self.open.as_ref().map_or(usize::MAX, |s| s.note.pages.len().saturating_sub(1)))
     }
 
     /// Shift+D: the page in view goes; Undo brings it back. A note keeps at least one page.
@@ -7792,8 +7937,7 @@ impl App {
         if resp.drag_started_by(egui::PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin());
             if let Some((page, c)) = origin.and_then(|o| self.page_at(o)) {
-                let on_box = self.open.as_ref().is_some_and(|s| {
-                    let p = &s.note.pages[page];
+                let on_box = self.open.as_ref().and_then(|s| s.note.pages.get(page).map(|p| (s, p))).is_some_and(|(s, p)| {
                     crate::select::hit(&p.items, s.session.doc().items(page), c, 6.0 / self.scale as f64).is_some_and(|i| matches!(p.items.get(i), Some(Item::Text(_))))
                 });
                 if !on_box {

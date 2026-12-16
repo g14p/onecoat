@@ -3286,3 +3286,25 @@ The owner's words: "please merge every release into the main branch".
     means, and never saved.
   - Outlines (polygons) were not built; the anchors made them unnecessary for the reported case.
   - Debug toggle "Show what ink belongs to" shows the links and the homes.
+
+## 175. A release ends with only the pull and tag commands (Dec 14)
+- His majesty: "then i think you do not further have to list me those commands." After he asked
+  what `gh run watch` and `gh release view` do and learned they only watch CI and show the result.
+- So a release ends with two commands for him: pull, then tag and push the tag. Then the agent
+  tells him to look at the release on the GitHub Releases page (his majesty: "the releasing agent
+  should just tell the user to look into the github releases page instead to view the release").
+  An agent checks a run over REST only when he asks. The manual `gh release create` stays, for when CI failed to publish.
+- Also: README edits of his that mention a doc get a link to it (AGENTS.md, "When the owner
+  changed something too", step 4).
+
+## 176. Saving runs in the background (Dec 15)
+- His majesty, after smart sync off made the drawing lag go away: "it is the autosave we need to
+  optimize for this. putting it to background sounds good".
+- The UI thread only takes a snapshot of the note (shared, no copy); a save thread writes the JSON,
+  zips it and writes a hidden staged file next to the note. Back on the UI thread the staged file
+  is renamed over the note.
+- A file changed on disk meanwhile is never overwritten: the staged file is thrown away and the
+  next save merges first. Edits made while saving stay unsaved and are saved next.
+- Exit, leaving a note, switching vaults and Ctrl+S wait for a running save to finish.
+- An edit during the first part of a save (before the JSON is made) copies the note's manifest
+  once; later edits don't.

@@ -30,8 +30,77 @@ pub struct Entry {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
-    pub manifest: Value,
+    /// Shared, so a save can take it without copying it (INTENTIONS 176): change it through
+    /// [Doc::manifest_mut], which copies it only while a save still holds it.
+    pub manifest: Arc<Value>,
     pub entries: Vec<Entry>,
+}
+
+/// A note as it goes into the file ([Doc::snapshot]), ready to be zipped on any thread.
+pub struct Snapshot {
+    /// The manifest as edited, shared with the note; [Snapshot::json] turns it into the file's.
+    manifest: Arc<Value>,
+    /// The entries that go into the file, in their order.
+    written: Vec<Entry>,
+    /// All the note's entries (also pictures no page uses any more).
+    pub all: Vec<Entry>,
+}
+
+/// A note's file made from a [Snapshot] ([Snapshot::into_file]).
+pub struct Written {
+    pub bytes: Vec<u8>,
+    /// The manifest's JSON in [Self::bytes].
+    pub json: Vec<u8>,
+    /// All the note's entries (also pictures no page uses any more).
+    pub all: Vec<Entry>,
+}
+
+impl Snapshot {
+    /// The manifest as it goes into the file (a canvas's flat item list), as JSON.
+    pub fn json(&self) -> Vec<u8> {
+        // `Display` gives the same compact JSON as `serde_json::to_vec`, but it is compiled inside
+        // serde_json, which debug builds optimize; `to_vec` would be compiled with OneCoat's own
+        // code, unoptimized, and took twice as long.
+        Doc::written(&self.manifest).to_string().into_bytes()
+    }
+
+    /// The file's bytes, the manifest's JSON in them, and all the entries. The manifest is let
+    /// go of as soon as it is JSON, so the note can be edited from then on without copying it.
+    pub fn into_file(self) -> Result<Written, String> {
+        let json = self.json();
+        let Snapshot { manifest, written, all } = self;
+        drop(manifest);
+        let bytes = zip_entries(&written, &json)?;
+        Ok(Written { bytes, json, all })
+    }
+
+    /// The file's bytes.
+    pub fn zip(&self) -> Result<Vec<u8>, String> {
+        zip_entries(&self.written, &self.json())
+    }
+
+    /// The manifest as the file gives it back ([Doc::from_bytes]), from its [Snapshot::json].
+    pub fn manifest_of(json: &[u8]) -> Result<Value, String> {
+        // `FromStr` is compiled inside serde_json, so it is fast in debug builds too (see `json`).
+        let text = std::str::from_utf8(json).map_err(|e| e.to_string())?;
+        Doc::as_edited(text.parse::<Value>().map_err(|e| e.to_string())?)
+    }
+}
+
+/// A note's file: [written] in order, then the manifest's [json].
+fn zip_entries(written: &[Entry], json: &[u8]) -> Result<Vec<u8>, String> {
+    let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    // Level 1, like DocumentCodec: saving is time the user waits through.
+    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1));
+    let io = |e: zip::result::ZipError| format!("cannot write the note: {e}");
+    for e in written {
+        z.start_file(e.name.as_str(), if e.stored { stored } else { deflated }).map_err(io)?;
+        z.write_all(&e.data).map_err(|e| e.to_string())?;
+    }
+    z.start_file(MANIFEST, deflated).map_err(io)?;
+    z.write_all(json).map_err(|e| e.to_string())?;
+    Ok(z.finish().map_err(io)?.into_inner())
 }
 
 impl Doc {
@@ -56,7 +125,12 @@ impl Doc {
             }
         }
         let manifest = manifest.ok_or_else(|| not_note("no manifest.json"))?;
-        let mut manifest = manifest;
+        Ok(Doc { manifest: Arc::new(Doc::as_edited(manifest)?), entries })
+    }
+
+    /// A manifest as read from a file, as it is edited: a canvas as one page holding its items.
+    fn as_edited(mut manifest: Value) -> Result<Value, String> {
+        let not_note = |why: &str| format!("not an xnotes document ({why})");
         match manifest.get("format").and_then(Value::as_str) {
             Some("xnote") => {}
             // An infinite canvas is edited as one page holding its items (see [Doc::is_canvas]).
@@ -70,15 +144,20 @@ impl Doc {
             }
             _ => return Err(not_note("format is neither \"xnote\" nor \"xcanvas\"")),
         }
-        let mut d = Doc { manifest, entries };
         // A note always has a page list to edit.
-        if !d.manifest.get("pages").is_some_and(Value::is_array) {
-            d.manifest["pages"] = json!([]);
+        if !manifest.get("pages").is_some_and(Value::is_array) {
+            manifest["pages"] = json!([]);
         }
-        Ok(d)
+        Ok(manifest)
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        self.snapshot()?.zip()
+    }
+
+    /// What goes into the file, taken quickly (the manifest as JSON, the entries shared): the
+    /// slow part, [Snapshot::zip], can then run on another thread (INTENTIONS 176).
+    pub fn snapshot(&self) -> Result<Snapshot, String> {
         let used: std::collections::HashSet<&str> = self
             .pages()
             .iter()
@@ -87,19 +166,8 @@ impl Doc {
             .collect();
         let media = |n: &str| n.starts_with("assets/image-") || n.starts_with("assets/audio-");
         let keep = |e: &&Entry| !media(&e.name) || used.contains(e.name.as_str());
-        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        // Level 1, like DocumentCodec: saving is time the user waits through.
-        let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1));
-        let io = |e: zip::result::ZipError| format!("cannot write the note: {e}");
-        let ordered = self.entries.iter().filter(keep).filter(|e| e.stored).chain(self.entries.iter().filter(keep).filter(|e| !e.stored));
-        for e in ordered {
-            z.start_file(e.name.as_str(), if e.stored { stored } else { deflated }).map_err(io)?;
-            z.write_all(&e.data).map_err(|e| e.to_string())?;
-        }
-        z.start_file(MANIFEST, deflated).map_err(io)?;
-        serde_json::to_writer(&mut z, &self.written_manifest()).map_err(|e| e.to_string())?;
-        Ok(z.finish().map_err(io)?.into_inner())
+        let written = self.entries.iter().filter(keep).filter(|e| e.stored).chain(self.entries.iter().filter(keep).filter(|e| !e.stored)).cloned().collect();
+        Ok(Snapshot { manifest: self.manifest.clone(), written, all: self.entries.clone() })
     }
 
     /// An `.xcanvas`: one page here (so editing, undo and sync treat it like a note), written back
@@ -114,11 +182,11 @@ impl Doc {
     }
 
     /// The manifest as it goes into the file.
-    fn written_manifest(&self) -> std::borrow::Cow<'_, Value> {
-        if !self.is_canvas() {
-            return std::borrow::Cow::Borrowed(&self.manifest);
+    fn written(manifest: &Value) -> std::borrow::Cow<'_, Value> {
+        if manifest.get("format").and_then(Value::as_str) != Some("xcanvas") {
+            return std::borrow::Cow::Borrowed(manifest);
         }
-        let mut m = self.manifest.clone();
+        let mut m = manifest.clone();
         if let Some(o) = m.as_object_mut() {
             let at = o.keys().position(|k| k == "pages").unwrap_or(o.len());
             let items = o.shift_remove("pages").and_then(|p| p.get(0).and_then(|p| p.get("items")).cloned()).unwrap_or_else(|| json!([]));
@@ -133,15 +201,20 @@ impl Doc {
         Note::from_parts(&self.manifest, assets).unwrap_or_else(|_| Note::from_parts(&json!({"format": "xnote"}), HashMap::new()).expect("an empty note"))
     }
 
+    /// The manifest to change; copied first only while a save still holds it.
+    pub fn manifest_mut(&mut self) -> &mut Value {
+        Arc::make_mut(&mut self.manifest)
+    }
+
     pub fn pages(&self) -> &[Value] {
         self.manifest.get("pages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
     }
 
     pub fn pages_mut(&mut self) -> &mut Vec<Value> {
         if !self.manifest.get("pages").is_some_and(Value::is_array) {
-            self.manifest["pages"] = json!([]);
+                self.manifest_mut()["pages"] = json!([]);
         }
-        self.manifest["pages"].as_array_mut().expect("pages is a list")
+        self.manifest_mut()["pages"].as_array_mut().expect("pages is a list")
     }
 
     pub fn page_count(&self) -> usize {
@@ -154,7 +227,7 @@ impl Doc {
     }
 
     pub fn items_mut(&mut self, page: usize) -> Option<&mut Vec<Value>> {
-        let p = self.manifest.get_mut("pages")?.as_array_mut()?.get_mut(page)?.as_object_mut()?;
+        let p = self.manifest_mut().get_mut("pages")?.as_array_mut()?.get_mut(page)?.as_object_mut()?;
         let items = p.entry("items").or_insert_with(|| json!([]));
         if !items.is_array() {
             *items = json!([]);

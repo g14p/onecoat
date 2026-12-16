@@ -4,6 +4,16 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.46.1
+- Pens and the eraser start right where you press, without a short lag at the start of a stroke.
+  de: Stifte und Radierer beginnen genau dort, wo du drückst, ohne kurze Verzögerung am Anfang eines Strichs.
+- Saving no longer makes the cursor freeze while you draw or erase: notes are saved in the background.
+  de: Speichern lässt den Mauszeiger beim Zeichnen oder Radieren nicht mehr hängen: Notizen werden im Hintergrund gespeichert.
+- Writing fast (an H several times a second) no longer joins the strokes with lines you did not draw.
+  de: Schnelles Schreiben (mehrere H pro Sekunde) verbindet die Striche nicht mehr mit Linien, die du nicht gezeichnet hast.
+- Opening a shorter PDF note while far down in a long note no longer crashes.
+  de: Öffnen einer kürzeren PDF-Notiz weit unten in einer langen Notiz stürzt nicht mehr ab.
+
 ## 0.46.0
 - A strikethrough, underline or circle on a word follows that word as you type, also when the word moves to the next line or out of a bigger drawing round the text.
   de: Eine Durchstreichung, Unterstreichung oder ein Kreis um ein Wort folgt beim Tippen diesem Wort, auch wenn es in die nächste Zeile rutscht oder aus einer größeren Zeichnung um den Text herauswandert.

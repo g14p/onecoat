@@ -15,7 +15,7 @@ fn dir(name: &str) -> PathBuf {
 
 fn write_note(p: &Path, strokes: usize) {
     let items: Vec<_> = (0..strokes).map(|i| json!({"kind": "stroke", "tool": "pen", "config": {"rgba": [0, 0, 0, 255], "base_width": 3.0}, "samples": [[10.0, i as f64, 0.5], [50.0, i as f64, 0.5]]})).collect();
-    let d = Doc { manifest: json!({"format": "xnote", "version": 1, "created": "2026-03-01T09:00:00Z", "pages": [{"width": 1240, "height": 1754, "pdf_page": null, "items": items}]}), entries: vec![] };
+    let d = Doc { manifest: std::sync::Arc::new(json!({"format": "xnote", "version": 1, "created": "2026-03-01T09:00:00Z", "pages": [{"width": 1240, "height": 1754, "pdf_page": null, "items": items}]})), entries: vec![] };
     std::fs::write(p, d.to_bytes().unwrap()).unwrap();
 }
 

@@ -129,3 +129,20 @@ fn pasted_images_and_text_are_items_xnotes_reads() {
     // The unused second copy is not written.
     assert!(!back.assets.contains_key(&other));
 }
+
+/// A save takes a snapshot on the UI thread and writes it on another (INTENTIONS 176). Taking it
+/// copies nothing: the manifest is shared until the note is edited, and an edit made then leaves
+/// the snapshot as it was.
+#[test]
+fn a_snapshot_shares_the_manifest_and_an_edit_after_it_leaves_it_as_it_was() {
+    let mut d = doc("basic.xnote");
+    let before = d.clone();
+    let snap = d.snapshot().unwrap();
+    assert_eq!(std::sync::Arc::strong_count(&d.manifest), 3, "the note, its clone and the snapshot share one manifest");
+    let t = text_item([100.0, 120.0], 400.0, "Later", 13.0, [0, 0, 0, 255]);
+    Op::Add { page: 0, at: 0, item: t }.apply(&mut d).unwrap();
+    assert_eq!(std::sync::Arc::strong_count(&d.manifest), 1, "the edit got its own copy");
+    let written = Doc::from_bytes(&snap.zip().unwrap()).unwrap();
+    assert_eq!(written.manifest, before.manifest, "the snapshot is the note before the edit");
+    assert_ne!(d.manifest, before.manifest);
+}

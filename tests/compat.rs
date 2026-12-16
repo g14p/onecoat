@@ -17,8 +17,8 @@ fn note(version: i64) -> Doc {
     let mut it = stroke(100.0, 100.0);
     it["wobble"] = json!({"future": true});
     Doc {
-        manifest: json!({"format": "xnote", "version": version, "writer": 67, "hologram": [1, 2],
-            "pages": [{"width": 1240, "height": 1754, "pdf_page": null, "items": [it], "tilt": 3}]}),
+        manifest: std::sync::Arc::new(json!({"format": "xnote", "version": version, "writer": 67, "hologram": [1, 2],
+            "pages": [{"width": 1240, "height": 1754, "pdf_page": null, "items": [it], "tilt": 3}]})),
         entries: vec![Entry { name: "future/thing.bin".into(), data: Arc::new(vec![1, 2, 3]), stored: true }],
     }
 }
@@ -80,7 +80,7 @@ fn a_note_upgraded_elsewhere_is_taken_and_unsaved_edits_go_to_a_copy() {
     let (mut s, store) = open(&note(1));
     add(&mut s, stroke(300.0, 300.0)).unwrap();
     let mut d = on_disk(&store);
-    d.manifest["version"] = json!(2);
+    d.manifest_mut()["version"] = json!(2);
     store.set(d.to_bytes().unwrap());
     assert_eq!(s.save(), Outcome::Reloaded);
     assert!(s.read_only().is_some());

@@ -56,9 +56,9 @@ fn ids(d: &Doc) -> BTreeSet<u64> {
 
 fn start_note() -> Doc {
     Doc {
-        manifest: json!({"format": "xnote", "version": 1, "writer": 67, "pages": [
+        manifest: std::sync::Arc::new(json!({"format": "xnote", "version": 1, "writer": 67, "pages": [
             {"width": 1240, "height": 1754, "pdf_page": null, "items": [stroke(1000), stroke(1001)]},
-        ]}),
+        ]})),
         entries: vec![],
     }
 }
@@ -313,7 +313,7 @@ impl World {
                 let draw = self.rng.chance(70);
                 let pick = self.rng.next();
                 let Some(doc) = self.x.open.as_mut() else { return };
-                let items = doc.manifest["pages"][0]["items"].as_array_mut().unwrap();
+                let items = doc.manifest_mut()["pages"][0]["items"].as_array_mut().unwrap();
                 if draw || items.is_empty() {
                     items.push(it);
                 } else {

@@ -119,3 +119,82 @@ fn shift_e_erases_only_while_held_then_the_tool_before_comes_back() {
     use onecoat_viewer::settings::{Action, Settings};
     assert_eq!(Settings::default().binding(Action::EraserHold).label(), "Shift+E");
 }
+
+#[test]
+fn pens_and_eraser_start_on_the_press_not_after_six_points() {
+    // Owner: "i sometimes get lag when i draw or erase when starting a stroke." egui only calls
+    // a press a drag after 6 points of movement (or 0.8 s), so ink and erasing started late.
+    use onecoat_viewer::draw::Kind;
+    use onecoat_viewer::editor::{starts_on_press, HeldTool, Tool};
+    for kind in [Kind::Pen, Kind::Pencil, Kind::Highlighter] {
+        assert!(starts_on_press(Tool::Draw(kind), false), "{kind:?}");
+        // Drawing after a tap: a tap arms the pen, so a press must not draw yet.
+        assert!(!starts_on_press(Tool::Draw(kind), true), "{kind:?} with tap drawing");
+    }
+    assert!(starts_on_press(Tool::Erase, false));
+    for t in [Tool::Hand, Tool::Lasso, Tool::Text] {
+        assert!(!starts_on_press(t, false), "{t:?}");
+    }
+    // Shift+E held and E are the same eraser: same tool, same start.
+    let mut h = HeldTool::default();
+    let held = h.press(Tool::Draw(Kind::Pencil), Tool::Erase);
+    assert_eq!(held, Tool::Erase);
+    assert_eq!(starts_on_press(held, false), starts_on_press(Tool::Erase, false));
+}
+
+/// A fast H: three strokes whose presses and releases can all arrive in one frame (the UI was
+/// busy, or the frame rate is low). The pointer moves made with the button up between them must
+/// not join the strokes (owner: "it draws connecting lines i didnt plan on").
+mod strokes_in_one_frame {
+    use onecoat_viewer::editor::{stroke_steps, PointerStep::*, StrokeStep::*};
+
+    fn anywhere(_: [f32; 2]) -> bool {
+        true
+    }
+
+    #[test]
+    fn a_fast_h_in_one_frame_makes_three_strokes_and_no_line_between_them() {
+        let events = [
+            Pressed([0.0, 0.0]), Moved([0.0, 50.0]), Moved([0.0, 100.0]), Released([0.0, 100.0]),
+            Moved([30.0, 60.0]), Moved([60.0, 0.0]),
+            Pressed([60.0, 0.0]), Moved([60.0, 100.0]), Released([60.0, 100.0]),
+            Moved([30.0, 80.0]), Moved([0.0, 50.0]),
+            Pressed([0.0, 50.0]), Moved([60.0, 50.0]), Released([60.0, 50.0]),
+            Moved([90.0, 90.0]),
+        ];
+        let (steps, stroking) = stroke_steps(&events, false, anywhere);
+        assert_eq!(
+            steps,
+            vec![
+                Begin([0.0, 0.0]), Follow([0.0, 50.0]), Follow([0.0, 100.0]), Follow([0.0, 100.0]), End,
+                Begin([60.0, 0.0]), Follow([60.0, 100.0]), Follow([60.0, 100.0]), End,
+                Begin([0.0, 50.0]), Follow([60.0, 50.0]), Follow([60.0, 50.0]), End,
+            ]
+        );
+        assert!(!stroking);
+    }
+
+    #[test]
+    fn a_stroke_goes_on_across_frames_and_ends_on_the_release() {
+        let (steps, stroking) = stroke_steps(&[Pressed([1.0, 1.0]), Moved([2.0, 2.0])], false, anywhere);
+        assert_eq!(steps, vec![Begin([1.0, 1.0]), Follow([2.0, 2.0])]);
+        assert!(stroking);
+        let (steps, stroking) = stroke_steps(&[Moved([3.0, 3.0]), Released([3.0, 3.0]), Moved([9.0, 9.0])], true, anywhere);
+        assert_eq!(steps, vec![Follow([3.0, 3.0]), Follow([3.0, 3.0]), End]);
+        assert!(!stroking);
+    }
+
+    #[test]
+    fn a_press_outside_the_page_starts_nothing_and_its_moves_draw_nothing() {
+        let on_page = |p: [f32; 2]| p[0] < 100.0;
+        let (steps, stroking) = stroke_steps(&[Pressed([200.0, 0.0]), Moved([50.0, 0.0]), Released([50.0, 0.0])], false, on_page);
+        assert_eq!(steps, vec![]);
+        assert!(!stroking);
+    }
+
+    #[test]
+    fn moves_with_the_button_up_draw_nothing() {
+        let (steps, _) = stroke_steps(&[Moved([1.0, 1.0]), Moved([2.0, 2.0])], false, anywhere);
+        assert_eq!(steps, vec![]);
+    }
+}

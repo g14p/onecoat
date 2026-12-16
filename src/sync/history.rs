@@ -143,7 +143,7 @@ impl History {
     fn id(b: &Base) -> u64 {
         let mut e: Vec<(&String, &u64)> = b.entries.iter().collect();
         e.sort();
-        key(&json!([b.manifest, format!("{e:?}")]))
+        key(&json!([b.manifest.as_ref(), format!("{e:?}")]))
     }
 
     /// Keep [doc] as a version made at [now] (ms), unless it is the newest one already.
@@ -152,11 +152,11 @@ impl History {
     }
 
     /// [record] with the note's [Base] already worked out. With a folder, the version is written
-    /// in the background.
+    /// in the background (its id too: for a big note that takes long, INTENTIONS 176).
     pub fn record_base(&mut self, b: Base, now: u64) {
-        let id = History::id(&b);
         match &self.dir {
             None => {
+                let id = History::id(&b);
                 if self.mem.last().is_some_and(|(_, l)| History::id(l) == id) {
                     return;
                 }
@@ -170,9 +170,15 @@ impl History {
                 });
             }
             Some(dir) => {
-                self.flush();
+                // The UI thread never waits here (INTENTIONS 176): the version before this one
+                // is waited for on the new thread, so they are still written in order.
+                let before = self.pending.lock().ok().and_then(|mut p| p.take());
                 let dir = dir.clone();
                 let h = std::thread::spawn(move || {
+                    if let Some(before) = before {
+                        let _ = before.join();
+                    }
+                    let id = History::id(&b);
                     let files = files_in(&dir);
                     if files.last().is_some_and(|(_, p)| p.to_string_lossy().contains(&format!("-{id:016x}."))) {
                         return;
@@ -181,7 +187,7 @@ impl History {
                         return;
                     }
                     let entries: serde_json::Map<String, Value> = b.entries.iter().map(|(n, h)| (n.clone(), json!(format!("{h:016x}")))).collect();
-                    let body = json!({"manifest": b.manifest, "entries": entries});
+                    let body = json!({"manifest": b.manifest.as_ref(), "entries": entries});
                     let path = dir.join(format!("{now}-{id:016x}.version"));
                     let _ = write_zip(&path, "version.json", body.to_string().as_bytes());
                     prune_dir(&dir, now);
@@ -340,5 +346,5 @@ fn read_version(p: &Path) -> Option<Base> {
     z.by_name("version.json").ok()?.read_to_string(&mut s).ok()?;
     let v: Value = serde_json::from_str(&s).ok()?;
     let entries: HashMap<String, u64> = v.get("entries")?.as_object()?.iter().filter_map(|(k, h)| Some((k.clone(), u64::from_str_radix(h.as_str()?, 16).ok()?))).collect();
-    Some(Base { manifest: v.get("manifest")?.clone(), entries })
+    Some(Base { manifest: std::sync::Arc::new(v.get("manifest")?.clone()), entries })
 }

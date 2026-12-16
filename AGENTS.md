@@ -37,5 +37,11 @@ Then `origin` has moved and the push is refused. In that case:
 3. Never just delete his changes, and never force-push over them, unless he says so. Merge
    `origin/develop` into `develop` with `--no-ff`, resolve any conflicts and adapt his changes
    where needed.
-4. Run the tests, check the push is a fast-forward, then push.
-5. Tell him what you kept and what you changed.
+4. Link what his text refers to. When his edits (README commits above all) mention a feature,
+   spec, concept or guide that has a file in `md/` or `skills/` (syncing, profiles, the
+   shortcut tree, setting up syncing, ...), add a Markdown link to that file next to his words,
+   e.g. `([how it works](md/sync_concept.md))`. Find the file with
+   `grep -ril "<word>" md/ skills/`. Link only files that exist on the branch, and keep his
+   wording. Do this also when his commit merges without a conflict.
+5. Run the tests, check the push is a fast-forward, then push.
+6. Tell him what you kept, what you changed and which links you added.
