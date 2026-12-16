@@ -81,11 +81,11 @@ is updated.
 | **README / long README** | `README.md` in the root is the short README: what OneCoat is, what it focuses on and the demo GIF. `md/LONG-README.md` is the long README: building, running, syncing and every feature. All other Markdown files are in `md/`. | |
 | **repo** | g14p/onecoat, cloned at `/home/user/onecoat`; the crate is its root. Branches follow git flow (see below). | shardulvs/xnotes-android, the phone app; only a reference for porting, cloned into the scratchpad when needed. |
 | **develop** | The bleeding-edge branch of the repo. Finished features and fixes are merged into it; after each such local merge it is pushed to g14p/onecoat without asking. | `main`. |
-| **main** | The release branch: only release (and hotfix) merges, each tagged `vX`. Every release is merged into it and it is pushed at the end of the release. | `develop`. |
+| **main** | The release branch: only release (and hotfix) merges, each tagged `vX` (by CI, INTENTIONS 182). Every release is merged into it and it is pushed at the end of the release. | `develop`. |
 | **feature / bugfix branch** | A local branch `feature/<name>` or `bugfix/<name>` from `develop`, merged back with `--no-ff` when done. | A release branch. |
 | **release branch** | `release/X`, made from `develop` for one release (CHANGES, version, checks); merged into `main` (tagged) and back into `develop`. | A hotfix branch (`hotfix/X`, from `main`). |
 | **git flow** | Vincent Driessen's branching model ("A successful Git branching model", 2010), used since Dec 14. | GitHub flow (one branch). |
-| **CI** | The checks GitHub Actions runs on g14p/onecoat (`.github/workflows/ci.yml`): tests and clippy on every push; on a version tag also the Nix debug build, the .deb and a GitHub Release. | The local checks before a commit (`tools/release/commit.sh`). |
+| **CI** | The checks GitHub Actions runs on g14p/onecoat (`.github/workflows/ci.yml`): tests and clippy on every push; on a push of `main` with a new version (or a version tag) also the Nix debug build, the .deb, the tag `vX` and a GitHub Release (INTENTIONS 182). | The local checks before a commit (`tools/release/commit.sh`). |
 | **GPU / graphics card** | The chip that draws the window. "Use GPU for strokes" (Settings) has it draw pencil strokes too; off by default. | The **processor** (CPU), which draws them otherwise. |
 | **shader** | A small program the graphics card runs once per pixel. OneCoat's pencil shader repeats the processor's pencil steps. | |
 | **plan** (of a pencil stroke) | What is worked out once per stroke before its pixels are drawn: its centre line's segments, its image's size and place, the look's numbers. The processor or the card then draws the pixels from it. | |

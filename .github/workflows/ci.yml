@@ -1,9 +1,11 @@
 # OneCoat CI (INTENTIONS 154).
 # Every push to main or develop and every pull request: the tests and clippy, built without debug info as
 # tools/release/commit.sh does (with it, the test programs take some 20 GB).
-# A version tag (v0.45.0): also the Nix debug build (runs the tests again), the .deb built in
-# Debian 12, installed and started in Debian 12, Debian 13 and Ubuntu 24.04, and a GitHub
-# Release with the .deb and the release notes from md/CHANGES.md.
+# A release, that is a push to main whose Cargo.toml version has no tag yet (or a pushed version tag
+# like v0.45.0): also the Nix debug build (runs the tests again), the .deb built in Debian 12,
+# installed and started in Debian 12, Debian 13 and Ubuntu 24.04, and a GitHub Release with the .deb
+# and the release notes from md/CHANGES.md. The release creates the tag vX itself at the main commit,
+# so nobody has to push a tag (INTENTIONS 182). A tag made by this workflow starts no further run.
 name: CI
 on:
   push:
@@ -17,7 +19,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # Never cancel a run on main or a tag: it may be a release.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -26,6 +29,25 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Is this a release?
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then r=true
+          elif [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" = push ] &&
+               ! git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then r=true
+          else r=false; fi
+          echo "release=$r" >> "$GITHUB_OUTPUT"
+          echo "version $v, release $r"
+
   test:
     runs-on: ubuntu-24.04
     steps:
@@ -40,7 +62,8 @@ jobs:
         run: cargo clippy --locked --all-targets
 
   nix:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [version]
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -49,17 +72,20 @@ jobs:
         run: nix build .#debug -L --no-link
 
   deb:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, nix]
+    needs: [version, test, nix]
+    if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Tag matches Cargo.toml
+      - name: Version and release notes are there
+        env:
+          v: ${{ needs.version.outputs.version }}
         run: |
-          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $v"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $v"; exit 1; }
+          fi
           grep -qx "## $v" md/CHANGES.md || { echo "md/CHANGES.md has no '## $v'"; exit 1; }
           echo "VERSION=$v" >> "$GITHUB_ENV"
       - name: Build the .deb in Debian 12
@@ -70,5 +96,7 @@ jobs:
         run: awk -v h="## $VERSION" '$0==h {on=1; next} /^## / && on {exit} on' md/CHANGES.md > notes.md
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
           body_path: notes.md
           files: dist/onecoat-viewer_${{ env.VERSION }}-1_amd64.deb
