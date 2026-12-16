@@ -5069,6 +5069,10 @@ impl App {
             let d = |r: &Rect| if pos.y < r.min.y { r.min.y - pos.y } else if pos.y > r.max.y { pos.y - r.max.y } else { 0.0 };
             d(a).total_cmp(&d(b))
         })?;
+        // Right after a note switch the layout is still the old note's (see current_page).
+        if self.open.as_ref().is_some_and(|o| i >= o.note.pages.len()) {
+            return None;
+        }
         Some((i, [((pos.x - r.min.x) / s) as f64, ((pos.y - r.min.y) / s) as f64]))
     }
 
@@ -7092,6 +7096,9 @@ impl App {
                 d(a).total_cmp(&d(b))
             })
             .map_or(0, |(i, _)| i)
+            // The layout is made while drawing, so right after a note switch it is still the old
+            // note's: never name a page the open note does not have.
+            .min(self.open.as_ref().map_or(usize::MAX, |s| s.note.pages.len().saturating_sub(1)))
     }
 
     /// Shift+D: the page in view goes; Undo brings it back. A note keeps at least one page.
@@ -7930,8 +7937,7 @@ impl App {
         if resp.drag_started_by(egui::PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin());
             if let Some((page, c)) = origin.and_then(|o| self.page_at(o)) {
-                let on_box = self.open.as_ref().is_some_and(|s| {
-                    let p = &s.note.pages[page];
+                let on_box = self.open.as_ref().and_then(|s| s.note.pages.get(page).map(|p| (s, p))).is_some_and(|(s, p)| {
                     crate::select::hit(&p.items, s.session.doc().items(page), c, 6.0 / self.scale as f64).is_some_and(|i| matches!(p.items.get(i), Some(Item::Text(_))))
                 });
                 if !on_box {

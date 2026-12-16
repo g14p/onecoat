@@ -243,3 +243,17 @@ fn ahead_the_nearest_hundred_pages_come_low_res_first_then_sharp() {
     assert!(lw * 4 <= w + 8 && lw * 4 >= w - 8 && lw >= 64, "{w} {lw}");
     assert!(lh > lw);
 }
+
+/// Right after switching from a long note to a shorter one, the page in view can still be one of
+/// the old note's (owner's crash: "the len is 26 but the index is 37"). Rendering ahead then only
+/// asks for pages the note has.
+#[test]
+fn a_page_in_view_past_the_end_asks_only_for_pages_the_note_has() {
+    for (current, pages) in [(37, 26), (26, 26), (5, 0), (100, 1)] {
+        let o = ahead_order(current, pages, 200);
+        assert!(o.iter().all(|&p| p < pages), "{current} of {pages}: {o:?}");
+        let plan = ahead_plan(current, pages, 200);
+        assert!(plan.iter().all(|&(p, _)| p < pages), "{current} of {pages}: {plan:?}");
+    }
+    assert_eq!(ahead_order(37, 26, 200).len(), 25, "the last page is taken as the one in view");
+}

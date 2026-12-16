@@ -18,6 +18,19 @@ Entry format:
 
 ---
 
+## Crash "index out of bounds: the len is 26 but the index is 37" on opening a note (0.46.1)
+- Seen as: OneCoat closed right after clicking a PDF note while far down in a longer note;
+  Navigation notes list. Panic at app.rs `render_ahead` (`&pages[i]`).
+- Keywords: render_ahead, ahead_order, ahead_plan, current_page, page_at, layout, index out of bounds
+- Cause: `self.layout` is made while drawing, so in the first frame after a note switch it still
+  holds the old note's pages; `current_page` said 37 and render-ahead asked the new 26-page note
+  for pages up to 36.
+- Fix: `ahead_order` takes the last page when the one in view is past the end; `current_page` and
+  `page_at` never name a page the open note lacks; `flow_pointer` uses `get`.
+- Files: src/pdfwork.rs, src/app.rs
+- Test: tests/pdfwork.rs::a_page_in_view_past_the_end_asks_only_for_pages_the_note_has
+- Lesson: any index from `self.layout` may belong to the note shown last frame; use `get`.
+
 ## A fast H gets lines between its strokes (0.46.1)
 - Seen as: drawing an H fast (3 to 4 a second) joined its strokes with lines not drawn; pen,
   pencil, highlighter (the eraser too); Navigation page. The owner guessed undersampling: not it.
