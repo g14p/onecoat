@@ -4,6 +4,12 @@ The About tab of the settings window shows the section of the running version (I
 Each change is one bullet in English, then its German after `de:`. A release adds its section
 first; `tests/about.rs` fails while the running version has none.
 
+## 0.49.0
+- When an xnotes app changed the open note, an X appears left of "Saved" (hover: "xnotes edited this"), the same for every xnotes app.
+  de: Hat eine xnotes-App die offene Notiz geändert, erscheint links neben „Saved" ein X (beim Darüberfahren: „xnotes hat das geändert"), für jede xnotes-App gleich.
+- A new note or an imported PDF shows your own avatar right away.
+  de: Eine neue Notiz oder ein importiertes PDF zeigt sofort deinen eigenen Avatar.
+
 ## 0.48.1
 - New releases appear on the GitHub Releases page by themselves, with the .deb; nobody has to push a tag any more.
   de: Neue Versionen erscheinen von selbst mit der .deb auf der GitHub-Releases-Seite; niemand muss mehr einen Tag pushen.
