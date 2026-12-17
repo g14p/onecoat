@@ -117,6 +117,12 @@ If `$S/relPREVTAG` is gone (fresh container), rebuild it from the previous zip, 
 ```bash
 mkdir $S/relPREVTAG && cd $S/relPREVTAG && unzip -q $V/dist/onecoat-viewer-PREV.zip
 ```
+`dist/` is not in git, so a new container has no previous zip at all, and the GitHub Release
+holds only the .deb (seen Dec 17 with 0.49.0: the old outer folder with sample notes was lost).
+Then rebuild a plain outer folder: `mkdir -p $D`, `git archive` as above, `cp $V/LICENSE $D/`, and
+write `$D/README.md` anew (`# OneCoat X`, two lines on what OneCoat is and that the program, its
+README, `md/BUILD.md` and `md/CHANGES.md` are in `onecoat-viewer/`, then the `New in X:` paragraph).
+Tell the owner that the outer folder was rebuilt.
 Then edit the outer `$D/README.md`:
 - line 1 becomes `# OneCoat X`;
 - add a `New in X:` paragraph just **before** the existing `New in PREV:` paragraph
