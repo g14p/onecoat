@@ -88,3 +88,42 @@ fn the_sync_clients_hidden_temp_files_are_no_device() {
     assert_eq!(l.last_writer(0xabd), None);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_note_this_device_made_is_its_own_before_anyone_edits_it() {
+    // "+ Add note" writes the file directly, not through a save: it is claimed right after,
+    // so its avatar shows this OneCoat, not xnotes (INTENTIONS 184).
+    let own = empty();
+    let mut l = lineage("a", &own, vec![]);
+    let bytes = std::fs::read("tests/fixtures/basic.xnote").unwrap();
+    let v = onecoat_viewer::sync::merge::fnv(&bytes);
+    assert_eq!(l.last_writer(v), None);
+    l.claim(&bytes, 4000);
+    assert_eq!(l.last_writer(v), Some(("a".to_string(), Some(4000))));
+}
+
+fn session_on(bytes: &[u8], lineage: Option<Lineage>) -> onecoat_viewer::sync::Session {
+    use onecoat_viewer::sync::{History, Mode, Session};
+    let mut s = Session::open_with(Box::new(MemoryStore::new(bytes.to_vec())), History::memory(), Mode::Smart).unwrap();
+    if let Some(l) = lineage {
+        s.set_lineage(l);
+    }
+    s
+}
+
+#[test]
+fn a_version_no_onecoat_wrote_is_shown_as_xnotes_but_only_on_a_vault() {
+    use onecoat_viewer::tribe::Writer;
+    let bytes = std::fs::read("tests/fixtures/basic.xnote").unwrap();
+    // No lineage (no vault): nobody to show.
+    assert_eq!(session_on(&bytes, None).writer(), None);
+    // On a vault, a version no OneCoat noted down came from an xnotes app (INTENTIONS 184).
+    let own = empty();
+    assert_eq!(session_on(&bytes, Some(lineage("a", &own, vec![]))).writer(), Some(Writer::Xnotes));
+    // One a OneCoat wrote names that OneCoat.
+    let theirs = empty();
+    let mut lb = lineage("b", &theirs, vec![]);
+    lb.claim(&bytes, 7000);
+    let s = session_on(&bytes, Some(lineage("a", &own, vec![("b", theirs.clone())])));
+    assert_eq!(s.writer(), Some(Writer::OneCoat { device: "b".into(), at: Some(7000) }));
+}

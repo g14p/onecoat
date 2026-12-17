@@ -495,6 +495,17 @@ impl Session {
         self.lineage.as_ref()?.last_writer(self.hash)
     }
 
+    /// Who wrote the note as it is on disk now, for the writer avatar: a OneCoat of the team,
+    /// or, when none noted the version down, an xnotes app (INTENTIONS 184). None without a
+    /// lineage (no vault).
+    pub fn writer(&self) -> Option<crate::tribe::Writer> {
+        let l = self.lineage.as_ref()?;
+        Some(match l.last_writer(self.hash) {
+            Some((device, at)) => crate::tribe::Writer::OneCoat { device, at },
+            None => crate::tribe::Writer::Xnotes,
+        })
+    }
+
     /// How many file versions are kept to merge against.
     const KNOWN: usize = 200;
 

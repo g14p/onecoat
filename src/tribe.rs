@@ -104,3 +104,24 @@ pub fn edited_text(name: &str, own: bool, ago: Option<&str>, de: bool) -> String
         (true, true, None) => format!("Du ({name}) hast das geändert"),
     }
 }
+
+/// Who wrote the version of a note shown, for the writer avatar (INTENTIONS 178, 184).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Writer {
+    /// A OneCoat of the team: its device name, and when (Unix ms; None for an older OneCoat).
+    OneCoat { device: String, at: Option<u64> },
+    /// No OneCoat wrote it, so an xnotes app did. All xnotes apps look the same: anonymous.
+    Xnotes,
+}
+
+impl Writer {
+    /// The letter on the avatar of an xnotes edit.
+    pub fn letter(&self) -> &'static str {
+        "X"
+    }
+
+    /// The hover text of an xnotes edit (no time: xnotes notes none down).
+    pub fn hover(&self, de: bool) -> &'static str {
+        if de { "xnotes hat das geändert" } else { "xnotes edited this" }
+    }
+}
