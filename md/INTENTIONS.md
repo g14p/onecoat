@@ -3421,4 +3421,9 @@ The owner's words: "please merge every release into the main branch".
 - Dropped for now: showing the Nextcloud account (INTENTIONS 183) through a WebDAV helper with
   Landlock. His majesty: "to complicated for now and needs an app password". The whole worked-out
   design is kept in md/DROPPED.md.
-- Not built yet: until then the avatar is simply hidden when xnotes wrote the note.
+- Built (0.49.0): `Session::writer` says OneCoat or xnotes, `tribe::Writer` gives the X and the
+  hover text. The X has no menu (no alias: all xnotes are one). Only on a vault (with lineage).
+- Decided: a note OneCoat makes without a save (+ Add note, an imported PDF) is noted down in the
+  lineage right away (`Lineage::claim`), or it would show the X until its first edit. A note from
+  before the lineage existed (OneCoat older than 0.47) shows the X until OneCoat saves it: it
+  cannot be told from an xnotes edit.

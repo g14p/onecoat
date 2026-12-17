@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use onecoat_viewer::tribe::{ago, animal_name, display_name, edited_text, initial, names_count};
+use onecoat_viewer::tribe::{ago, animal_name, display_name, edited_text, initial, names_count, Writer};
 
 #[test]
 fn every_device_gets_an_alliterative_animal_name_from_its_id_alone() {
@@ -83,4 +83,12 @@ fn the_hover_text_says_who_and_when() {
     assert_eq!(edited_text("Tom", false, None, false), "Tom edited this");
     assert_eq!(edited_text("Agile Alpaca", true, Some("just now"), false), "You (Agile Alpaca) edited this just now");
     assert_eq!(edited_text("Tom", false, Some("vor 5 Minuten"), true), "Tom hat das vor 5 Minuten geändert");
+}
+
+#[test]
+fn every_xnotes_is_one_anonymous_x() {
+    // INTENTIONS 184: no names for xnotes apps, all look the same.
+    assert_eq!(Writer::Xnotes.letter(), "X");
+    assert_eq!(Writer::Xnotes.hover(false), "xnotes edited this");
+    assert_eq!(Writer::Xnotes.hover(true), "xnotes hat das geändert");
 }

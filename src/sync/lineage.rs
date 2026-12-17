@@ -89,6 +89,12 @@ impl Lineage {
         )
     }
 
+    /// Note a file this device wrote directly, not through a save (a new note, an imported
+    /// PDF), as a version with no parents: else it would look written by xnotes (INTENTIONS 184).
+    pub fn claim(&mut self, bytes: &[u8], at_ms: u64) {
+        self.record(crate::sync::merge::fnv(bytes), &[], at_ms);
+    }
+
     /// Note that the file version [v] grew from [from], written at [at_ms]. A version with no
     /// parents (a new note) is noted too; one that only grew from itself (the same bytes saved
     /// again) is not: this device did not write anything new.
