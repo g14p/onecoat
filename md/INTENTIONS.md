@@ -3408,3 +3408,17 @@ The owner's words: "please merge every release into the main branch".
 - Not built yet. Open: OneCoat would have to sign in to Nextcloud (server address and app
   password) to read `nc:version-author`; his majesty has not decided on that yet. Until then the
   per-device writer avatar (INTENTIONS 178) stays as it is.
+- Dropped for now (Dec 17): see INTENTIONS 184 and md/DROPPED.md.
+
+## 184. Anonymous animal names for OneCoats, an anonymous "X" for xnotes (Dec 17)
+- His majesty: "We only give anonymous animal names to different onecoat instances for now and all
+  xnotes instances appear as anonymous xnotes with the letter X".
+- So the writer avatar names **devices**, not people: each OneCoat keeps its animal name
+  (INTENTIONS 178; aliases stay possible). A version no OneCoat wrote (it has no lineage line)
+  comes from an xnotes app; it gets an avatar too, with the letter **X**, hover "xnotes edited
+  this". All xnotes apps (phone, tablet, his majesty's or anyone's) look the same; there is no
+  way to tell them apart without the server.
+- Dropped for now: showing the Nextcloud account (INTENTIONS 183) through a WebDAV helper with
+  Landlock. His majesty: "to complicated for now and needs an app password". The whole worked-out
+  design is kept in md/DROPPED.md.
+- Not built yet: until then the avatar is simply hidden when xnotes wrote the note.
