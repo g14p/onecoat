@@ -130,7 +130,7 @@ struct Shown {
 
 /// Overlapping pencil strokes drawn as one image (layering.rs).
 /// The device that last wrote a note and when (ms since the epoch), from the lineage.
-type Writer = (String, Option<u64>);
+type Writer = crate::tribe::Writer;
 
 struct Cluster {
     /// Its strokes in drawing order: item, and the image it was made from (its address).
@@ -7148,16 +7148,30 @@ impl App {
         let hash = s.session.file_hash();
         let fresh = self.writer.as_ref().is_some_and(|(h, at, _)| *h == hash && at.elapsed() < Duration::from_secs(5));
         if !fresh {
-            self.writer = Some((hash, Instant::now(), s.session.last_writer()));
+            self.writer = Some((hash, Instant::now(), s.session.writer()));
         }
         self.writer.as_ref()?.2.clone()
     }
 
     /// A light-blue circle with the initial of whoever last wrote the note, left of "Saved":
     /// hover tells who and when, right-click gives that OneCoat an alias of the user's own.
-    /// Nothing when the lineage does not know the writer (xnotes wrote it, or no vault).
+    /// An xnotes edit gets an anonymous "X", all xnotes apps alike (INTENTIONS 184). Nothing
+    /// without a vault.
     fn writer_avatar(&mut self, ui: &mut egui::Ui) {
-        let Some((device, at)) = self.last_writer() else { return };
+        let (device, at) = match self.last_writer() {
+            Some(Writer::OneCoat { device, at }) => (device, at),
+            Some(x @ Writer::Xnotes) => {
+                let de = self.settings.language == crate::when::Language::German;
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                ui.painter().circle_filled(rect.center(), 9.0, Color32::from_rgb(0xC9, 0xDC, 0xFB));
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, x.letter(), egui::FontId::proportional(11.0), Color32::WHITE);
+                if resp.hovered() {
+                    resp.show_tooltip_text(x.hover(de));
+                }
+                return;
+            }
+            None => return,
+        };
         let name = crate::tribe::display_name(&device, &self.settings.aliases);
         let own = device == self.settings.device;
         let de = self.settings.language == crate::when::Language::German;
@@ -7242,6 +7256,13 @@ impl App {
 
     /// A note just made in [dir]: the lists show it, it opens, and its name is ready to be typed.
     fn show_new_note(&mut self, ctx: &egui::Context, path: PathBuf, rename: bool) {
+        // Written directly, not saved: noted down as this OneCoat's, or it would show as xnotes'.
+        if self.settings.name_device() {
+            self.save_settings();
+        }
+        if let Ok(bytes) = std::fs::read(&path) {
+            crate::sync::Lineage::in_vault(&self.root, &self.settings.device).claim(&bytes, crate::sync::history::now_ms());
+        }
         self.lib = scan(&self.root);
         self.finder.update(&self.root);
         self.folder = path.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
