@@ -241,12 +241,25 @@ the CHANGES section, bump the version and commit with `tools/release/commit.sh`,
 10 as above, with `hotfix/X` in place of `release/X`.
 
 ## Known traps
+- **Releases are immutable** (his majesty turned it on, Dec 18; INTENTIONS 185). Once a GitHub
+  Release is published (from Dec 18 on; older ones stay editable), its tag `vX` can't be moved or deleted, and its assets (the .deb) can't be
+  added, replaced or removed. So:
+  - a broken or incomplete release is never redone under the same version: bump to the next patch
+    version and make a hotfix (above);
+  - never add a .deb to a published release by hand or through the API; it must be in the CI run
+    that publishes it;
+  - CI is fine as it is: `softprops/action-gh-release@v2` creates a draft, uploads the .deb, then
+    publishes (draft → published is the only moment assets can go up). Don't split the upload into
+    a later step, and don't set `draft: false` / `prerelease: true` without checking this again.
+  - A CI run that fails before the release step leaves nothing behind: fix on develop, release the
+    next patch version. A failed run that left a draft can simply be re-run.
 - `git push origin vX` from the cloud container fails with `HTTP 403` / "unexpected disconnect":
   the session's git proxy lets branches through but refuses tags (seen Dec 14 with v0.44.0). Don't
   work around it through the GitHub API. Since INTENTIONS 182 CI makes the tag, so this matters
   only for the fallback in step 10.
   CI builds the .deb and the GitHub Release only for commits that contain `.github/workflows/ci.yml`
-  (0.45.0 on); for older ones, send the .deb so the owner can attach it to the release by hand.
+  (0.45.0 on); for older ones, send the .deb so the owner can attach it to the release by hand (possible only
+  for releases published before immutability was turned on, Dec 18).
 - `nix build` "GitHub access … not enabled": `flake.lock` is missing or not `git add`ed, or you
   used `--inputs-from` or `nix flake update`. Lock with git URLs as in step 3.
 - Nix ignores files git doesn't know about: always `git init && git add -A` in the unpacked copy.

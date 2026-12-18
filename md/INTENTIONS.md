@@ -3427,3 +3427,12 @@ The owner's words: "please merge every release into the main branch".
   lineage right away (`Lineage::claim`), or it would show the X until its first edit. A note from
   before the lineage existed (OneCoat older than 0.47) shows the X until OneCoat saves it: it
   cannot be told from an xnotes edit.
+
+## 185. Releases are immutable (Dec 18)
+His majesty turned on GitHub's release immutability for g14p/onecoat ("i turned on release
+immutability fyi so if it is important to know write it into the release skill"). A published
+release keeps its tag `vX` and its .deb forever: nothing can be moved, replaced or deleted.
+- Decided: a release that went wrong is fixed by the next patch version (a hotfix), never by
+  redoing the same version. The CI release step (INTENTIONS 182) uploads the .deb to a draft and
+  publishes afterwards, which immutability allows; it needs no change. Details are in
+  `skills/release.md`, *Known traps*.

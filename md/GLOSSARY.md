@@ -86,6 +86,7 @@ is updated.
 | **release branch** | `release/X`, made from `develop` for one release (CHANGES, version, checks); merged into `main` (tagged) and back into `develop`. | A hotfix branch (`hotfix/X`, from `main`). |
 | **git flow** | Vincent Driessen's branching model ("A successful Git branching model", 2010), used since Dec 14. | GitHub flow (one branch). |
 | **CI** | The checks GitHub Actions runs on g14p/onecoat (`.github/workflows/ci.yml`): tests and clippy on every push; on a push of `main` with a new version (or a version tag) also the Nix debug build, the .deb, the tag `vX` and a GitHub Release (INTENTIONS 182). | The local checks before a commit (`tools/release/commit.sh`). |
+| **immutable release** | A GitHub Release that can't change once published: its tag `vX` and its .deb stay as they are (turned on Dec 18, INTENTIONS 185). A mistake is fixed by the next patch version. | A draft release, which can still change. |
 | **GPU / graphics card** | The chip that draws the window. "Use GPU for strokes" (Settings) has it draw pencil strokes too; off by default. | The **processor** (CPU), which draws them otherwise. |
 | **shader** | A small program the graphics card runs once per pixel. OneCoat's pencil shader repeats the processor's pencil steps. | |
 | **plan** (of a pencil stroke) | What is worked out once per stroke before its pixels are drawn: its centre line's segments, its image's size and place, the look's numbers. The processor or the card then draws the pixels from it. | |
