@@ -1,3 +1,20 @@
+# Sync your / shared notes between to Linux PCs
+
+## High Level Summary: 
+
+## Idea: 
+Create a Nextcloud Folder and share it with your friend. 
+Both now need have Nextcloud client installed.
+In `~/.config/Nextcloud/nextcloud.cfg` 
+Ensure to set the sync interval to a nicer value then 30000 ms 
+```toml
+[Nextcloud]
+remotePollInterval=3000
+```
+Not tested yet. 
+
+
+
 # Sync your notes between phone and PC
 
 Both devices use the **same Nextcloud folder**. That's it, really. On the phone, refresh the
