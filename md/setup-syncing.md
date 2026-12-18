@@ -2,7 +2,12 @@
 
 ## High Level Summary: 
 
-## Idea: 
+Using the "Smart Sync Feature" OneCoat automatically saves loads and merges all notes and their remotely changed counterparts
+giving you the opportunity to quite relaxishly work on the same xnote file on different computers.
+As Nextcloud is used as a backend you can even inspect a bit what is synced.
+However this can feel slow if you not configure your Nextcloud client to make the sync interval smaller.
+
+## Setting up two PC Onecoat instances to sync with each other: 
 Create a Nextcloud Folder and share it with your friend. 
 Both now need have Nextcloud client installed.
 In `~/.config/Nextcloud/nextcloud.cfg` 
@@ -16,6 +21,15 @@ Not tested yet.
 
 
 # Sync your notes between phone and PC
+
+## Disclaimer : No Real Time Sync on Xnotes
+'RealTime' syncing will not work on the android app 'xnotes' as it doesnt support onecoats smartsync feature. 
+Instead in Xnotes you save and load the notes manually and before opening a note you can type 'sync all' on the 
+folder dedicated to xnotes inside the Nextcloud App.
+This workflow is not optimal but will suffice for now and then loading in some background pdfs that are only accessible 
+on your PC or adding new notes to vault.
+ 
+## Now the 'HowTo'
 
 Both devices use the **same Nextcloud folder**. That's it, really. On the phone, refresh the
 xnotes vault in the Nextcloud app now and then (open the folder, ⋮ → **Sync**, which syncs its
