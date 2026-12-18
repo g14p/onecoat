@@ -36,15 +36,17 @@ xnotes vault in the Nextcloud app now and then (open the folder, ⋮ → **Sync*
 subfolders too). OneCoat's syncer on the PC makes sure no merge conflicts come out of it.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Phone["📱 Phone"]
-        X["xnotes app"]:::xnotesApp <--> PV[("vault folder<br/>*.xnote")]:::xnoteDb
+        direction LR
+        X["xnotes app"]:::xnotesApp <-->|"manual saving"| PV[("vault folder<br/>*.xnote")]:::xnoteDb
         PV <-->|"Sync (now and then)"| NA["Nextcloud<br/>Android app"]:::nextcloud
     end
 
     Cloud[("☁️ Nextcloud server<br/>Notes folder")]:::nextcloud
 
     subgraph PC["💻 PC"]
+        direction LR
         ND["Nextcloud<br/>desktop client"]:::nextcloud <-->|"syncs on its own"| LV[("~/Nextcloud/Notes<br/>*.xnote")]:::xnoteDb
         LV <-->|"watches the folder,<br/>saves and merges"| OC["OneCoat viewer<br/>(smart sync)"]:::onecoat
         OC --> H[("history<br/>~/.local/share/onecoat/history")]:::history
@@ -65,9 +67,10 @@ flowchart LR
     classDef history fill:#262626,stroke:#737373,stroke-width:2px,color:#e5e5e5
 
     %% Connector styling
-    linkStyle 0,1 stroke:#052e16,stroke-width:2px
-    linkStyle 2,3,4 stroke:#a3a3a3,stroke-width:2px
-    linkStyle 5,6 stroke:#0082C9,stroke-width:2.5px
+    linkStyle 0 stroke:#db2777,stroke-width:2.5px
+    linkStyle 1,2,5,6 stroke:#0082C9,stroke-width:2.5px
+    linkStyle 3 stroke:#9333ea,stroke-width:2.5px
+    linkStyle 4 stroke:#a3a3a3,stroke-width:2px
 
 ```
 
