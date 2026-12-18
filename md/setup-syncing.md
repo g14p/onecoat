@@ -1,26 +1,77 @@
-# Sync your notes between phone and PC
+# Sync your / shared notes between to Linux PCs 🐧🐧
+
+## High Level Summary: 
+
+Using the "Smart Sync Feature" OneCoat automatically saves loads and merges all notes and their remotely changed counterparts
+giving you the opportunity to quite relaxishly work on the same xnote file on different computers.
+As Nextcloud is used as a backend you can even inspect a bit what is synced.
+However this can feel slow if you not configure your Nextcloud client to make the sync interval smaller.
+
+## Setting up two PC Onecoat instances to sync with each other: 
+Create a Nextcloud Folder and share it with your friend. 
+Both now need have Nextcloud client installed.
+In `~/.config/Nextcloud/nextcloud.cfg` 
+Ensure to set the sync interval to a nicer value then 30000 ms 
+```toml
+[Nextcloud]
+remotePollInterval=3000
+```
+Not tested yet. 
+
+
+
+# Sync your notes between phone and PC 📱🐧
+
+## Disclaimer : No Real Time Sync on Xnotes
+'RealTime' syncing will not work on the android app 'xnotes' as it doesnt support onecoats smartsync feature. 
+Instead in Xnotes you save and load the notes manually and before opening a note you can type 'sync all' on the 
+folder dedicated to xnotes inside the Nextcloud App.
+This workflow is not optimal but will suffice for now and then loading in some background pdfs that are only accessible 
+on your PC or adding new notes to vault.
+ 
+## Now the 'HowTo'
 
 Both devices use the **same Nextcloud folder**. That's it, really. On the phone, refresh the
 xnotes vault in the Nextcloud app now and then (open the folder, ⋮ → **Sync**, which syncs its
 subfolders too). OneCoat's syncer on the PC makes sure no merge conflicts come out of it.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Phone["📱 Phone"]
-        X["xnotes app"] <--> PV[("vault folder<br/>*.xnote")]
-        PV <-->|"Sync (now and then)"| NA["Nextcloud<br/>Android app"]
+        direction LR
+        X["xnotes app"]:::xnotesApp <-->|"manual saving"| PV[("vault folder<br/>*.xnote")]:::xnoteDb
+        PV <-->|"Sync (now and then)"| NA["Nextcloud<br/>Android app"]:::nextcloud
     end
 
-    Cloud[("☁️ Nextcloud server<br/>Notes folder")]
+    Cloud[("☁️ Nextcloud server<br/>Notes folder")]:::nextcloud
 
     subgraph PC["💻 PC"]
-        ND["Nextcloud<br/>desktop client"] <-->|"syncs on its own"| LV[("~/Nextcloud/Notes<br/>*.xnote")]
-        LV <-->|"watches the folder,<br/>saves and merges"| OC["OneCoat viewer<br/>(smart sync)"]
-        OC --> H[("history<br/>~/.local/share/onecoat/history")]
+        direction LR
+        ND["Nextcloud<br/>desktop client"]:::nextcloud <-->|"syncs on its own"| LV[("~/Nextcloud/Notes<br/>*.xnote")]:::xnoteDb
+        LV <-->|"watches the folder,<br/>saves and merges"| OC["OneCoat viewer<br/>(smart sync)"]:::onecoat
+        OC --> H[("history<br/>~/.local/share/onecoat/history")]:::history
     end
 
     NA <--> Cloud
     Cloud <--> ND
+
+    %% Subgraph containers
+    style Phone fill:#3DDC84,stroke:#1ea35a,stroke-width:2px,color:#052e16
+    style PC fill:#000000,stroke:#404040,stroke-width:2px,color:#ffffff
+
+    %% Node classes
+    classDef nextcloud fill:#0082C9,stroke:#005a8c,stroke-width:2px,color:#ffffff
+    classDef xnoteDb fill:#f472b6,stroke:#db2777,stroke-width:2px,color:#ffffff
+    classDef onecoat fill:#9333ea,stroke:#6b21a8,stroke-width:2px,color:#ffffff
+    classDef xnotesApp fill:#000000,stroke:#f472b6,stroke-width:2px,color:#f472b6
+    classDef history fill:#262626,stroke:#737373,stroke-width:2px,color:#e5e5e5
+
+    %% Connector styling
+    linkStyle 0 stroke:#db2777,stroke-width:2.5px
+    linkStyle 1,2,5,6 stroke:#0082C9,stroke-width:2.5px
+    linkStyle 3 stroke:#9333ea,stroke-width:2.5px
+    linkStyle 4 stroke:#a3a3a3,stroke-width:2px
+
 ```
 
 ## Set it up
