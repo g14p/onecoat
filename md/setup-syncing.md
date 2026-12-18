@@ -1,4 +1,4 @@
-# Sync your / shared notes between to Linux PCs
+# Sync your / shared notes between to Linux PCs 🐧🐧
 
 ## High Level Summary: 
 
@@ -20,7 +20,7 @@ Not tested yet.
 
 
 
-# Sync your notes between phone and PC
+# Sync your notes between phone and PC 📱🐧
 
 ## Disclaimer : No Real Time Sync on Xnotes
 'RealTime' syncing will not work on the android app 'xnotes' as it doesnt support onecoats smartsync feature. 
