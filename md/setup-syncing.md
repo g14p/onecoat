@@ -38,20 +38,37 @@ subfolders too). OneCoat's syncer on the PC makes sure no merge conflicts come o
 ```mermaid
 flowchart LR
     subgraph Phone["📱 Phone"]
-        X["xnotes app"] <--> PV[("vault folder<br/>*.xnote")]
-        PV <-->|"Sync (now and then)"| NA["Nextcloud<br/>Android app"]
+        X["xnotes app"]:::xnotesApp <--> PV[("vault folder<br/>*.xnote")]:::xnoteDb
+        PV <-->|"Sync (now and then)"| NA["Nextcloud<br/>Android app"]:::nextcloud
     end
 
-    Cloud[("☁️ Nextcloud server<br/>Notes folder")]
+    Cloud[("☁️ Nextcloud server<br/>Notes folder")]:::nextcloud
 
     subgraph PC["💻 PC"]
-        ND["Nextcloud<br/>desktop client"] <-->|"syncs on its own"| LV[("~/Nextcloud/Notes<br/>*.xnote")]
-        LV <-->|"watches the folder,<br/>saves and merges"| OC["OneCoat viewer<br/>(smart sync)"]
-        OC --> H[("history<br/>~/.local/share/onecoat/history")]
+        ND["Nextcloud<br/>desktop client"]:::nextcloud <-->|"syncs on its own"| LV[("~/Nextcloud/Notes<br/>*.xnote")]:::xnoteDb
+        LV <-->|"watches the folder,<br/>saves and merges"| OC["OneCoat viewer<br/>(smart sync)"]:::onecoat
+        OC --> H[("history<br/>~/.local/share/onecoat/history")]:::history
     end
 
     NA <--> Cloud
     Cloud <--> ND
+
+    %% Subgraph containers
+    style Phone fill:#3DDC84,stroke:#1ea35a,stroke-width:2px,color:#052e16
+    style PC fill:#000000,stroke:#404040,stroke-width:2px,color:#ffffff
+
+    %% Node classes
+    classDef nextcloud fill:#0082C9,stroke:#005a8c,stroke-width:2px,color:#ffffff
+    classDef xnoteDb fill:#f472b6,stroke:#db2777,stroke-width:2px,color:#ffffff
+    classDef onecoat fill:#9333ea,stroke:#6b21a8,stroke-width:2px,color:#ffffff
+    classDef xnotesApp fill:#000000,stroke:#f472b6,stroke-width:2px,color:#f472b6
+    classDef history fill:#262626,stroke:#737373,stroke-width:2px,color:#e5e5e5
+
+    %% Connector styling
+    linkStyle 0,1 stroke:#052e16,stroke-width:2px
+    linkStyle 2,3,4 stroke:#a3a3a3,stroke-width:2px
+    linkStyle 5,6 stroke:#0082C9,stroke-width:2.5px
+
 ```
 
 ## Set it up
